@@ -27,3 +27,20 @@ export interface SendInfo {
   staff_to_count: number; // 담당자용 받는 사람 수 (주소는 화면에 오지 않는다)
   body_format: string; // "html" | "text"
 }
+
+// B2-08 드라이브 보관 기록 (backend b2_mail/send/archive.py와 같게)
+export interface ArchiveRecord {
+  name: string | null;
+  link: string | null;
+  archived_at: string | null;
+  archived_by: string | null;
+  error: string | null; // 마지막 시도가 실패했을 때만
+}
+
+export interface ArchiveState {
+  folder_set: boolean; // 보관 폴더 ID가 있는지 (값은 화면에 오지 않는다)
+  folder_name: string | null;
+  report_confirmed: boolean;
+  report: ArchiveRecord | null;
+  drafts: Record<string, ArchiveRecord>; // 초안 ID → 기록
+}

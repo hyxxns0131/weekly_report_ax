@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.b2_mail.draft.customer import is_dropped
 from app.b2_mail.draft.service import mail_config
-from app.b2_mail.send import approve, gmail_draft, send
+from app.b2_mail.send import approve, archive, gmail_draft, send, service
 from app.core.auth.deps import require_login
 from app.core.config import get_settings
 from app.core.schema import MailDraft
@@ -74,9 +74,29 @@ def approve_draft(
 
 
 @router.post("/drafts/{draft_id}/send", response_model=MailDraft)
-def send_draft(draft_id: int) -> MailDraft:
+def send_draft(draft_id: int, user: Annotated[str, Depends(require_login)]) -> MailDraft:
+    """보낸 뒤 드라이브에 보관한다(B2-08). 보관 실패는 발송을 되돌리지 않고 보관 기록에만 남는다."""
     try:
-        send.send(_draft(draft_id))
+        service.send_then_archive(_draft(draft_id), user)
     except send.SendRejected as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
     return _draft(draft_id)
+
+
+@router.post("/drafts/{draft_id}/archive", response_model=archive.ArchiveRecord)
+def archive_draft(
+    draft_id: int, user: Annotated[str, Depends(require_login)]
+) -> archive.ArchiveRecord:
+    """[드라이브에 보관]: 승인했거나 발송한 메일만.
+
+    발송 꺼짐 상태에서 직접 보낸 메일, 보관 실패 뒤 다시 보관할 때 쓴다.
+    """
+    try:
+        return archive.archive_draft(_draft(draft_id), user)
+    except archive.ArchiveError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
+@router.get("/runs/{run_id}/archive", response_model=archive.ArchiveState)
+def archive_state(run_id: int) -> archive.ArchiveState:
+    return archive.state(run_id)

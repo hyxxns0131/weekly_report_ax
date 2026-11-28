@@ -1,10 +1,11 @@
 "use client";
-// B2-05·08 Gmail 초안함 · 승인 · 발송 (KHW). 발송은 승인된 초안만, [발송]은 확인 창을 한 번 더 띄운다.
+// B2-05·08 Gmail 초안함 · 승인 · 발송 · 드라이브 보관 (KHW). 발송은 승인된 초안만, [발송]은 확인 창을 한 번 더 띄운다.
+// 보관은 발송 뒤 자동으로 하고, 승인한 메일(발송 꺼짐일 때 직접 보낸 경우)이나 보관 실패 뒤에는 [드라이브에 보관]으로 한다.
 // 초안을 바꿔 고르면 page.tsx가 key로 이 부품을 새로 만든다: 안내 문구·경고 확인 체크가 다른 초안으로 넘어가지 않게.
 import { useState } from "react";
 import { color } from "../../../components/ui/tokens";
-import { approve, send, toGmailDraft } from "../../../lib/api/b2/send";
-import type { SendInfo } from "../../../lib/types/b2";
+import { approve, archiveDraft, send, toGmailDraft } from "../../../lib/api/b2/send";
+import type { ArchiveRecord, SendInfo } from "../../../lib/types/b2";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 
@@ -19,7 +20,7 @@ const TEXT = {
   approve: "승인",
   approveOk: "승인했습니다.",
   send: "발송",
-  sendOk: "발송했습니다.",
+  sendOk: "발송했습니다. 드라이브 보관 결과는 아래에 나옵니다.",
   confirmSend: "이 메일을 지금 보낼까요? 보낸 메일은 되돌릴 수 없습니다.",
   sendOff: "발송 꺼짐 (MAIL_SEND_ENABLED=false)",
   sent: "발송함",
@@ -28,9 +29,26 @@ const TEXT = {
   staffTo: (n: number) => `받는 사람: 담당자 ${n}명`,
   // mail.json body_format: html이면 일반 글과 표가 있는 HTML을 함께 넣는다
   bodyFormat: (f: string) => (f === "html" ? "본문: HTML 표 + 일반 글" : "본문: 일반 글만"),
+  archive: "드라이브에 보관",
+  archiveAgain: "드라이브에 다시 보관",
+  archiveOk: "드라이브에 보관했습니다.",
+  archiveNeedApproval: "승인한 뒤 보관할 수 있습니다",
+  archiveNoFolder: "보관 폴더 미설정 (.env DRIVE_REPORTS_FOLDER_ID, KHS)",
+  archived: "드라이브 보관",
+  archiveOpen: "드라이브에서 열기",
+  archiveFailed: "드라이브 보관 실패",
+  archiveSentKept: "메일은 이미 발송됐고 발송 기록은 그대로입니다. 원인을 고친 뒤 [드라이브에 다시 보관]을 눌러 주세요.",
 };
 
-export function SendPanel({ draft, info, onChanged }: { draft: MailDraft; info: SendInfo; onChanged: () => void }) {
+export function SendPanel({
+  draft, info, archive, folderSet, onChanged,
+}: {
+  draft: MailDraft;
+  info: SendInfo;
+  archive: ArchiveRecord | null;
+  folderSet: boolean;
+  onChanged: () => void;
+}) {
   const [ack, setAck] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,6 +72,8 @@ export function SendPanel({ draft, info, onChanged }: { draft: MailDraft; info: 
   // globals.css의 button.primary가 비활성 회색을 덮어써서, 막혔을 때는 primary를 빼서 회색으로 보이게 한다
   const approveBlocked = busy || dropped || draft.status !== "draft" || (draft.warnings.length > 0 && !ack);
   const sendBlocked = busy || draft.status !== "approved" || !info.mail_send_enabled || !hasTo;
+  const canArchive = !dropped && (draft.status === "approved" || sent);
+  const archiveBlocked = busy || !canArchive;
   const onSend = () => {
     if (!window.confirm(TEXT.confirmSend)) return;
     void run(() => send(draft.id), TEXT.sendOk);
@@ -81,10 +101,27 @@ export function SendPanel({ draft, info, onChanged }: { draft: MailDraft; info: 
       <button type="button" className={sendBlocked ? undefined : "primary"} disabled={sendBlocked} onClick={onSend}>
         {TEXT.send}
       </button>
+      {" "}
+      <button type="button" disabled={archiveBlocked} onClick={() => run(() => archiveDraft(draft.id), TEXT.archiveOk)}>
+        {archive?.name ? TEXT.archiveAgain : TEXT.archive}
+      </button>
       {!info.mail_send_enabled && <span style={{ color: color.muted }}> {TEXT.sendOff}</span>}
+      {!folderSet && <span style={{ color: color.muted }}> · {TEXT.archiveNoFolder}</span>}
+      {!canArchive && !dropped && <p style={{ color: color.muted, margin: "4px 0" }}>{TEXT.archiveNeedApproval}</p>}
       {draft.gmail_draft_id && !sent && <p style={{ color: color.muted }}>{TEXT.gmailSaved}</p>}
       {draft.approved_by && <p style={{ color: color.muted }}>승인: {draft.approved_by} · {draft.approved_at}</p>}
       {sent && <p style={{ color: color.muted }}>{TEXT.sent}: {draft.sent_at}</p>}
+      {archive?.name && (
+        <p style={{ color: color.muted }}>
+          {TEXT.archived}: {archive.name} · {archive.archived_by} · {archive.archived_at}
+          {archive.link && (<>{" · "}<a href={archive.link} target="_blank" rel="noreferrer">{TEXT.archiveOpen}</a></>)}
+        </p>
+      )}
+      {archive?.error && (
+        <p role="alert" style={{ color: color.danger }}>
+          {TEXT.archiveFailed}: {archive.error}{sent && <><br />{TEXT.archiveSentKept}</>}
+        </p>
+      )}
       {msg && (
         <p role={msg.error ? "alert" : undefined} style={{ color: msg.error ? color.danger : color.muted }}>{msg.text}</p>
       )}
