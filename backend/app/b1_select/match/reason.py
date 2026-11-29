@@ -24,8 +24,9 @@ def parent_reason(country: str, parent: str, customer: str) -> str:
     )
 
 
-def food_type_only_reason(food_type: str, customer: str) -> str:
-    return f"식품유형 '{food_type}'만 일치(원산지 다름) ({customer}) · 검토 필요"
+def food_type_only_reason(food_type: str, customer: str, origin_known: bool = True) -> str:
+    origin = "원산지 다름" if origin_known else "원산지 정보 없음"
+    return f"식품유형 '{food_type}'만 일치({origin}) ({customer}) · 검토 필요"
 
 
 def body_food_type_reason(food_type: str, customer: str) -> str:
