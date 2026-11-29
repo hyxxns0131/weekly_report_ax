@@ -5,6 +5,7 @@
 - 출처 API 주소·키를 모두 빈 값으로 둔다 (.env에 실제 키가 있어도 테스트는 쓰지 않는다.
   빈 값으로 "넣어 두어야" core/config.py의 load_dotenv가 .env 값으로 덮지 않는다),
 - HTTP 요청(collect/web.get)은 "연결 실패", Supabase 쓰기는 "키 없음"으로 둔다.
+- 드라이브 원문 보관(DRIVE_RAW_FOLDER_ID)은 빈 값으로 꺼 둔다.
 API 모드를 시험하는 테스트는 이 위에 monkeypatch로 다시 바꾼다.
 """
 
@@ -12,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from app.b1_select.collect import api_client, web
+from app.b1_select.collect import api_client, drive_raw, web
 from app.b1_select.collect import service as collect_service
 from app.b1_select.law import service as law_service
 from app.core.storage import public_db
@@ -42,6 +43,7 @@ def demo_mode_and_no_network(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.setenv(name, "")
     monkeypatch.setenv("FOODSAFETY_API_KEY", "")
     monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "")
+    monkeypatch.setenv(drive_raw.FOLDER_ENV, "")  # 드라이브 원문 보관 꺼 둠
     monkeypatch.setattr(collect_service, "source_config", demo_sources)
     monkeypatch.setattr(law_service, "law_source", lambda: {**law(), "mode": "demo"})
     monkeypatch.setattr(web, "get", blocked)
