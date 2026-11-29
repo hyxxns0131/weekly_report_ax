@@ -3,28 +3,30 @@
   "sources": [
     {
       "id": "impfood_unfit",
-      "name": "부적합·회수 (식품안전나라 회수·판매중지)",
+      "name": "수입식품 회수·판매중지 (공공데이터포털)",
       "enabled": true,
       "mode": "api",
       "section": 1,
-      "allowed": "공식 Open API (식품안전나라 I0490 회수·판매중지). 정보마루 수입식품 부적합 목록과 같은 공개 API는 확인 안 됨 → 대체 자료, SAMC 확인 필요",
+      "allowed": "공식 Open API (공공데이터포털 식품의약품안전처_수입식품 회수판매중지 제품 정보, 수입식품만). 수입검사 부적합(정보마루)과는 다른 자료: 통관 후 유통 단계 회수. 제조국 칸 없음. 수입검사 부적합은 공개 API가 없어 수동 업로드, SAMC 확인 필요",
       "demo_file": "samples/b1_input/demo/impfood_unfit.json",
       "api": {
-        "env": "IMPFOOD_UNFIT_API / IMPFOOD_UNFIT_API_KEY",
-        "service": "I0490",
+        "env": "IMPFOOD_UNFIT_API / IMPFOOD_UNFIT_API_KEY (비우면 DATA_GO_KR_SERVICE_KEY)",
+        "service": "https://apis.data.go.kr/1471000/IprtFoodReclSaleStopPrdtStusService/getIprtFoodReclSaleStopPrdtStusInq",
         "map": {
-          "key": "RTRVLDSUSE_SEQ",
-          "title": "PRDTNM",
-          "date": "CRET_DTM",
+          "title": "PRDT_NM",
+          "date": "RECL_COMND_DT",
           "fields": {
-            "제품명": "PRDTNM",
-            "식품유형": "PRDLST_CD_NM",
-            "제품분류": "PRDLST_TYPE",
-            "제조업소": "BSSHNM",
-            "부적합 사유": "RTRVLPRVNS",
-            "조치": "RTRVLPLANDOC_RTRVLMTHD",
-            "회수등급": "RTRVL_GRDCD_NM",
-            "제조일자": "MNFDT"
+            "제품명": "PRDT_NM",
+            "식품유형": "PRDLST_NM",
+            "수입업소": "CLNT_BSSH_NM",
+            "업소 소재지": "PRCS_POTM_DTL_ADDR",
+            "부적합 사유": "RECL_RESN_CONT",
+            "조치": "RECL_MTH_CONT",
+            "회수등급": "RECL_GRAD_CD_NM",
+            "제조일자": "MNFT_YMD_RLAT_CONT",
+            "유통기한": "CIRC_PRD",
+            "포장단위": "PCKN_UNIT_INFO",
+            "바코드": "BRCD_NO"
           }
         }
       }
