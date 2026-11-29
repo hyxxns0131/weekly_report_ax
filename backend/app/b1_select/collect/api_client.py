@@ -42,6 +42,7 @@ from app.core.config import get_settings
 FOODSAFETY_BASE = "http://openapi.foodsafetykorea.go.kr/api"
 FOODSAFETY_PAGE = 1000
 DATAGO_PAGE = 100
+DATAGO_MAX_PAGES = 50  # 100건 × 50쪽 = 5,000건까지
 MAX_PAGES = 10
 NO_API_NOTE = "API 미설정 → 수동 업로드"
 
@@ -131,9 +132,26 @@ def _foodsafety_pages(cfg: ApiConfig) -> list[dict[str, Any]]:
     return rows
 
 
+def _total_count(data: Any) -> int:
+    """응답 안의 totalCount (response.body.totalCount 또는 body.totalCount). 없으면 0."""
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k == "totalCount":
+                try:
+                    return int(v)
+                except (TypeError, ValueError):
+                    return 0
+            if isinstance(v, dict):
+                found = _total_count(v)
+                if found:
+                    return found
+    return 0
+
+
 def _datagokr_pages(cfg: ApiConfig) -> list[dict[str, Any]]:
+    """totalCount까지 모두 받는다 (오래된 것부터 주는 API가 있어 앞쪽만 받으면 최신이 빠진다)."""
     rows: list[dict[str, Any]] = []
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, DATAGO_MAX_PAGES + 1):
         params = {
             "serviceKey": cfg.key,
             "pageNo": str(page),
@@ -147,7 +165,8 @@ def _datagokr_pages(cfg: ApiConfig) -> list[dict[str, Any]]:
             raise web.CollectHttpError(f"공공데이터 API {code}: {header.get('resultMsg', '')}")
         part = _find_rows(data)
         rows += part
-        if len(part) < DATAGO_PAGE:
+        total = _total_count(data)
+        if len(part) < DATAGO_PAGE or (total and len(rows) >= total):
             break
     return rows
 
@@ -222,7 +241,12 @@ def collect(
     rows = fetch_rows(
         api, mapping
     )  # 실패하면 오류가 그대로 올라가 service.collect가 "수집 실패"로 남긴다
-    return rows_to_result(source_id, rows, run_id, start, end, label="API")
+    # API는 전체 목록을 주므로 날짜가 없는 줄은 어느 주인지 알 수 없다(그대로 두면 매주 반복된다).
+    dated = [r for r in rows if r["posted_at"]]
+    result = rows_to_result(source_id, dated, run_id, start, end, label="API")
+    if len(dated) < len(rows):
+        result.message += f" · 날짜 없음 {len(rows) - len(dated)}건 제외"
+    return result
 
 
 def uses_api(source_id: str, cfg: dict[str, Any]) -> bool:
