@@ -1,7 +1,7 @@
 """B1-07 Gmail 수신. 가짜 Gmail 서비스로 시험한다 (실제 메일함을 읽지 않음)."""
 
 import base64
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -18,7 +18,7 @@ def _b64(text: str) -> str:
 
 MSG = {
     "id": "m1",
-    "internalDate": str(int(1763600000 * 1000)),  # 2025-11-20 KST 무렵 (값만 확인용)
+    "internalDate": str(1794963600 * 1000),  # 2026-11-18 10:00 KST
     "snippet": "요약",
     "payload": {
         "headers": [
@@ -63,6 +63,9 @@ class _Service:
     def messages(self) -> _Messages:
         return self.msgs
 
+    def getProfile(self, **kw: Any) -> _Req:  # noqa: N802 - Gmail API 이름 그대로
+        return _Req({"emailAddress": "practice@example.com"})
+
 
 def test_empty_query_reads_nothing() -> None:
     r = gmail_inbox.collect(1, START, END, {})
@@ -75,11 +78,38 @@ def test_reads_matching_mail_in_period(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(gmail_inbox, "_service", lambda: _Service(msgs))
     r = gmail_inbox.collect(1, START, END, {})
     assert r.status == "ok" and len(r.items) == 1
-    assert msgs.queries == ["(from:news@example.go.kr) after:2026/11/16 before:2026/11/23"]
+    # 11/16 00:00 KST = 1794754800, 11/23 00:00 KST = 1795359600 (날짜 표기가 아니라 초)
+    assert msgs.queries == ["(from:news@example.go.kr) after:1794754800 before:1795359600"]
     item = r.items[0]
     assert item.title == "[가상] 수입식품 주간 소식" and item.source.value == "gmail_inbox"
+    assert item.posted_at == date(2026, 11, 18)
     assert item.body.startswith("보낸 사람: news@example.go.kr\n가상 공지")
-    assert "둘째 줄" in item.body and item.url and item.url.endswith("m1")
+    assert "둘째 줄" in item.body
+    assert item.url == "https://mail.google.com/mail/?authuser=practice%40example.com#all/m1"
+
+
+def test_period_uses_kst_midnight() -> None:
+    """월요일 00:00~17:00(KST) 메일이 빠지거나 다음 주 월요일 오전 메일이 섞이지 않게,
+    기간 경계는 한국 시간 자정이어야 한다 (Gmail 날짜 표기는 미국 태평양 시간 자정)."""
+    kst, utc = timezone(timedelta(hours=9)), UTC
+    after = gmail_inbox.kst_seconds(START)
+    before = gmail_inbox.kst_seconds(END + timedelta(days=1))
+    assert datetime.fromtimestamp(after, utc) == datetime(2026, 11, 15, 15, tzinfo=utc)
+    monday_9am = int(datetime(2026, 11, 16, 9, tzinfo=kst).timestamp())
+    next_monday_9am = int(datetime(2026, 11, 23, 9, tzinfo=kst).timestamp())
+    sunday_late = int(datetime(2026, 11, 22, 23, 59, tzinfo=kst).timestamp())
+    assert after <= monday_9am < before  # 첫날 오전 메일 포함
+    assert after <= sunday_late < before  # 마지막 날 밤 메일 포함
+    assert not next_monday_9am < before  # 다음 주 월요일 오전은 제외
+
+
+def test_query_keeps_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(gmail_inbox.QUERY_ENV, 'from:news@example.go.kr subject:"#공지"')
+    assert gmail_inbox.query() == 'from:news@example.go.kr subject:"#공지"'
+
+
+def test_link_without_account() -> None:
+    assert gmail_inbox.mail_link("m9", None) == "https://mail.google.com/mail/u/0/#all/m9"
 
 
 def test_missing_permission_fails_softly(monkeypatch: pytest.MonkeyPatch) -> None:
