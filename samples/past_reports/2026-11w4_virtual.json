@@ -1,0 +1,56 @@
+{
+  "_note": "가상 정답 자료 (KHW). 실제 11월 4주차 메일의 구조(섹션 1 표 + 관련 화주)만 본떴고, 품목·회사·고객사는 모두 가상이다. samples/b1_output/demo_week.json과 비교하면 일치·누락·과다·틀린 판단이 모두 나오게 짰다. 실제 정답은 SAMC 전달 대기.",
+  "id": "2026-11w4-virtual",
+  "week_label": "2026년 11월 4주차",
+  "period_start": "2026-11-16",
+  "period_end": "2026-11-22",
+  "virtual": true,
+  "items": [
+    {
+      "ref": "g1",
+      "category": "unfit",
+      "country": "중국",
+      "maker": "Ocean Foods Co., Ltd.",
+      "product": "냉동흰다리새우살",
+      "food_type": "냉동새우살",
+      "customers": ["C001", "C003"]
+    },
+    {
+      "ref": "g2",
+      "category": "unfit",
+      "country": "영국",
+      "maker": "Gasang Distillery X Ltd.",
+      "product": "스카치위스키 12년",
+      "food_type": "스카치위스키",
+      "customers": ["C001"]
+    },
+    {
+      "ref": "g3",
+      "category": "unfit",
+      "country": "베트남",
+      "maker": "Gasang Bakery W",
+      "product": "쌀과자",
+      "food_type": "쌀과자",
+      "customers": ["C002"]
+    },
+    {
+      "ref": "g4",
+      "category": "unfit",
+      "country": "인도",
+      "maker": "Gasang Herb T",
+      "product": "크랜베리열매추출물 분말",
+      "food_type": "기타가공품",
+      "customers": ["C002"]
+    },
+    {
+      "ref": "g5",
+      "category": "inspection_order",
+      "country": "중국",
+      "maker": null,
+      "product": "김장재료 통관검사 강화",
+      "food_type": "고춧가루",
+      "common": true,
+      "customers": []
+    }
+  ]
+}
