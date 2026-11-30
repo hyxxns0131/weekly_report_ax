@@ -94,11 +94,11 @@
     },
     {
       "id": "gmail_inbox",
-      "name": "Gmail 수신",
-      "enabled": false,
+      "name": "Gmail 수신 (식약처 뉴스레터·공문)",
+      "enabled": true,
       "mode": "auto",
       "section": 1,
-      "allowed": "확인 필요"
+      "allowed": "Gmail API (gmail.readonly). .env GMAIL_INBOX_QUERY 검색식에 맞는 메일만 읽음, 비면 읽지 않음. 본문은 로컬 DB에만 둠"
     }
   ],
   "law_targets": {
