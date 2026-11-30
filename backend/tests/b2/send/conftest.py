@@ -102,6 +102,65 @@ def fake_gmail(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     get_settings.cache_clear()
 
 
+FAKE_ROOT = "fake-reports-folder"
+
+
+class FakeDrive:
+    """B2-08 가짜 드라이브: 폴더·파일을 메모리에 둔다. 같은 이름으로 바꾸기(replace)도 흉내 낸다."""
+
+    def __init__(self) -> None:
+        self.folders: dict[str, str] = {}  # 폴더 이름 → 폴더 ID
+        self.files: dict[tuple[str, str], str] = {}  # (폴더 ID, 파일 이름) → 내용
+        self.uploads: list[tuple[str, str, bool]] = []  # (폴더 ID, 파일 이름, replace)
+        self.fail: Exception | None = None
+
+    def ensure_folder(self, parent_id: str, name: str) -> str:
+        if self.fail:
+            raise self.fail
+        return self.folders.setdefault(name, f"{parent_id}/{name}")
+
+    def upload_file(
+        self,
+        folder_id: str,
+        name: str,
+        content: bytes | str,
+        mime_type: str = "text/plain",
+        replace: bool = False,
+    ) -> Any:
+        from app.core.storage.drive import DriveFile
+
+        if self.fail:
+            raise self.fail
+        self.uploads.append((folder_id, name, replace))
+        self.files[(folder_id, name)] = content if isinstance(content, str) else content.decode()
+        return DriveFile(
+            id=f"f-{len(self.uploads)}",
+            name=name,
+            mime_type=mime_type,
+            modified_time="2026-11-28T00:00:00Z",
+            web_view_link=f"https://drive.example/{len(self.uploads)}",
+            path=name,
+        )
+
+    def text(self, name: str) -> str:
+        return next(v for (_, n), v in self.files.items() if n == name)
+
+
+@pytest.fixture(autouse=True)
+def fake_drive(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDrive]:
+    """모든 send 테스트에 자동 적용: 발송 뒤 보관이 진짜 드라이브로 나가지 않게 한다."""
+    from app.core.config import get_settings
+    from app.core.storage import drive
+
+    monkeypatch.setenv("DRIVE_REPORTS_FOLDER_ID", FAKE_ROOT)
+    get_settings.cache_clear()
+    fake = FakeDrive()
+    monkeypatch.setattr(drive, "ensure_folder", fake.ensure_folder)
+    monkeypatch.setattr(drive, "upload_file", fake.upload_file)
+    yield fake
+    get_settings.cache_clear()
+
+
 def set_env(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     from app.core.config import get_settings
 

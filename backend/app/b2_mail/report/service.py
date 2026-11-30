@@ -65,6 +65,10 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     saved = repo.get_report(run_id) or {}
     tip = saved.get("tip")
     reannounce = saved.get("reannounce")
+    # B2-08 보관 기록은 남기되, 다시 조립하면 내용이 바뀔 수 있어 '확정'은 푼다(다시 보관하면 확정).
+    archive = saved.get("archive")
+    if archive:
+        archive = {**archive, "confirmed": False}
     cfg = config()
     report = WeeklyReport(
         run_id=run_id,
@@ -103,6 +107,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
             "reannounce": reannounce,
             "text": text,
             "check": check,
+            **({"archive": archive} if archive else {}),
         },
     )
     out = ReportOut(
@@ -111,9 +116,16 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     return out, ws
 
 
+def _unconfirm(saved: dict[str, Any]) -> None:
+    """보고서 내용이 바뀌면 B2-08 '확정'을 푼다 (save_report도 상태를 draft로 저장한다)."""
+    if saved.get("archive"):
+        saved["archive"] = {**saved["archive"], "confirmed": False}
+
+
 def set_tip(run_id: int, tip: str | None) -> None:
     saved = repo.get_report(run_id) or {}
     saved["tip"] = tip or None
+    _unconfirm(saved)
     repo.save_report(run_id, saved)
 
 
@@ -121,4 +133,5 @@ def set_reannounce(run_id: int, text: str | None) -> None:
     """새 개정이 없는 주에 섹션 2에 넣을 재안내 글 (담당자가 근거와 함께 직접 쓴다)."""
     saved = repo.get_report(run_id) or {}
     saved["reannounce"] = text or None
+    _unconfirm(saved)
     repo.save_report(run_id, saved)
