@@ -1,3 +1,3 @@
 # 모든 파일의 코드 소유자: PM(KHS, hyxxns0131)과 KHW(Sonyammyy). 둘 중 한 명이 승인하면 된다.
-# 11/30부터 dev·main의 Code Owner 리뷰 필수는 끔: PR에 리뷰어로 자동 지정되는 용도로만 쓴다
+# 11/30부터 dev는 Code Owner 리뷰 필수를 끔(리뷰어 자동 지정용). main은 리뷰 필수 유지(dev → main은 KHS만)
 * @hyxxns0131 @Sonyammyy
