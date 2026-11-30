@@ -38,7 +38,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | db | 테이블·마이그레이션 (PM만) |
 | test | 테스트만 |
 
-범위(weekly_report만): `collect`, `select`, `extract`, `match`, `law`, `report`, `mail`, `evaluate`, `tips`, `core`, `ui`, `db`, `docs`
+범위(weekly_report만): `collect`, `select`, `extract`, `food_type`, `match`, `law`, `report`, `mail`, `evaluate`, `tips`, `core`, `ui`, `db`, `docs`
 
 예: `feat(match): 원산지-식품유형 키워드 매칭 추가` · `fix(law): 시행 예정 개정이 섞이는 문제 수정`
 

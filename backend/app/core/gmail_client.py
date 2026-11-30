@@ -23,9 +23,10 @@ from app.core.config import get_settings
 DRIVE_READ = "https://www.googleapis.com/auth/drive.readonly"  # 고객사 목록·법령 자료 읽기
 DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"  # 확정 보고서·보낸 메일 올리기 (B2-08)
 GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"  # 임시보관함 저장·발송 (B2-05)
+GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"  # 공문·뉴스레터 받기 (B1-07)
 # 로그인 때 받는 권한 전부. 범위를 더하면 사람이 다시 로그인해야 한다.
 # 보관 폴더에 drive.file로 올리지 못하면(남이 만든 폴더) drive 전체 권한으로 넓히는 것을 검토한다.
-SCOPES: list[str] = [DRIVE_READ, DRIVE_FILE, GMAIL_COMPOSE]
+SCOPES: list[str] = [DRIVE_READ, DRIVE_FILE, GMAIL_COMPOSE, GMAIL_READ]
 
 LOGIN_HINT = (
     "backend 폴더에서 `.venv\\Scripts\\python -m app.core.gmail_client`로 구글 로그인을 해 주세요."
