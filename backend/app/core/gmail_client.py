@@ -12,6 +12,7 @@
 """
 
 import json
+from pathlib import Path
 
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
@@ -88,9 +89,18 @@ def get_credentials(scopes: list[str] | None = None) -> Credentials:
             creds.refresh(Request())
         except RefreshError as e:
             raise GoogleAuthError(f"구글 토큰 갱신 실패. {LOGIN_HINT}") from e
-        token.write_text(creds.to_json(), encoding="utf-8")
+        _save_refreshed(token, creds, granted)
         return creds
     raise GoogleAuthError(f"구글 토큰이 유효하지 않습니다. {LOGIN_HINT}")
+
+
+def _save_refreshed(token: Path, creds: Credentials, granted: list[str] | None) -> None:
+    """갱신한 토큰을 저장한다. scopes는 이번 호출에서 요청한 것(need)이 아니라 파일에 원래 있던
+    권한 목록을 그대로 남긴다. 그러지 않으면 Gmail만 요청해 갱신했을 때 드라이브 권한이 지워진다."""
+    saved = json.loads(creds.to_json())
+    if granted is not None:
+        saved["scopes"] = list(granted)
+    token.write_text(json.dumps(saved), encoding="utf-8")
 
 
 def login(scopes: list[str] | None = None) -> Credentials:

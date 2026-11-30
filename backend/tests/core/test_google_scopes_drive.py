@@ -167,3 +167,25 @@ def test_upload_without_folder_says_why() -> None:
     with pytest.raises(drive.DriveError) as e:
         drive.upload_file("", "x.md", "본문")
     assert "DRIVE_REPORTS_FOLDER_ID" in str(e.value)
+
+
+def test_refresh_keeps_all_granted_scopes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gmail 권한만 요청해 갱신해도 token.json의 드라이브 권한이 남는다 (KHW 11/30 요청)."""
+    _token(tmp_path, monkeypatch, gmail_client.SCOPES)
+    token = tmp_path / "token.json"
+    info = json.loads(token.read_text(encoding="utf-8"))
+    info["expiry"] = "2000-01-01T00:00:00Z"  # 만료된 토큰
+    token.write_text(json.dumps(info), encoding="utf-8")
+
+    def fake_refresh(self: Any, request: Any) -> None:
+        self.token = "fake-new-access"
+        self.expiry = None
+
+    monkeypatch.setattr(gmail_client.Credentials, "refresh", fake_refresh)
+    creds = gmail_client.get_credentials([gmail_client.GMAIL_COMPOSE])
+    assert creds.token == "fake-new-access"
+    saved = json.loads(token.read_text(encoding="utf-8"))
+    assert saved["scopes"] == gmail_client.SCOPES
+    assert saved["token"] == "fake-new-access"
+    # 그 뒤 드라이브 권한으로 불러도 된다
+    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
