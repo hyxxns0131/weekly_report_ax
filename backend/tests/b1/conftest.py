@@ -16,6 +16,7 @@ import pytest
 
 from app.b1_select.collect import api_client, drive_raw, web
 from app.b1_select.collect import service as collect_service
+from app.b1_select.collect.sources import gmail_inbox
 from app.b1_select.law import service as law_service
 from app.b1_select.match import customers
 from app.core.storage import public_db
@@ -47,6 +48,7 @@ def demo_mode_and_no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "")
     monkeypatch.setenv(drive_raw.FOLDER_ENV, "")  # 드라이브 원문 보관 꺼 둠
     monkeypatch.setenv(customers.FOLDER_ENV, "")  # 고객사는 가상 샘플로
+    monkeypatch.setenv(gmail_inbox.QUERY_ENV, "")  # Gmail 수신 꺼 둠
     monkeypatch.setattr(collect_service, "source_config", demo_sources)
     monkeypatch.setattr(law_service, "law_source", lambda: {**law(), "mode": "demo"})
     monkeypatch.setattr(web, "get", blocked)
