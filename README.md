@@ -144,7 +144,7 @@ cd frontend && npx tsc --noEmit && npm run build
 
 ## 브랜치 요약
 
-`main`(최종, PM만) ← `dev`(통합·기본 브랜치) ← `KHS` / `LSH` / `KHW`. PR은 **dev ← 내 브랜치**. 매일 `git pull origin dev`로 시작. 모든 PR은 PM(KHS)이 직접 승인·머지한다. 자세히는 [RULES.md 1~4장](RULES.md).
+`main`(최종, PM만) ← `dev`(통합·기본 브랜치) ← `KHS` / `LSH` / `KHW`. PR은 **dev ← 내 브랜치**. 매일 `git pull origin dev`로 시작. 모든 PR은 머지 담당(KHS 또는 KHW)이 승인·머지한다(11/30부터). 자세히는 [RULES.md 1~4장](RULES.md).
 
 ## 이관 산출물 (제안서 4. 기업 이관)
 
