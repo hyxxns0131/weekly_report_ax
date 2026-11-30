@@ -1,3 +1,3 @@
 # 모든 파일의 코드 소유자: PM(KHS, hyxxns0131)과 KHW(Sonyammyy). 둘 중 한 명이 승인하면 된다.
-# dev·main 보호 규칙의 Code Owner 리뷰 필수와 함께 사용 (11/30 merge 권한 KHW와 공유)
+# 11/30부터 dev·main의 Code Owner 리뷰 필수는 끔: PR에 리뷰어로 자동 지정되는 용도로만 쓴다
 * @hyxxns0131 @Sonyammyy
