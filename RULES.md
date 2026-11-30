@@ -20,7 +20,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 - 처음 한 번: `git clone https://github.com/hyxxns0131/weekly_report.git` → `git switch <내 이니셜>`
 - 매일 시작: `git switch <내 이니셜>` → `git pull origin dev`
 - 작업 후: `git add <내 폴더>` → `git commit` → `git push origin <내 이니셜>` → GitHub PR **base: dev ← compare: <내 이니셜>**
-- PM: PR 확인 후 dev 머지 → dev에서 실행 확인 → 문제 없으면 dev → main PR 승인·머지
+- 머지 담당(KHS·KHW): PR 확인 후 dev 머지 → dev에서 실행 확인 → 문제 없으면 dev → main PR 승인·머지
 - 충돌은 혼자 해결하지 말고 공유한다. 특히 `core/`, `main.py`, `layout.tsx`.
 
 ## 2. 커밋
@@ -79,10 +79,10 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 ```
 
 ### 3-2. 머지 조건
-- **모든 PR은 PM(KHS)이 직접 검토하고 승인·머지한다.** 팀원끼리 승인·머지하지 않는다.
+- **모든 PR은 머지 담당(KHS 또는 KHW)이 검토하고 승인·머지한다.** (11/30부터 KHW와 공유) LSH는 승인·머지하지 않는다.
 - 머지 전 완료 기준(AGENTS.md 0-10) 통과가 필요하다.
-- KHS 본인의 PR도 KHS가 직접 머지한다. (GitHub은 자기 PR 승인을 막으므로, main 보호 규칙에서 관리자 우회를 허용해 둔다)
-- dev → main도 KHS만 한다.
+- GitHub은 자기 PR 승인을 막는다. KHW의 PR은 KHS가 승인하고, KHS의 PR은 KHW가 승인하거나 KHS가 관리자 우회로 머지한다.
+- dev → main도 머지 담당(KHS·KHW)만 한다.
 
 ### 3-3. 크기
 - 바뀐 줄이 **400줄을 넘으면 나눈다.** (샘플 JSON·자동 생성 파일 제외)
@@ -91,7 +91,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 ## 4. 충돌 방지 규칙 (팀 합의)
 
 ### 4-1. 원칙
-1. **모든 파일에 주인이 1명이다.** 남의 파일을 고쳐야 하면 먼저 그 주인에게 말하고, PR 설명 "변경 요청"에 적고, 그 사람을 리뷰어로 넣는다. 승인·머지는 KHS가 한다.
+1. **모든 파일에 주인이 1명이다.** 남의 파일을 고쳐야 하면 먼저 그 주인에게 말하고, PR 설명 "변경 요청"에 적고, 그 사람을 리뷰어로 넣는다. 승인·머지는 머지 담당(KHS·KHW)이 한다.
 2. **여럿이 손대는 파일은 KHS가 1일차에 빈 칸까지 미리 만들고 고정한다.** 라우터 등록(`main.py`, `b1_select/router.py`, `b2_mail/router.py`), 화면 메뉴(`layout.tsx`), 공통 스키마(`core/schema.py`). 바꿀 일이 있으면 PR 설명 "변경 요청" 칸에 적는다.
 3. **기능 ID 단위로 나눈다.** 기능 하나 = 백엔드 폴더 하나 + 테스트 폴더 하나 + 화면 API 파일 하나. 수집기는 출처 1개 = 파일 1개, 고객사 판단 규칙은 규칙 1개 = 파일 1개. 새 출처·규칙은 새 파일로 추가하고 기존 파일은 건드리지 않는다.
 4. **프롬프트는 고치지 않고 새 버전을 추가한다.** `classify.v1.md` → `classify.v2.md`.
@@ -343,7 +343,7 @@ git push origin <내 이니셜>
 1. PR 설명에 **이름·버전·이유·대안**을 적는다.
 2. Python: 내 파일(`b1.txt`/`b2.txt`)에 `==`로 고정해 추가. 둘 다 쓰게 되면 KHS가 `base.txt`로 옮긴다.
 3. npm: KHS에게 요청 → KHS가 `package.json`·`package-lock.json` 갱신. 다른 사람은 `npm ci`만 실행.
-4. KHS가 승인해야 머지.
+4. 머지 담당(KHS·KHW)이 승인해야 머지. `base.txt`·`package.json` 변경은 KHS 확인을 먼저 받는다.
 
 ## 10. AI 코딩 도구 사용
 
