@@ -4,6 +4,9 @@
 - `*.json`: 저장소 샘플(config/b1/customers/sample_*.json)과 같은 모양 1개 = 고객사 1곳.
 - 구글 시트·CSV "키워드 표": 1행 = 키워드 1개. 칸 이름은 COLUMNS 별칭(공백 무시).
   같은 고객사 ID(없으면 고객사명)의 행을 모아 고객사 1곳으로 만든다.
+- 엑셀(xlsx) 검역 이력: 탭마다 고객사 1곳의 제조사·재질 (match/history.py).
+  구글 시트로 된 검역 이력은 core/storage/drive.py가 첫 탭만 CSV로 내보내서 아직 못 읽는다
+  (여러 탭을 xlsx로 받는 기능은 KHS에 요청).
 - 그 밖의 파일은 건너뛰고 개수만 알린다.
 
 고객사 실명은 드라이브와 이 PC 화면에만 있다. 저장소·Supabase·LLM으로 보내지 않는다(AGENTS.md 0-3).
@@ -17,10 +20,13 @@ import json
 
 from pydantic import BaseModel, Field, ValidationError
 
+from app.b1_select.match import history
 from app.b1_select.match.customers import Customer, Keyword
+from app.b1_select.match.xlsx_reader import read_xlsx
 from app.core.storage import drive
 
 TABLE_TYPES = {drive.SHEET, "text/csv"}
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 COLUMNS: dict[str, list[str]] = {
     "customer_id": ["고객사ID", "고객사아이디", "가명ID", "ID"],
@@ -121,12 +127,20 @@ def merge(customers: list[Customer]) -> list[Customer]:
 
 
 def fetch(folder_id: str) -> DriveCustomers:
-    """폴더 전체를 읽는다. 파일 내용은 drive.fetch_bytes 캐시(수정 시각 기준)를 쓴다."""
+    """폴더 전체를 읽는다. 파일 내용은 drive.fetch_bytes 캐시(수정 시각 기준)를 쓴다.
+
+    엑셀(xlsx) 검역 이력은 키워드 표·JSON을 다 읽은 뒤에 읽어, 같은 고객사 이름이면
+    표에 적힌 가명 ID를 쓴다(match/history.py).
+    """
     result = DriveCustomers()
     found: list[Customer] = []
+    workbooks: list[drive.DriveFile] = []
     for f in drive.list_folder(folder_id):
         is_json = f.name.lower().endswith(".json")
         is_table = f.mime_type in TABLE_TYPES or f.name.lower().endswith(".csv")
+        if f.mime_type == XLSX or f.name.lower().endswith(".xlsx"):
+            workbooks.append(f)
+            continue
         if not (is_json or is_table):
             result.skipped.append(f.path)
             continue
@@ -142,5 +156,12 @@ def fetch(folder_id: str) -> DriveCustomers:
         found += rows
         if err:
             result.errors.append(err)
+    ids = {c.display_name: c.customer_id for c in found}
+    for f in workbooks:
+        result.files += 1
+        try:
+            found += history.from_workbook(read_xlsx(drive.fetch_bytes(f)), ids)
+        except (ValueError, KeyError):
+            result.errors.append(f"{f.path}: 엑셀 형식을 읽지 못함")
     result.customers = merge(found)
     return result

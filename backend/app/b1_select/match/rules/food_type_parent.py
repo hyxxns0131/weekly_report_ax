@@ -18,7 +18,9 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
     if not (food and country):
         return None
     for k in customer.keywords:
-        parent = common_group(food, k.food_type) if k.origin_country == country else None
+        # 원산지 없는 키워드(None = 전 국가, 예: 용기 재질)는 3번 규칙과 같이 모든 나라에 맞춘다
+        same_country = k.origin_country is None or k.origin_country == country
+        parent = common_group(food, k.food_type) if same_country else None
         if parent:
             return CustomerMatch(
                 item_id=info.item_id,
