@@ -73,13 +73,17 @@ def test_law_news_body_food_type_medium() -> None:
     assert _by_customer(info, category=Category.unfit, text=text) == {}
 
 
-def test_missing_origin_or_food_type_no_match() -> None:
+def test_missing_origin_food_type_only_review() -> None:
+    """원산지 칸이 없는 자료(수입식품 회수·판매중지 등)는 5번 규칙만: 관련 후보(medium)."""
     c = Customer(
         customer_id="C9",
         display_name="가상사",
-        keywords=[Keyword(origin_country=None, food_type="과자")],
+        keywords=[Keyword(origin_country="베트남", food_type="과자")],
     )
-    assert judge(ExtractedInfo(item_id="x", food_type_std="과자"), [c]) == []
+    [m] = judge(ExtractedInfo(item_id="x", food_type_std="과자"), [c])
+    assert (m.rule, m.confidence) == (MatchRule.food_type_only, Confidence.medium)
+    assert "원산지 정보 없음" in m.reason
+    # 식품유형이 없으면 식품유형 규칙은 보지 않는다
     assert judge(ExtractedInfo(item_id="x", origin_country="베트남"), [c]) == []
 
 

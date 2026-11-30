@@ -247,3 +247,42 @@ def test_config_and_row_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     row = api_client.to_row({"X_NM": "제목", "Y_DT": "20261120", "Z": ""}, {})
     assert row["title"] == "제목" and row["posted_at"] == "2026-11-20"
     assert row["fields"] == {"X_NM": "제목", "Y_DT": "20261120"}
+
+
+def test_datagokr_reads_all_pages_and_skips_rows_without_date(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """오래된 것부터 주는 API: totalCount까지 다 받아야 최신 줄이 들어온다.
+
+    날짜가 없는 줄은 어느 주인지 알 수 없어 뺀다 (매주 반복 방지).
+    응답 모양은 body가 맨 위에 있는 형식(수입식품 회수판매중지 API와 같은 모양, 자료는 가상).
+    """
+    _api_mode(monkeypatch, {"impfood_unfit": {"title": "PRDT_NM", "date": "RECL_COMND_DT"}})
+    monkeypatch.setenv("IMPFOOD_UNFIT_API", "https://apis.data.go.kr/0000000/virtual/getInq")
+    monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "virtual-key")
+    page_size = api_client.DATAGO_PAGE
+    total = page_size * 2 + 1
+    pages: list[str] = []
+
+    def fake_get(url: str, params: dict[str, str] | None = None) -> Any:
+        page = int((params or {})["pageNo"])
+        pages.append(str(page))
+        lo = (page - 1) * page_size
+        rows = [
+            {"PRDT_NM": f"가상 옛 제품 {n}", "RECL_COMND_DT": "2016-01-01 00:00:00"}
+            for n in range(lo, min(lo + page_size, total))
+        ]
+        if page == 3:  # 마지막 쪽 = 가장 최근
+            rows[-1] = {"PRDT_NM": "가상 두리안", "RECL_COMND_DT": "2026-11-18 00:00:00"}
+        if page == 1:
+            rows[0] = {"PRDT_NM": "가상 날짜 없는 제품", "RECL_COMND_DT": None}
+        body = {"header": {"resultCode": "00"}, "body": {"totalCount": total, "items": rows}}
+        return SimpleNamespace(text=json.dumps(body, ensure_ascii=False))
+
+    monkeypatch.setattr(web, "get", fake_get)
+    h = auth_headers
+
+    r = _collect(client, h, _run(client, h))["impfood_unfit"]
+    assert pages == ["1", "2", "3"]
+    assert [i["title"] for i in r["items"]] == ["가상 두리안"]
+    assert "날짜 없음 1건 제외" in r["message"]

@@ -21,7 +21,9 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
             ai_matched=True,
             rule=MatchRule.food_type_only,
             confidence=Confidence.medium,
-            reason=reason.food_type_only_reason(food, customer.display_name),
+            reason=reason.food_type_only_reason(
+                food, customer.display_name, origin_known=bool(info.origin_country)
+            ),
         )
     return None
 

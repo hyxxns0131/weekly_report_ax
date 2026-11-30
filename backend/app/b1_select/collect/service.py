@@ -2,7 +2,7 @@
 
 출처 → (공식 API: 설정이 있을 때 | 수동 업로드: 없을 때 | 더미: mode=demo) → RawItem
      → 로컬 DB(raw_item·collect_log)
-     └ API에서 온 것만 서버 DB(Supabase pub_source_item)
+     └ API에서 온 것만 서버 DB(Supabase pub_source_item)와 구글 드라이브(DRIVE_RAW_FOLDER_ID)
 로컬 DB에 들어간 원문은 그대로 선별(B1-08) → 추출(B1-09) → 고객사 판단(B1-11)으로 이어진다.
 화면 읽기(크롤링)는 하지 않는다.
 """
@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from app.b1_select.collect import api_client, server_db
+from app.b1_select.collect import api_client, drive_raw, server_db
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import (
     gyeongin_newsletter,
@@ -90,7 +90,10 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
         except Exception as e:  # noqa: BLE001 - 한 출처 실패가 전체를 멈추지 않게
             result = CollectResult(source=sid, status="failed", message=f"수집 실패: {e}")
         if result.status == "ok" and result.items and api_client.uses_api(sid, s):
-            note = server_db.save(result.items)
-            result.message = " · ".join(m for m in (result.message, note) if m)
+            notes = (
+                server_db.save(result.items),
+                drive_raw.save(run.week_label, sid, result.items),
+            )
+            result.message = " · ".join(m for m in (result.message, *notes) if m)
         results.append(save(run_id, result))
     return results
