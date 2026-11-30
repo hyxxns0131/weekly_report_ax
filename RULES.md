@@ -20,7 +20,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 - 처음 한 번: `git clone https://github.com/hyxxns0131/weekly_report.git` → `git switch <내 이니셜>`
 - 매일 시작: `git switch <내 이니셜>` → `git pull origin dev`
 - 작업 후: `git add <내 폴더>` → `git commit` → `git push origin <내 이니셜>` → GitHub PR **base: dev ← compare: <내 이니셜>**
-- 머지 담당(KHS·KHW): PR 확인 후 dev 머지 → dev에서 실행 확인 → 문제 없으면 dev → main PR 승인·머지
+- 머지 담당(KHS·KHW): PR 확인 후 dev 머지 → dev에서 실행 확인 → 문제 없으면 KHS가 dev → main PR 승인·머지
 - 충돌은 혼자 해결하지 말고 공유한다. 특히 `core/`, `main.py`, `layout.tsx`.
 
 ## 2. 커밋
@@ -38,7 +38,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | db | 테이블·마이그레이션 (PM만) |
 | test | 테스트만 |
 
-범위(weekly_report만): `collect`, `select`, `extract`, `match`, `law`, `report`, `mail`, `evaluate`, `tips`, `core`, `ui`, `db`, `docs`
+범위(weekly_report만): `collect`, `select`, `extract`, `food_type`, `match`, `law`, `report`, `mail`, `evaluate`, `tips`, `core`, `ui`, `db`, `docs`
 
 예: `feat(match): 원산지-식품유형 키워드 매칭 추가` · `fix(law): 시행 예정 개정이 섞이는 문제 수정`
 
@@ -79,10 +79,10 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 ```
 
 ### 3-2. 머지 조건
-- **모든 PR은 머지 담당(KHS 또는 KHW)이 검토하고 승인·머지한다.** (11/30부터 KHW와 공유) LSH는 승인·머지하지 않는다.
+- **머지는 머지 담당(KHS·KHW)만 한다.** (11/30부터 KHW와 공유) LSH는 머지 버튼을 누르지 않는다.
 - 머지 전 완료 기준(AGENTS.md 0-10) 통과가 필요하다.
-- GitHub은 자기 PR 승인을 막는다. KHW의 PR은 KHS가 승인하고, KHS의 PR은 KHW가 승인하거나 KHS가 관리자 우회로 머지한다.
-- dev → main도 머지 담당(KHS·KHW)만 한다.
+- 11/30부터 dev의 "Code Owner 승인 필수"를 껐다. 머지 담당은 자기 PR도 승인 없이 직접 머지할 수 있다. GitHub 설정으로는 LSH도 머지할 수 있으므로 이 규칙으로 막는다.
+- main은 Code Owner 승인 필수를 그대로 둔다. dev → main은 KHS만 승인·머지한다.
 
 ### 3-3. 크기
 - 바뀐 줄이 **400줄을 넘으면 나눈다.** (샘플 JSON·자동 생성 파일 제외)

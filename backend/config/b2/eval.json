@@ -1,0 +1,17 @@
+{
+  "_note": "B2-06 검증 규칙 (KHW). 같은 항목으로 볼 기준과 비교할 섹션. 값만 바꾸면 코드는 그대로 둔다.",
+  "categories": ["unfit", "inspection_order"],
+  "product_similarity": 0.6,
+  "company_suffixes": ["co.,ltd", "co., ltd", "co.ltd", "ltd", "inc", "corp", "corporation", "company", "주식회사", "(주)", "㈜"],
+  "country_aliases": {
+    "영국": ["uk", "united kingdom", "scotland", "england", "스코틀랜드"],
+    "미국": ["usa", "us", "united states", "united states of america"],
+    "중국": ["china", "prc"],
+    "베트남": ["vietnam", "viet nam"],
+    "프랑스": ["france"],
+    "인도": ["india"],
+    "칠레": ["chile"],
+    "태국": ["thailand"],
+    "일본": ["japan"]
+  }
+}

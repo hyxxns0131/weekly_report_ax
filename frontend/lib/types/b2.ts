@@ -1,5 +1,41 @@
 // b2 화면 타입 (KHW).
-import type { WeeklyReport } from "./core";
+import type { EvalResult, Label, WeeklyReport } from "./core";
+
+// B2-06 검증 (backend b2_mail/evaluate/golden.py·metrics.py와 같게)
+export interface GoldenInfo {
+  id: string;
+  week_label: string;
+  period_start: string;
+  period_end: string;
+  virtual: boolean; // 가상 정답 자료
+  item_count: number;
+}
+
+export interface ItemVerdict {
+  ref: string;
+  product: string;
+  matched: string | null; // 짝지은 우리 항목 이름
+  our_label: Label | null;
+  golden_customers: string[];
+  our_customers: string[];
+  verdict: string; // 일치 / 일부 누락 / 불필요 항목 포함 / 전부 누락 / 공통 안내
+  tags: string[];
+}
+
+export interface FieldScore {
+  field: string;
+  tp: number;
+  fp: number;
+  fn: number;
+}
+
+// 검증 실행 응답. items·extraction은 저장 칸이 없어 실행 직후에만 있다.
+export interface EvalOut extends EvalResult {
+  items: ItemVerdict[];
+  extraction: FieldScore[];
+  extract_precision: number | null;
+  extract_recall: number | null;
+}
 
 export interface ReportOut {
   report: WeeklyReport;
@@ -15,11 +51,28 @@ export interface DraftHistoryRow {
   body: string;
 }
 
+// B2-07 오늘의 팁 (backend/app/b2_mail/tips/)
 export interface TipTopic {
   id: string;
   title: string;
-  basis: string;
-  draft: string;
+  kind: "fixed" | "week"; // 고정 주제 / 이번 주 자료에서 만든 주제
+  guide: string;
+  basis: string[]; // 근거·출처 줄 + 링크 (설정·원문 값, AI가 쓰지 않음)
+  facts: string[];
+}
+
+export interface TipTopics {
+  topics: TipTopic[];
+  suggested_id: string | null; // 미리 골라 둘 주제: 부적합 주제 먼저, 없으면 고정 주제 돌아가며
+  week_error: string | null; // b1 결과를 못 읽으면 고정 주제만
+}
+
+export interface TipDraft {
+  topic_id: string;
+  text: string;
+  by_ai: boolean;
+  prompt_version: string | null;
+  warnings: string[];
 }
 
 export interface SendInfo {
