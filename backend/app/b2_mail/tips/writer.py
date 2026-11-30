@@ -1,7 +1,136 @@
-"""B2-07 팁 문장 (LLM 연결 전에는 주제 + 근거 위치만 쓰고 담당자가 다듬는다)."""
+"""B2-07 팁 초안. 모양은 실제 예시 메일(11월 4주차) 섹션 3을 따른다.
 
-from app.b2_mail.tips.topics import Topic
+    제목
+    1) 문장  2) 문장 …
+    # 참고
+    끝맺음
+    근거:/출처: 줄 + 링크   ← 설정·원문 값을 코드가 붙인다 (AI가 쓰지 않음)
+
+- AI(core/llm.call_json)는 제목·문장·참고·끝맺음만 JSON으로 쓴다. Pydantic으로 검증하고
+  형식이 틀리면 1번만 다시 부른다. 또 틀리거나 AI가 꺼져 있으면 규칙 초안(빈 틀)으로 돌아간다.
+- AI 글에 입력 자료에 없던 숫자·날짜가 있으면 그 줄에 "(확인 필요)"를 붙이고 경고를 남긴다.
+- 초안은 저장하지 않는다. 담당자가 다듬어 [섹션 3에 넣기]로 저장한 글만 보고서에 들어간다.
+"""
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from app.b2_mail.tips.topics import Topic, config
+from app.core import llm
+from app.core.config import REPO_ROOT, get_settings
+
+PROMPTS = REPO_ROOT / "backend" / "prompts" / "b2"
+NUMBER = re.compile(r"\d+(?:[.,:/~-]\d+)*")
+LEAD = re.compile(r"^\s*(?:\d+[).]|[-#•*·])\s*")
+CHECK = "(확인 필요)"
 
 
-def draft(topic: Topic) -> str:
-    return f"{topic.title}\n     근거: {topic.basis}"
+class AiTip(BaseModel):
+    """AI가 돌려주는 JSON (prompts/b2/tips.v1.md)."""
+
+    title: str = Field(min_length=1, max_length=120)
+    points: list[str] = Field(min_length=1)
+    notes: list[str] = Field(default_factory=list)
+    closing: str = ""
+
+    @field_validator("points", "notes")
+    @classmethod
+    def _clean(cls, v: list[str]) -> list[str]:
+        return [s for s in (LEAD.sub("", x).strip() for x in v) if s]
+
+
+class TipDraft(BaseModel):
+    topic_id: str
+    text: str
+    by_ai: bool  # True면 화면에 "AI 결과 · 담당자 확인 전"
+    prompt_version: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+def compose(title: str, points: list[str], notes: list[str], closing: str, basis: list[str]) -> str:
+    lines = [title.strip()]
+    lines += [f"{n}) {p}" for n, p in enumerate(points, start=1)]
+    lines += [f"# {x}" for x in notes]
+    if closing.strip():
+        lines.append(closing.strip())
+    return "\n".join([*lines, *basis])
+
+
+def rule_draft(topic: Topic, warnings: list[str] | None = None) -> TipDraft:
+    """AI 없이 만드는 초안. 이번 주 주제는 원문 사실을, 고정 주제는 빈 칸을 문장 자리에 둔다."""
+    cfg = config()
+    t = cfg["texts"]
+    if topic.kind == "week":
+        points, closing = list(topic.facts), t["closing_week"]
+    else:
+        points, closing = [t["point_placeholder"]], t["closing_fixed"]
+    text = compose(topic.title, points, [], closing, topic.basis)
+    return TipDraft(topic_id=topic.id, text=text, by_ai=False, warnings=warnings or [])
+
+
+def _prompt(version: str) -> str:
+    return (PROMPTS / f"{version}.md").read_text(encoding="utf-8")
+
+
+def _user(topic: Topic, cfg: dict[str, Any]) -> str:
+    facts = "\n".join(f"- {f}" for f in topic.facts) or "- (이번 주 자료 없음)"
+    return (
+        f"주제: {topic.title}\n안내할 내용: {topic.guide}\n"
+        f"문장 수: {cfg['max_points']}개 이하, 참고: {cfg['max_notes']}개 이하\n"
+        f"이번 주 원문 사실:\n{facts}"
+    )
+
+
+def _flag_numbers(text: str, source: str, warn: str) -> tuple[str, list[str]]:
+    """원문(source)에 없는 숫자가 있는 줄에 (확인 필요)를 붙인다."""
+    known = set(NUMBER.findall(source))
+    warnings: list[str] = []
+    out: list[str] = []
+    for line in text.splitlines():
+        bad = [n for n in NUMBER.findall(line) if n not in known]
+        if bad:
+            warnings += [warn.format(value=n) for n in bad]
+            line = f"{line} {CHECK}"
+        out.append(line)
+    return "\n".join(out), warnings
+
+
+def ai_draft(topic: Topic) -> TipDraft:
+    cfg = config()
+    t = cfg["texts"]
+    if not get_settings().llm_enabled:
+        return rule_draft(topic, [t["warn_ai_off"]])
+    version = cfg["prompt"]
+    system, user = _prompt(version), _user(topic, cfg)
+    tip: AiTip | None = None
+    try:
+        for _ in range(2):  # 형식이 틀리면 1번만 다시 부른다 (AGENTS.md 7장 2)
+            try:
+                tip = AiTip.model_validate(llm.call_json(system, user, version))
+                break
+            except ValidationError:
+                continue
+    except llm.AiError as e:
+        return rule_draft(topic, [t["warn_ai_failed"].format(reason=e)])
+    if tip is None:
+        return rule_draft(topic, [t["warn_ai_failed"].format(reason=t["warn_ai_format"])])
+
+    points = tip.points[: cfg["max_points"]]
+    notes = tip.notes[: cfg["max_notes"]]
+    body = compose(tip.title, points, notes, tip.closing, [])
+    # 숫자 검사는 AI가 쓴 부분만. "1)" 같은 번호는 코드가 붙인 것이라 원문에 넣어 둔다.
+    numbering = " ".join(str(n) for n in range(1, len(points) + 1))
+    source = "\n".join([topic.title, topic.guide, *topic.facts, numbering])
+    body, warnings = _flag_numbers(body, source, t["warn_number"])
+    if topic.kind == "fixed":
+        warnings.insert(0, t["warn_fixed_ai"])
+    text = "\n".join([body, *topic.basis])
+    return TipDraft(
+        topic_id=topic.id, text=text, by_ai=True, prompt_version=version, warnings=warnings
+    )
+
+
+def has_placeholder(tip: str | None) -> bool:
+    return bool(tip) and config()["placeholder"] in (tip or "")

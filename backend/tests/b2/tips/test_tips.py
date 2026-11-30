@@ -1,0 +1,318 @@
+"""B2-07 오늘의 팁: 주제 후보, 규칙 초안, AI 초안(가짜 응답), 저장·보고서 반영 (가상 데이터만)."""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.b2_mail.input import SAMPLE
+from app.b2_mail.report import section3_tip as s3
+from app.b2_mail.tips import writer
+from app.b2_mail.tips.topics import fixed_topics, week_topics
+from app.core import llm
+from app.core.config import get_settings
+from app.core.schema import WeeklySelection
+
+EMPTY = "이번 주 해당 없음."
+
+
+def _ws() -> WeeklySelection:
+    return WeeklySelection.model_validate(json.loads(Path(SAMPLE).read_text(encoding="utf-8")))
+
+
+def _run(client: TestClient, h: dict[str, str]) -> int:
+    res = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h)
+    run_id: int = res.json()["id"]
+    return run_id
+
+
+@pytest.fixture
+def llm_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings() -> Iterator[None]:
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def _fake(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> list[str]:
+    """call_json을 가짜로 바꾼다 (실제 AI 호출 없음). 부른 횟수를 돌려준다."""
+    calls: list[str] = []
+
+    def fake(system: str, user: str, prompt_version: str, max_tokens: int = 1500) -> Any:
+        calls.append(user)
+        r = replies[min(len(calls) - 1, len(replies) - 1)]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(llm, "call_json", fake)
+    return calls
+
+
+# ------------------------------------------------------------ 주제 후보
+
+
+def test_fixed_topics_have_basis_and_link() -> None:
+    topics = fixed_topics()
+    assert [t.id for t in topics] == [
+        "same_vessel",
+        "japan_radiation",
+        "labeling_claims",
+        "documents",
+    ]
+    for t in topics:
+        joined = "\n".join(t.basis)
+        assert s3.has_basis(joined)
+        assert "최신본 확인 필요" in joined  # 기억에 의존한 근거 표시 (AGENTS.md 0-6)
+
+
+def test_week_topics_from_sample() -> None:
+    topics = week_topics(_ws())
+    titles = [t.title for t in topics]
+    # 가상 샘플: 부적합 3건(식품유형이 모두 달라 1건씩) → 상위 2개 + 검사지시 1건
+    assert len([t for t in topics if t.id.startswith("week_unfit_")]) == 2
+    assert any(t.startswith("통관단계 검사지시:") for t in titles)
+    first = topics[0]
+    assert first.kind == "week"
+    assert first.basis[0].startswith("출처: 수입식품정보마루")
+    assert any("example.com/sample/unfit" in b for b in first.basis)  # 원문 링크
+    assert "부적합 1건" in first.facts[0]
+
+
+def test_week_topics_never_carry_customer_info() -> None:
+    for t in week_topics(_ws()):
+        text = json.dumps(t.model_dump(), ensure_ascii=False)
+        for word in ("C001", "C002", "A사", "B사"):
+            assert word not in text
+
+
+# ------------------------------------------------------------ 규칙 초안 (AI 꺼짐)
+
+
+def test_rule_draft_when_llm_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    calls = _fake(monkeypatch, [{}])
+    d = writer.ai_draft(fixed_topics()[2])
+    assert calls == []  # AI를 부르지 않는다
+    assert d.by_ai is False
+    assert "AI가 꺼져" in d.warnings[0]
+    lines = d.text.splitlines()
+    assert lines[0] == "Natural·유기농·Gluten Free 표시 조건"
+    assert lines[1].startswith("1) (담당자 작성")
+    assert writer.has_placeholder(d.text)  # 빈 칸이 남아 있으면 저장을 막는다
+
+
+def test_rule_draft_for_week_topic_uses_facts_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    topic = week_topics(_ws())[0]
+    d = writer.ai_draft(topic)
+    assert not writer.has_placeholder(d.text)
+    assert "1) 부적합 1건" in d.text
+    assert s3.has_basis(d.text)  # 바로 저장해도 근거 검사를 통과한다
+
+
+# ------------------------------------------------------------ AI 초안 (가짜 응답)
+
+GOOD_AI = {
+    "title": "Gluten Free 표시는 증빙이 있어야 합니다",
+    "points": [
+        "1) 증빙 서류가 없으면 해당 문구를 가려야 합니다.",
+        "수입 전에 표시사항을 확인해 주세요.",
+    ],
+    "notes": ["# 증빙 서류는 한 번 받으면 다시 쓸 수 있는지 확인이 필요합니다."],
+    "closing": "신규 제품 수입 시 참고 부탁드립니다.",
+}
+
+
+def test_ai_draft_shape_and_basis(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
+    _fake(monkeypatch, [GOOD_AI])
+    topic = fixed_topics()[2]
+    d = writer.ai_draft(topic)
+    assert d.by_ai is True and d.prompt_version == "tips.v1"
+    lines = d.text.splitlines()
+    assert lines[0] == GOOD_AI["title"]
+    assert (
+        lines[1] == "1) 증빙 서류가 없으면 해당 문구를 가려야 합니다."
+    )  # AI가 붙인 번호는 지우고 다시 붙인다
+    assert lines[2].startswith("2) ")
+    assert lines[3].startswith("# 증빙 서류는")
+    assert lines[-len(topic.basis) :] == topic.basis  # 근거 줄은 설정 값 그대로
+    assert "고정 주제는 AI가" in d.warnings[0]
+    assert s3.has_basis(d.text)
+
+
+def test_ai_numbers_not_in_source_are_flagged(
+    monkeypatch: pytest.MonkeyPatch, llm_on: None
+) -> None:
+    reply = {**GOOD_AI, "points": ["글루텐 함량이 20mg/kg 이하여야 합니다."]}
+    _fake(monkeypatch, [reply])
+    d = writer.ai_draft(fixed_topics()[2])
+    assert "20mg/kg 이하여야 합니다. (확인 필요)" in d.text
+    assert any("20" in w for w in d.warnings)
+
+
+def test_ai_numbers_from_facts_are_kept(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
+    topic = week_topics(_ws())[0]  # 사실: "부적합 1건 ..."
+    _fake(monkeypatch, [{**GOOD_AI, "points": ["이번 주 부적합은 1건입니다."]}])
+    d = writer.ai_draft(topic)
+    assert "(확인 필요)" not in d.text.splitlines()[1]
+    assert d.warnings == []
+
+
+def test_ai_bad_format_retries_once_then_rule(
+    monkeypatch: pytest.MonkeyPatch, llm_on: None
+) -> None:
+    calls = _fake(monkeypatch, [{"title": ""}, {"points": []}, GOOD_AI])
+    d = writer.ai_draft(fixed_topics()[0])
+    assert len(calls) == 2  # 처음 + 1번 재시도까지만
+    assert d.by_ai is False
+    assert "AI 결과 형식 오류" in d.warnings[0]
+
+
+def test_ai_retry_success(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
+    calls = _fake(monkeypatch, [{"title": ""}, GOOD_AI])
+    d = writer.ai_draft(fixed_topics()[0])
+    assert len(calls) == 2 and d.by_ai is True
+
+
+def test_ai_error_falls_back_to_rule(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
+    _fake(monkeypatch, [llm.AiError("AI 키나 모델이 설정되지 않았습니다")])
+    d = writer.ai_draft(fixed_topics()[0])
+    assert d.by_ai is False
+    assert "AI 키나 모델" in d.warnings[0]
+
+
+def test_ai_input_has_no_customer_info(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
+    calls = _fake(monkeypatch, [GOOD_AI])
+    for t in week_topics(_ws()):
+        writer.ai_draft(t)
+    for user in calls:
+        for word in ("C001", "C002", "A사", "B사"):
+            assert word not in user
+
+
+# ------------------------------------------------------------ API: 주제 → 초안 → 저장 → 보고서
+
+
+def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str, str]) -> None:
+    h = auth_headers
+    run_id = _run(client, h)
+    res = client.get(f"/api/b2/runs/{run_id}/tips/topics?source=sample", headers=h).json()
+    assert res["week_error"] is None
+    assert res["suggested_id"] == "week_unfit_1"  # 부적합 주제 먼저
+    ids = [t["id"] for t in res["topics"]]
+    assert ids[0] == "week_unfit_1" and "same_vessel" in ids
+
+    d = client.post(
+        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
+        json={"topic_id": "week_unfit_1"},
+        headers=h,
+    ).json()
+    assert d["by_ai"] is False  # 테스트는 LLM_ENABLED=false
+
+    edited = d["text"].replace("참고 부탁드립니다.", "참고 부탁드립니다. (가상 수정)")
+    assert (
+        client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": edited}, headers=h).status_code == 200
+    )
+    assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["tip"] == edited
+
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    section3 = rep["text"].split("3. 주간 검역 정보 안내")[-1]
+    assert "(가상 수정)" in section3
+    assert "출처: 수입식품정보마루" in section3
+
+    drafts = client.post(f"/api/b2/runs/{run_id}/drafts?source=sample", headers=h)
+    assert drafts.status_code == 200  # 담당자용·고객사별 초안에도 같은 섹션 3
+    assert drafts.json() and all("(가상 수정)" in x["ai_body"] for x in drafts.json())
+
+
+def test_api_rejects_placeholder(client: TestClient, auth_headers: dict[str, str]) -> None:
+    h = auth_headers
+    run_id = _run(client, h)
+    d = client.post(
+        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
+        json={"topic_id": "same_vessel"},
+        headers=h,
+    ).json()
+    res = client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": d["text"]}, headers=h)
+    assert res.status_code == 422
+    assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["tip"] is None
+
+
+def test_api_unknown_topic(client: TestClient, auth_headers: dict[str, str]) -> None:
+    h = auth_headers
+    run_id = _run(client, h)
+    res = client.post(
+        f"/api/b2/runs/{run_id}/tips/draft?source=sample", json={"topic_id": "nope"}, headers=h
+    )
+    assert res.status_code == 404
+
+
+def test_api_topics_without_b1_gives_fixed_only(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.b2_mail.tips import router as tips_router
+
+    def boom(*_: Any) -> Any:
+        raise tips_router.B1Unavailable("b1 결과를 읽지 못했습니다 (가상)")
+
+    monkeypatch.setattr(tips_router, "load_selection", boom)
+    h = auth_headers
+    run_id = _run(client, h)
+    res = client.get(f"/api/b2/runs/{run_id}/tips/topics", headers=h).json()
+    assert res["week_error"]
+    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 4
+    assert res["suggested_id"] in [t["id"] for t in res["topics"]]
+
+
+def test_suggest_unfit_first_then_rotate_fixed() -> None:
+    from app.b2_mail.tips.router import suggest
+
+    week, fixed = week_topics(_ws()), fixed_topics()
+    assert suggest(7, week, fixed) == "week_unfit_1"
+    inspection_only = [t for t in week if t.id.startswith("week_inspection_")]
+    assert suggest(7, inspection_only, fixed) == inspection_only[0].id
+    # 부적합·검사지시가 없는 주: 고정 주제 4개를 실행 번호 순서로 돌아가며
+    assert [suggest(n, [], fixed) for n in range(1, 6)] == [
+        "same_vessel",
+        "japan_radiation",
+        "labeling_claims",
+        "documents",
+        "same_vessel",
+    ]
+    assert suggest(1, [], []) is None
+
+
+def test_no_tip_week_keeps_empty_text(client: TestClient, auth_headers: dict[str, str]) -> None:
+    h = auth_headers
+    run_id = _run(client, h)
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    assert rep["text"].endswith(EMPTY)
+    assert "SAMC 확인 필요" in rep["check"]
+
+
+def test_prefill_draft_never_calls_ai(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    llm_on: None,
+) -> None:
+    """화면이 열릴 때 미리 채우는 초안(use_ai=false)은 AI가 켜져 있어도 부르지 않는다."""
+    calls = _fake(monkeypatch, [GOOD_AI])
+    h = auth_headers
+    run_id = _run(client, h)
+    d = client.post(
+        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
+        json={"topic_id": "week_unfit_1", "use_ai": False},
+        headers=h,
+    ).json()
+    assert calls == [] and d["by_ai"] is False and d["warnings"] == []

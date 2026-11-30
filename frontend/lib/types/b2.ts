@@ -51,11 +51,28 @@ export interface DraftHistoryRow {
   body: string;
 }
 
+// B2-07 오늘의 팁 (backend/app/b2_mail/tips/)
 export interface TipTopic {
   id: string;
   title: string;
-  basis: string;
-  draft: string;
+  kind: "fixed" | "week"; // 고정 주제 / 이번 주 자료에서 만든 주제
+  guide: string;
+  basis: string[]; // 근거·출처 줄 + 링크 (설정·원문 값, AI가 쓰지 않음)
+  facts: string[];
+}
+
+export interface TipTopics {
+  topics: TipTopic[];
+  suggested_id: string | null; // 미리 골라 둘 주제: 부적합 주제 먼저, 없으면 고정 주제 돌아가며
+  week_error: string | null; // b1 결과를 못 읽으면 고정 주제만
+}
+
+export interface TipDraft {
+  topic_id: string;
+  text: string;
+  by_ai: boolean;
+  prompt_version: string | null;
+  warnings: string[];
 }
 
 export interface SendInfo {

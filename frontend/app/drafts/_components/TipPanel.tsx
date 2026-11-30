@@ -1,26 +1,179 @@
 "use client";
-// B2-07 오늘의 팁 (KHW, P2). 근거를 확인한 뒤에만 넣는다.
+// B2-07 오늘의 팁 (KHW, P2). 주제 고르기 → 초안 → 담당자가 다듬어 저장 → 보고서·메일 섹션 3.
+// 근거 줄("근거:"/"출처:" + 링크)이 있어야 섹션 3에 들어간다. 초안은 저장한 뒤에만 쓰인다.
 import { useEffect, useState } from "react";
+import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { getTopics, setTip } from "../../../lib/api/b2/tips";
-import type { TipTopic } from "../../../lib/types/b2";
+import { getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
+import type { TipDraft, TipTopic } from "../../../lib/types/b2";
+
+const TEXT = {
+  title: "오늘의 팁 (섹션 3)",
+  pick: "주제 고르기",
+  week: "이번 주 자료에서",
+  fixed: "고정 주제",
+  draft: "초안 만들기",
+  save: "섹션 3에 넣기",
+  remove: "빼기",
+  basis: "근거 (그대로 붙음)",
+  facts: "이번 주 원문 사실",
+  ruleNote: "규칙 초안 · 담당자 확인 전",
+  saved: "저장됨 · 보고서를 다시 조립하면 섹션 3에 들어갑니다",
+  unsaved: "저장하지 않은 수정이 있습니다",
+  overwrite: "글상자의 수정이 초안으로 바뀝니다. 계속할까요?",
+  leave: "오늘의 팁에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
+  placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 섹션 3에 들어갑니다.",
+  weekError: "이번 주 자료를 읽지 못해 고정 주제만 보여 줍니다",
+  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [섹션 3에 넣기]를 눌러야 들어갑니다.",
+};
 
 export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => void }) {
   const [topics, setTopics] = useState<TipTopic[]>([]);
+  const [weekError, setWeekError] = useState<string | null>(null);
+  const [topicId, setTopicId] = useState("");
   const [text, setText] = useState("");
+  const [saved, setSaved] = useState<string | null>(null);
+  const [draft, setDraft] = useState<TipDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
+
+  // 저장한 팁이 없으면 추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)를 골라 초안을 채워 둔다.
+  // 저장은 하지 않는다: 담당자가 확인하고 [섹션 3에 넣기]를 눌러야 섹션 3에 들어간다.
   useEffect(() => {
-    getTopics().then(setTopics).catch(() => setTopics([]));
-  }, []);
+    let alive = true;
+    void (async () => {
+      const [t, s] = await Promise.all([
+        getTopics(runId).catch(() => null),
+        getTip(runId).catch(() => ({ tip: null })),
+      ]);
+      if (!alive) return;
+      setSaved(s.tip);
+      setText(s.tip ?? "");
+      if (!t) return;
+      setTopics(t.topics);
+      setWeekError(t.week_error);
+      if (s.tip || !t.suggested_id) return;
+      setTopicId(t.suggested_id);
+      const d = await makeTipDraft(runId, t.suggested_id, false).catch(() => null);
+      if (alive && d) {
+        setDraft(d);
+        setText(d.text);
+        setSuggested(true);
+      }
+    })();
+    return () => { alive = false; };
+  }, [runId]);
+
+  const topic = topics.find((t) => t.id === topicId) ?? null;
+  const dirty = text !== (saved ?? "");
+  // 나갈 때 물을지: 손대지 않은 미리 채운 규칙 초안은 다시 열면 똑같이 만들어지니 묻지 않는다.
+  // 담당자가 고친 글, AI 초안(다시 만들면 달라짐)은 묻는다.
+  const untouchedPrefill = suggested && draft !== null && text === draft.text;
+  const warnLeave = dirty && text.trim() !== "" && !untouchedPrefill;
+
+  // 저장 안 한 팁이 있을 때 창을 닫거나(새로 고침 포함) 다른 메뉴로 가려 하면 먼저 묻는다 (DraftEditor와 같은 방식).
+  useEffect(() => {
+    if (!warnLeave) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onLinkClick = (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (link && !window.confirm(TEXT.leave)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", onUnload);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      document.removeEventListener("click", onLinkClick, true);
+    };
+  }, [warnLeave]);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "실패");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const makeDraft = () => {
+    if (!topic || (warnLeave && !window.confirm(TEXT.overwrite))) return;
+    void run(async () => {
+      const d = await makeTipDraft(runId, topic.id);
+      setDraft(d);
+      setText(d.text);
+      setSuggested(false);
+    });
+  };
+
+  const save = (value: string | null) => run(async () => {
+    await setTip(runId, value);
+    setSaved(value);
+    setText(value ?? "");
+    setDraft(null);
+    setSuggested(false);
+    onSaved();
+  });
+
+  const group = (kind: TipTopic["kind"]) => topics.filter((t) => t.kind === kind);
+
   return (
     <details style={{ marginBottom: 16, background: color.surface, border: `1px solid ${color.border}`, padding: 8 }}>
-      <summary>오늘의 팁 (섹션 3)</summary>
-      <select onChange={(e) => setText(topics.find((t) => t.id === e.target.value)?.draft ?? "")} defaultValue="">
-        <option value="">주제 고르기</option>
-        {topics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-      </select>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} style={{ display: "block", width: "100%", marginTop: 8, boxSizing: "border-box" }} placeholder="근거(법령·고시·공전 항목, 링크)를 확인한 뒤 적어 주세요." />
-      <button type="button" onClick={async () => { await setTip(runId, text || null); onSaved(); }}>섹션 3에 넣기</button>{" "}
-      <button type="button" onClick={async () => { setText(""); await setTip(runId, null); onSaved(); }}>빼기</button>
+      <summary>
+        {TEXT.title}{" "}
+        {saved && !dirty && <Badge tone="success">{TEXT.saved}</Badge>}
+        {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
+      </summary>
+      {weekError && <p style={{ color: color.warning }}>{TEXT.weekError} ({weekError})</p>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+        <select value={topicId} onChange={(e) => setTopicId(e.target.value)} aria-label={TEXT.pick}>
+          <option value="">{TEXT.pick}</option>
+          {group("week").length > 0 && (
+            <optgroup label={TEXT.week}>
+              {group("week").map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+            </optgroup>
+          )}
+          <optgroup label={TEXT.fixed}>
+            {group("fixed").map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </optgroup>
+        </select>
+        <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
+      </div>
+      {topic && (
+        <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>
+          <div>{topic.guide}</div>
+          {topic.facts.length > 0 && <div>{TEXT.facts}: {topic.facts.join(" / ")}</div>}
+          <div>{TEXT.basis}: {topic.basis.join(" ")}</div>
+        </div>
+      )}
+      {draft && dirty && (
+        <div style={{ marginTop: 8 }}>
+          {draft.by_ai ? <AiBadge /> : <Badge tone="info">{TEXT.ruleNote}</Badge>}
+          {suggested && <span style={{ marginLeft: 8, color: color.muted }}>{TEXT.suggested}</span>}
+          {draft.warnings.length > 0 && (
+            <ul style={{ color: color.warning, margin: "4px 0" }}>
+              {draft.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10}
+        style={{ display: "block", width: "100%", marginTop: 8, boxSizing: "border-box" }} placeholder={TEXT.placeholder} />
+      {error && <p style={{ color: color.danger }}>{error}</p>}
+      <div style={{ marginTop: 8 }}>
+        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => void save(text)}>{TEXT.save}</button>{" "}
+        <button type="button" disabled={busy || !saved} onClick={() => void save(null)}>{TEXT.remove}</button>
+      </div>
     </details>
   );
 }

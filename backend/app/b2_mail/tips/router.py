@@ -1,29 +1,87 @@
-"""B2-07 오늘의 팁 엔드포인트 (P2)."""
+"""B2-07 오늘의 팁 엔드포인트 (P2). 주제 고르기 → 초안 → 담당자가 다듬어 저장.
 
-from fastapi import APIRouter
+저장한 글만 보고서 섹션 3에 들어간다 (근거 검사는 report/section3_tip.py).
+발송·승인은 여기서 하지 않는다.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.b2_mail.input import B1Unavailable, load_selection
 from app.b2_mail.report.service import set_tip
-from app.b2_mail.tips.topics import TOPICS, Topic
-from app.b2_mail.tips.writer import draft
+from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
+from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
+from app.core.auth.deps import current_token
+from app.core.storage import repo
 
 router = APIRouter()
 
 
-class TopicOut(Topic):
-    draft: str
+class TopicsOut(BaseModel):
+    topics: list[Topic]
+    suggested_id: str | None = None  # 화면이 미리 골라 둘 주제 (저장은 담당자가)
+    week_error: str | None = None  # b1 결과를 못 읽으면 고정 주제만 준다
+
+
+class DraftBody(BaseModel):
+    topic_id: str
+    use_ai: bool = True  # 화면이 열릴 때 미리 채우는 초안은 False (AI 비용 없이 규칙 초안)
 
 
 class TipBody(BaseModel):
     tip: str | None = None
 
 
-@router.get("/tips/topics", response_model=list[TopicOut])
-def topics() -> list[TopicOut]:
-    return [TopicOut(**t.model_dump(), draft=draft(t)) for t in TOPICS]
+def suggest(run_id: int, week: list[Topic], fixed: list[Topic]) -> str | None:
+    """부적합 주제 먼저. 없으면 고정 주제를 실행 번호 순서로 돌아가며 하나 (KHW 결정 11/30)."""
+    if week:
+        return week[0].id  # week_topics는 부적합 → 검사지시 순서
+    return fixed[(run_id - 1) % len(fixed)].id if fixed else None
+
+
+def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
+    fixed = fixed_topics()
+    try:
+        week = week_topics(load_selection(run_id, token, source))
+    except B1Unavailable as e:
+        return TopicsOut(topics=fixed, suggested_id=suggest(run_id, [], fixed), week_error=str(e))
+    return TopicsOut(topics=[*week, *fixed], suggested_id=suggest(run_id, week, fixed))
+
+
+@router.get("/runs/{run_id}/tips/topics", response_model=TopicsOut)
+def topics(
+    run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
+) -> TopicsOut:
+    """이번 주 자료에서 만든 주제 + 고정 주제."""
+    return _topics(run_id, token, source)
+
+
+@router.post("/runs/{run_id}/tips/draft", response_model=TipDraft)
+def make_draft(
+    run_id: int,
+    body: DraftBody,
+    token: Annotated[str | None, Depends(current_token)],
+    source: str = "api",
+) -> TipDraft:
+    """고른 주제의 초안 (AI가 꺼져 있으면 규칙 초안). 저장하지 않는다."""
+    found = next((t for t in _topics(run_id, token, source).topics if t.id == body.topic_id), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail="주제를 찾지 못했습니다")
+    return ai_draft(found) if body.use_ai else rule_draft(found)
+
+
+@router.get("/runs/{run_id}/tip", response_model=TipBody)
+def get_tip(run_id: int) -> TipBody:
+    """저장해 둔 팁 (화면을 다시 열 때 글상자에 채운다)."""
+    saved = repo.get_report(run_id) or {}
+    return TipBody(tip=saved.get("tip"))
 
 
 @router.put("/runs/{run_id}/tip", response_model=TipBody)
 def put_tip(run_id: int, body: TipBody) -> TipBody:
+    if has_placeholder(body.tip):
+        raise HTTPException(status_code=422, detail=config()["texts"]["warn_placeholder"])
     set_tip(run_id, body.tip)
     return body
