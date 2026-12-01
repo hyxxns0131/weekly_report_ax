@@ -44,6 +44,7 @@ class LawFetchResult(BaseModel):
     found: int
     added: int
     errors: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # 실패가 아닌 안내 (예: 건너뛴 드라이브 문서)
 
 
 def law_source() -> dict[str, Any]:
@@ -185,7 +186,7 @@ def _from_law_api(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
     return out
 
 
-def _from_drive(errors: list[str]) -> list[LawChange]:
+def _from_drive(errors: list[str], notes: list[str]) -> list[LawChange]:
     folder = get_settings().drive_law_folder_id
     if not folder:
         return []  # 폴더를 안 쓰면 조용히 건너뛴다
@@ -198,8 +199,10 @@ def _from_drive(errors: list[str]) -> list[LawChange]:
         errors.append(f"구글 드라이브 법령 폴더 오류: {e}")
         return []
     if res.skipped:
-        errors.append(
-            f"구글 드라이브: 읽지 않은 파일 {len(res.skipped)}개(시트·CSV·문서·txt만 읽음): "
+        # 법령이 아닌 안내 문서를 일부러 건너뛴 것이라 실패(errors)가 아니라 안내로 남긴다
+        notes.append(
+            f"구글 드라이브: 법령으로 읽지 않은 파일 {len(res.skipped)}개"
+            "(시트·CSV, 또는 이름에 법령 대상이 든 문서·txt만 읽음): "
             + ", ".join(res.skipped[:5])
             + (" …" if len(res.skipped) > 5 else "")
         )
@@ -220,13 +223,14 @@ def fetch(run_id: int) -> LawFetchResult:
         raise KeyError(run_id)
     start, end = date.fromisoformat(run.period_start), date.fromisoformat(run.period_end)
     errors: list[str] = []
+    notes: list[str] = []
     cfg = law_source()
     s = get_settings()
     if cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id):
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
         found = {c.id: c for c in _from_law_api(*new_in_force.window(start, end), errors)}
-        for c in _from_drive(errors) + _from_supabase(errors):
+        for c in _from_drive(errors, notes) + _from_supabase(errors):
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end, reported.reported_ids())
     picked = crosscheck.crosscheck(picked, notices=[])
@@ -239,5 +243,10 @@ def fetch(run_id: int) -> LawFetchResult:
         repo.save_law(run_id, c)
     lo, hi = new_in_force.window(start, end)
     return LawFetchResult(
-        window_start=lo, window_end=hi, found=len(found), added=len(picked), errors=errors
+        window_start=lo,
+        window_end=hi,
+        found=len(found),
+        added=len(picked),
+        errors=errors,
+        notes=notes,
     )
