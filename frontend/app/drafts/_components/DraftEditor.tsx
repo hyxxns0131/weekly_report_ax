@@ -1,6 +1,6 @@
 "use client";
 // B2-04 본문 수정·저장·복사 (KHW). AI 초안과 수정본 나란히 보기.
-import { useEffect, useState } from "react";
+import { type CSSProperties, type UIEvent, useEffect, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
 import type { MailDraft } from "../../../lib/types/core";
@@ -12,6 +12,28 @@ const TEXT = {
   failed: "저장하지 못했습니다",
   loadedAi: "AI 초안을 글상자에 불러왔습니다. [저장]을 눌러야 반영됩니다.",
   dirty: "● 저장 안 됨",
+  aiLabel: "AI 초안 (원본 · 읽기만)",
+  editLabel: "보낼 본문 (여기서 고침)",
+};
+
+// 나란히 볼 때 두 칸의 글자·줄 간격·여백·폭을 똑같이 맞춘다. 그래야 같은 글이 같은 줄에서 끊겨 비교하기 쉽다.
+const BOX: CSSProperties = {
+  flex: "1 1 0",
+  minWidth: 0,
+  boxSizing: "border-box",
+  height: 560,
+  margin: 0,
+  padding: 10,
+  overflow: "auto",
+  fontFamily: "inherit",
+  fontSize: 13,
+  lineHeight: 1.6,
+  letterSpacing: "normal",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "break-word",
+  border: `1px solid ${color.border}`,
+  borderRadius: 10,
+  resize: "none",
 };
 
 export function DraftEditor({ draft, onSaved, onDirtyChange }: {
@@ -22,6 +44,11 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   const [body, setBody] = useState("");
   const [side, setSide] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const aiRef = useRef<HTMLPreElement>(null);
+  // 글상자를 스크롤하면 AI 초안도 같은 위치로 따라 움직인다.
+  function syncScroll(e: UIEvent<HTMLTextAreaElement>) {
+    if (aiRef.current) aiRef.current.scrollTop = e.currentTarget.scrollTop;
+  }
   useEffect(() => {
     setBody(draft.final_body ?? draft.ai_body);
   }, [draft]);
@@ -39,9 +66,15 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
     <div>
       <p><strong>제목:</strong> {draft.subject}</p>
       <label><input type="checkbox" checked={side} onChange={(e) => setSide(e.target.checked)} /> AI 초안 나란히 보기</label>
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        {side && <pre style={{ flex: 1, whiteSpace: "pre-wrap", fontSize: 13, background: color.background, padding: 8, margin: 0 }}>{draft.ai_body}</pre>}
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={24} style={{ flex: 1, fontFamily: "inherit", fontSize: 13 }} />
+      {side && (
+        <div style={{ display: "flex", gap: 8, marginTop: 8, fontSize: 13, fontWeight: 600, color: color.muted }}>
+          <span style={{ flex: "1 1 0" }}>{TEXT.aiLabel}</span>
+          <span style={{ flex: "1 1 0" }}>{TEXT.editLabel}</span>
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: side ? 4 : 8 }}>
+        {side && <pre ref={aiRef} style={{ ...BOX, background: color.frame }}>{draft.ai_body}</pre>}
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} onScroll={syncScroll} style={{ ...BOX, background: color.surface }} />
       </div>
       <button type="button" disabled={draft.status === "sent"} onClick={async () => {
         if (body === (draft.final_body ?? draft.ai_body)) {
