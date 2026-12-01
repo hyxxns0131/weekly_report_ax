@@ -1,6 +1,7 @@
 """B1-11 규칙 3: 원산지 + 식품유형이 키워드와 일치 → high."""
 
 from app.b1_select.food_type.country import normalize_country
+from app.b1_select.food_type.hierarchy import is_known
 from app.b1_select.food_type.normalize import normalize_food_type
 from app.b1_select.match import reason
 from app.b1_select.match.customers import Customer
@@ -23,6 +24,7 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
                 confidence=Confidence.high,
                 reason=reason.origin_food_type_reason(
                     country or "전 국가", food, customer.display_name, keywords
-                ),
+                )
+                + ("" if is_known(food) else f" · {reason.UNKNOWN_NOTE}"),
             )
     return None

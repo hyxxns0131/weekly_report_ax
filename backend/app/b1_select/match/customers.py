@@ -4,6 +4,7 @@
   드라이브를 못 읽으면 빈 목록 + 이유(status)를 남긴다. 가상 샘플로 바꿔 치지 않는다
   (실제 운영에서 가짜 고객사로 판단하면 안 되므로).
 - 비어 있으면 backend/config/b1/customers/sample_*.json(가상 A사·B사·C사)만 읽는다.
+- 둘 중 어느 쪽이든, 설정 화면에서 입력한 화주(match/manual_customers.py, data/ 로컬 파일)를 더한다.
 - 드라이브 결과는 CACHE_SEC 동안 기억한다. 파일 내용은 drive.fetch_bytes가 수정 시각으로 캐시한다.
 실명은 저장소에 두지 않는다.
 """
@@ -24,6 +25,7 @@ CACHE_SEC = 300
 class Keyword(BaseModel):
     origin_country: str | None = None
     food_type: str
+    group: str | None = None  # 화면 입력 품목 "주류(과실주, 위스키)"의 상위 품목 "주류"
 
 
 class Customer(BaseModel):
@@ -32,6 +34,8 @@ class Customer(BaseModel):
     keywords: list[Keyword] = Field(default_factory=list)
     makers: list[str] = Field(default_factory=list)
     hs_codes: list[str] = Field(default_factory=list)
+    manual: bool = False  # 설정 화면에서 담당자가 입력한 화주 (data/ 로컬 파일)
+    products: str = ""  # 화면에 입력한 품목 원문
 
 
 class CustomerSource(BaseModel):
@@ -75,17 +79,26 @@ def clear_cache() -> None:
 
 
 def load_customers() -> list[Customer]:
+    from app.b1_select.match import manual_customers
+
     fid = folder_id()
-    return _from_drive(fid)[0] if fid else load_samples()
+    base = _from_drive(fid)[0] if fid else load_samples()
+    return base + manual_customers.load()
 
 
 def status() -> CustomerSource:
+    from app.b1_select.match import manual_customers
+
+    n_manual = len(manual_customers.load())
+    extra = f" + 화면 입력 화주 {n_manual}곳" if n_manual else ""
     fid = folder_id()
     if not fid:
         n = len(load_samples())
-        return CustomerSource(source="sample", count=n, message=f"가상 샘플 고객사 {n}곳")
+        return CustomerSource(
+            source="sample", count=n + n_manual, message=f"가상 샘플 고객사 {n}곳{extra}"
+        )
     customers, message = _from_drive(fid)
-    return CustomerSource(source="drive", count=len(customers), message=message)
+    return CustomerSource(source="drive", count=len(customers) + n_manual, message=message + extra)
 
 
 def names() -> dict[str, str]:

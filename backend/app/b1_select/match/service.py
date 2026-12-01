@@ -1,6 +1,7 @@
 """B1-11 관련 고객사 판단. 규칙 순서대로 보고 처음 맞는 규칙 하나를 쓴다 (RULES.md 11-2).
 
-순서: maker → hs_code → origin_food_type → food_type_parent → food_type_only.
+순서: maker → hs_code → origin_food_type → product(화면 입력 품목) → food_type_parent
+→ food_type_only. config/b1/match.json의 disabled_rules로 maker·hs_code를 끌 수 있다.
 - HS 코드는 원문에 있을 때만 본다(추정하지 않는다).
 - 식품유형이 비어 있으면 식품유형 규칙(3~5)은 건너뛴다. 원산지만 비어 있으면 5번(식품유형만
   일치, medium)만 본다. 항목 선별은 바꾸지 않는다.
@@ -8,6 +9,7 @@
 재실행 때 담당자가 정한 final_matched는 덮어쓰지 않는다 (AGENTS.md 0-5).
 """
 
+import json
 from collections.abc import Callable
 
 from app.b1_select.match.customers import Customer, load_customers
@@ -17,15 +19,24 @@ from app.b1_select.match.rules import (
     hs_code,
     maker,
     origin_food_type,
+    product,
 )
+from app.core.config import REPO_ROOT
 from app.core.schema import Category, CustomerMatch, ExtractedInfo
 from app.core.storage import repo
 
+MATCH_JSON = REPO_ROOT / "backend" / "config" / "b1" / "match.json"
+
 Rule = Callable[[ExtractedInfo, Customer], CustomerMatch | None]
-ID_RULES: list[Rule] = [maker.apply, hs_code.apply]
-FOOD_RULES: list[Rule] = [origin_food_type.apply, food_type_parent.apply, food_type_only.apply]
-RULES: list[Rule] = ID_RULES + FOOD_RULES
+ID_RULES: dict[str, Rule] = {"maker": maker.apply, "hs_code": hs_code.apply}
 TEXT_CATEGORIES = {Category.law_change, Category.policy_news}
+
+
+def disabled_rules() -> set[str]:
+    """config/b1/match.json의 disabled_rules (예: ["maker"]). 파일이 없으면 모두 켬."""
+    if not MATCH_JSON.exists():
+        return set()
+    return set(json.loads(MATCH_JSON.read_text(encoding="utf-8")).get("disabled_rules", []))
 
 
 def judge(
@@ -36,14 +47,22 @@ def judge(
 ) -> list[CustomerMatch]:
     by_text = category in TEXT_CATEGORIES
     food = bool(info.food_type_std or info.food_type_raw)
+    off = disabled_rules()
+    id_rules = [f for name, f in ID_RULES.items() if name not in off]
     if food and info.origin_country:
-        rules = RULES
+        rules = id_rules + [
+            origin_food_type.apply,
+            product.apply,
+            food_type_parent.apply,
+            food_type_only.apply,
+        ]
     elif food:
-        # 원산지 칸이 없는 자료(예: 수입식품 회수·판매중지): RULES.md 11-2의 5번
-        # "식품유형만 일치 → 관련 후보(medium, 검토 필요)"만 본다.
-        rules = ID_RULES + [food_type_only.apply]
+        # 원산지 칸이 없는 자료(예: 수입식품 회수·판매중지): 원산지를 따지지 않는 키워드
+        # (전 국가·화면 입력 품목)는 3번·3-1번으로 보고, 나머지는 RULES.md 11-2의 5번
+        # "식품유형만 일치 → 관련 후보(medium, 검토 필요)"로 본다.
+        rules = id_rules + [origin_food_type.apply, product.apply, food_type_only.apply]
     else:
-        rules = ID_RULES
+        rules = id_rules
     out: list[CustomerMatch] = []
     for c in customers:
         m = None

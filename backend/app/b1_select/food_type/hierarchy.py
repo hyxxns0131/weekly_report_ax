@@ -61,6 +61,15 @@ def ancestors(food_type: str | None) -> dict[str, int]:
     return out
 
 
+def is_known(food_type: str) -> bool:
+    """식품유형 표(food_types.json, I2510 품목유형)에 있는 이름인지."""
+    cfg = _config()
+    aliases: dict[str, str] = cfg.get("aliases", {})
+    parents: dict[str, str] = cfg.get("parents", {})
+    names = set(cfg.get("words", [])) | set(aliases.values()) | set(parents) | set(parents.values())
+    return food_type in names or food_type in _codes_by_name()
+
+
 def parent_of(food_type: str | None) -> str | None:
     """가장 구체적인 상위 분류 하나. 없으면 None."""
     found = ancestors(food_type)
