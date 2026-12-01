@@ -6,7 +6,7 @@ import { useState } from "react";
 import { CustomerKeywords } from "./_components/CustomerKeywords";
 import { SourceSettings } from "./_components/SourceSettings";
 
-const TEXT = { title: "설정", sources: "출처", customers: "고객사 키워드" };
+const TEXT = { title: "설정", sources: "출처", customers: "고객사 · 품목" };
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<"sources" | "customers">("sources");
