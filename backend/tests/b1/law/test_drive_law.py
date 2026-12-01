@@ -84,3 +84,16 @@ def test_fetch_reads_supported_and_skips_others(monkeypatch: pytest.MonkeyPatch)
     assert res.skipped == ["원문.pdf"]
     assert len(res.changes) == 4
     assert res.changes[2].law_name == "가상 식품 기준 고시"  # cp949 CSV도 읽는다
+
+
+def test_docs_need_law_target_in_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """공유본 같은 안내 문서는 법령으로 읽지 않는다. 이름에 법령 대상이 있는 문서만 읽는다."""
+    files = [
+        _file("10 주간 보고 자료", drive.DOC, "d1"),
+        _file("가상식품 기준 고시 개정 안내", drive.DOC, "d2"),
+    ]
+    monkeypatch.setattr(drive, "list_folder", lambda folder_id: files)
+    monkeypatch.setattr(drive, "fetch_bytes", lambda f: "시행일: 2026. 11. 19.".encode())
+    res = drive_law.fetch("folder", ["가상 식품 기준 고시"])
+    assert [c.law_name for c in res.changes] == ["가상식품 기준 고시 개정 안내"]
+    assert res.skipped == ["10 주간 보고 자료"]

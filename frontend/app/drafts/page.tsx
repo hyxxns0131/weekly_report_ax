@@ -1,10 +1,13 @@
 "use client";
 // 보고서·메일 (B2-01~05·07·08, KHW). DESIGN.md 8장. 자동 발송 없음: 초안 → 승인 → 발송.
+// 단계 바(KHS)의 ?step=report|draft|send에 따라 그 단계 것만 보여 준다.
+//   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 초안 만들기·고치기·이력  ③ send: 본문 보기(읽기만)·승인·발송·보관
 
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorState } from "../../components/ui/ErrorState";
-import { AiStatusBar } from "../../components/ui/AiStatusBar";
 import { RunGate } from "../../components/ui/RunGate";
 import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
@@ -12,8 +15,10 @@ import { buildReport } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
+import { AiUseBadge } from "./_components/AiUseBadge";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList } from "./_components/DraftList";
+import { DraftView } from "./_components/DraftView";
 import { HistoryPanel } from "./_components/HistoryPanel";
 import { ReportPreview } from "./_components/ReportPreview";
 import { SendPanel } from "./_components/SendPanel";
@@ -24,9 +29,15 @@ const TEXT = {
   title: "보고서·메일",
   report: "보고서 조립",
   drafts: "메일 초안 만들기",
-  empty: "아직 초안이 없습니다. [보고서 조립] → [메일 초안 만들기]를 눌러 주세요.",
+  empty: "아직 초안이 없습니다. [메일 초안 만들기]를 눌러 주세요. 보고서를 다시 조립한 뒤 초안을 만듭니다.",
+  emptySend: "아직 초안이 없습니다. ② 메일 초안에서 초안을 먼저 만들어 주세요.",
+  reportHint: "[보고서 조립]을 누르면 이번 주 보고서 미리보기가 나옵니다.",
+  draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 이미 고친 본문은 지우지 않습니다.",
+  nextDraft: "다음: ② 메일 초안 →",
+  nextSend: "다음: ③ 승인·발송 →",
+  nextEval: "다음: ④ 검증 →",
+  prevDraft: "← 본문 고치기 (② 메일 초안)",
   unsaved: "글상자에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
-  saveFirst: "저장하지 않은 수정이 있습니다. 먼저 [저장]해야 승인·발송할 수 있습니다.",
   confirmed: "보고서 확정 (드라이브 보관함)",
   reportLink: "보관한 보고서 열기",
 };
@@ -34,7 +45,20 @@ const TEXT = {
 // 발송 설정을 못 읽으면 발송을 막아 둔다
 const SEND_OFF: SendInfo = { mail_send_enabled: false, staff_to_count: 0, body_format: "html" };
 
-function Body({ run }: { run: Run }) {
+type Step = "report" | "draft" | "send";
+const STEP_KEYS: Step[] = ["report", "draft", "send"];
+
+function NextLink({ href, label }: { href: string; label: string }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+      <Link href={href} className="primary" style={{ padding: "8px 16px", borderRadius: 8, background: color.primary, color: "#fff", textDecoration: "none", fontWeight: 600 }}>
+        {label}
+      </Link>
+    </div>
+  );
+}
+
+function Body({ run, step }: { run: Run; step: Step }) {
   const [report, setReport] = useState<ReportOut | null>(null);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
@@ -113,17 +137,24 @@ function Body({ run }: { run: Run }) {
   useEffect(() => {
     if (!hasCurrent) setDirty(false); // 글상자가 없으면 저장 안 한 수정도 없다
   }, [hasCurrent]);
+  useEffect(() => {
+    if (step !== "draft") setDirty(false); // 글상자는 ② 단계에만 있다
+  }, [step]);
 
   return (
     <>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-        <button type="button" disabled={busy} onClick={() => act(async () => setReport(await buildReport(run.id)))}>{TEXT.report}</button>
-        <button type="button" className="primary" disabled={busy} onClick={() => confirmLeave() && act(async () => {
-          setReport(await buildReport(run.id));
-          const d = await makeDrafts(run.id);
-          setDrafts(d);
-          setSelected(d[0]?.id ?? null);
-        })}>{TEXT.drafts}</button>
+        {step === "report" && (
+          <button type="button" className="primary" disabled={busy} onClick={() => act(async () => setReport(await buildReport(run.id)))}>{TEXT.report}</button>
+        )}
+        {step === "draft" && (
+          <button type="button" className="primary" disabled={busy} onClick={() => confirmLeave() && act(async () => {
+            setReport(await buildReport(run.id));
+            const d = await makeDrafts(run.id);
+            setDrafts(d);
+            setSelected(d[0]?.id ?? null);
+          })}>{TEXT.drafts}</button>
+        )}
         <span style={{ marginLeft: "auto", color: color.muted }}>
           상태: 초안 {counts.draft} · 승인 {counts.approved} · 발송 {counts.sent}
           {archive?.report_confirmed && <> · {TEXT.confirmed}</>}
@@ -131,34 +162,74 @@ function Body({ run }: { run: Run }) {
         </span>
       </div>
       {error && <ErrorState message={error} />}
-      <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
-      {report && <ReportPreview report={report} />}
-      {drafts.length === 0 ? (
-        <EmptyState message={TEXT.empty} />
-      ) : (
-        <div style={{ display: "flex", gap: 16 }}>
-          <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
-          {current && (
-            <div style={{ flex: 1 }}>
-              <DraftEditor draft={current} onSaved={load} onDirtyChange={setDirty} />
-              <WarningList warnings={current.warnings} />
-              {/* 저장 안 한 수정이 있으면 승인·발송을 막는다: 화면 글과 승인되는 글이 달라지지 않게 */}
-              {dirty && <p style={{ color: color.warning }}>{TEXT.saveFirst}</p>}
-              <fieldset disabled={dirty} style={{ border: 0, padding: 0, margin: 0 }}>
-                <SendPanel key={current.id} draft={current} info={sendInfo} onChanged={load}
-                  archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? false} />
-              </fieldset>
-              <HistoryPanel draft={current} dirty={dirty} onRestored={load} />
+
+      {step === "report" && (
+        <>
+          <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
+          {report ? <ReportPreview report={report} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
+          <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />
+        </>
+      )}
+
+      {step === "draft" && (
+        <>
+          <p style={{ color: color.muted, marginTop: 0 }}>{TEXT.draftHint}</p>
+          {drafts.length === 0 ? (
+            <EmptyState message={TEXT.empty} />
+          ) : (
+            <div style={{ display: "flex", gap: 16 }}>
+              <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
+              {current && (
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <DraftEditor draft={current} onSaved={load} onDirtyChange={setDirty} />
+                  <WarningList warnings={current.warnings} />
+                  <HistoryPanel draft={current} dirty={dirty} onRestored={load} />
+                </div>
+              )}
             </div>
           )}
-        </div>
+          {drafts.length > 0 && <NextLink href="/drafts/?step=send" label={TEXT.nextSend} />}
+        </>
+      )}
+
+      {step === "send" && (
+        drafts.length === 0 ? (
+          <EmptyState message={TEXT.emptySend} />
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 16 }}>
+              <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
+              {current && (
+                <div style={{ flex: 1 }}>
+                  <DraftView draft={current} />
+                  <WarningList warnings={current.warnings} />
+                  <SendPanel key={current.id} draft={current} info={sendInfo} onChanged={load}
+                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? false} />
+                  <p style={{ marginTop: 12 }}><Link href="/drafts/?step=draft">{TEXT.prevDraft}</Link></p>
+                </div>
+              )}
+            </div>
+            <NextLink href="/evaluate/" label={TEXT.nextEval} />
+          </>
+        )
       )}
     </>
   );
 }
 
+/** ?step=을 읽는다. useSearchParams라서 Suspense 안에서 쓴다 (정적 export). */
+function StepBody({ run }: { run: Run }) {
+  const raw = useSearchParams().get("step");
+  const step: Step = STEP_KEYS.find((k) => k === raw) ?? "report";
+  return <Body run={run} step={step} />;
+}
+
 export default function DraftsPage() {
-  return <RunGate title={TEXT.title} aside={<AiStatusBar usage="메일 초안 문장과 오늘의 팁 작성에 씁니다" />}>
-      {(run) => <Body run={run} />}
+  return <RunGate title={TEXT.title} aside={<AiUseBadge />}>
+      {(run) => (
+        <Suspense fallback={null}>
+          <StepBody run={run} />
+        </Suspense>
+      )}
     </RunGate>;
 }

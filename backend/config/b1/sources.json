@@ -3,10 +3,11 @@
   "sources": [
     {
       "id": "impfood_unfit",
-      "name": "수입식품 회수·판매중지 (공공데이터포털)",
+      "name": "수입식품 부적합 (정보마루) · 회수·판매중지 (공공데이터포털)",
       "enabled": true,
       "mode": "api",
       "section": 1,
+      "site": {"enabled": true, "class_codes": [""], "_note": "정보마루 수입식품 부적합 목록 화면 읽기(CFCEE01F01, robots.txt 없음 확인 2026-12-01, 담당자 결정). class_codes: \"\"=전체, 6=기구또는용기.포장"},
       "allowed": "공식 Open API (공공데이터포털 식품의약품안전처_수입식품 회수판매중지 제품 정보, 수입식품만). 수입검사 부적합(정보마루)과는 다른 자료: 통관 후 유통 단계 회수. 제조국 칸 없음. 수입검사 부적합은 공개 API가 없어 수동 업로드, SAMC 확인 필요",
       "demo_file": "samples/b1_input/demo/impfood_unfit.json",
       "api": {
@@ -35,22 +36,18 @@
       "id": "impfood_inspection",
       "name": "정보마루 통관단계 검사지시",
       "enabled": true,
-      "mode": "api",
+      "mode": "auto",
       "section": 1,
-      "allowed": "공식 Open API만 (어느 API인지 확인 필요)",
-      "demo_file": "samples/b1_input/demo/impfood_inspection.json",
-      "api": {
-        "env": "IMPFOOD_INSPECTION_API / IMPFOOD_INSPECTION_API_KEY",
-        "map": {}
-      }
+      "allowed": "화면 읽기 (공식 Open API 없음). robots.txt 없음·막은 경로 없음 확인(2026-12-01), 담당자 결정으로 사용. 요청 간격 COLLECT_DELAY_SEC",
+      "demo_file": "samples/b1_input/demo/impfood_inspection.json"
     },
     {
       "id": "impfood_law_policy",
       "name": "정보마루 관련법령·정책소식",
       "enabled": true,
-      "mode": "api",
+      "mode": "auto",
       "section": 2,
-      "allowed": "공식 Open API만 (어느 API인지 확인 필요)",
+      "allowed": "화면 읽기 (공식 Open API 없음). robots.txt 없음·막은 경로 없음 확인(2026-12-01), 담당자 결정으로 사용. 요청 간격 COLLECT_DELAY_SEC. 정책소식 게시판(CFBBB01F01)",
       "demo_file": "samples/b1_input/demo/impfood_law_policy.json",
       "api": {
         "env": "IMPFOOD_LAW_POLICY_API / IMPFOOD_LAW_POLICY_API_KEY",
@@ -59,11 +56,13 @@
     },
     {
       "id": "mfds_notice",
-      "name": "식약처 제개정고시",
+      "name": "식약처 제개정고시·공고",
       "enabled": true,
-      "mode": "api",
+      "mode": "auto",
       "section": 2,
-      "allowed": "공식 Open API만 (어느 API인지 확인 필요)",
+      "allowed": "화면 읽기 (공식 Open API 없음). robots.txt 없음·막은 경로 없음 확인(2026-12-01), 담당자 결정으로 사용. 요청 간격 COLLECT_DELAY_SEC. 정보마루 고시전문(CFBDD02F01)의 제개정고시 등 탭 + 식약처 누리집 공고(m_76, robots.txt 전체 허용 확인 2026-12-01)",
+      "mfds_categories": ["C1002"],
+      "_mfds_categories_note": "식약처 공고 분야: C1002 식품(기구·용기포장 포함), C1008 위생용품, C1001 공통",
       "demo_file": "samples/b1_input/demo/mfds_notice.json",
       "api": {
         "env": "MFDS_NOTICE_API / MFDS_NOTICE_API_KEY",
@@ -74,9 +73,10 @@
       "id": "gyeongin_newsletter",
       "name": "경인청 수입검사 뉴스레터",
       "enabled": true,
-      "mode": "api",
+      "mode": "gmail",
       "section": 1,
-      "allowed": "공식 Open API만 (어느 API인지 확인 필요)",
+      "allowed": "Gmail API (gmail.readonly). gmail_query에 맞는 메일만 읽음, 받은편지함 전체를 읽지 않음. 메일 본문은 로컬 DB에만. 발신 주소·제목은 SAMC 확인 필요",
+      "gmail_query": "subject:뉴스레터 (경인 OR 경인지방식약청 OR 수입검사)",
       "demo_file": "samples/b1_input/demo/gyeongin_newsletter.json",
       "api": {
         "env": "GYEONGIN_NEWSLETTER_API / GYEONGIN_NEWSLETTER_API_KEY",
@@ -91,18 +91,10 @@
       "section": 2,
       "allowed": "허용",
       "demo_file": "samples/b1_input/demo/law_api"
-    },
-    {
-      "id": "gmail_inbox",
-      "name": "Gmail 수신",
-      "enabled": false,
-      "mode": "auto",
-      "section": 1,
-      "allowed": "확인 필요"
     }
   ],
   "law_targets": {
-    "_note": "법령 개정 대상 (B1-12). 법제처 행정규칙 검색어. 목록은 SAMC 확인 필요, 최신본 확인 필요.",
+    "_note": "법령 개정 대상 (B1-12). 목록은 SAMC 확인 필요, 최신본 확인 필요. admrul: 행정규칙(고시) 이름 검색어. law: 법령 이름(시행령·시행규칙 포함, 소관부처 org + 시행일 범위로 받아 이름이 들어 있는 것만). org_admrul_*: 소관부처 org의 고시를 발령일 lookback_days 안에서 받아, 종류가 kinds이고 이름에 keywords가 있는 것만 (수입위생요건처럼 이름 목록에 없는 고시를 놓치지 않으려고). 법령명 가운뎃점은 법제처 표기(ㆍ) 그대로.",
     "admrul": [
       "수입식품등 검사에 관한 규정",
       "식품의 기준 및 규격",
@@ -110,7 +102,16 @@
       "한시적 기준 및 규격 인정 기준",
       "식품첨가물의 기준 및 규격",
       "기구 및 용기·포장의 기준 및 규격"
-    ]
+    ],
+    "law": [
+      "수입식품안전관리 특별법",
+      "식품위생법",
+      "식품 등의 표시ㆍ광고에 관한 법률"
+    ],
+    "org": "1471000",
+    "org_admrul_kinds": ["고시"],
+    "org_admrul_keywords": ["식품", "수입", "기구", "용기", "축산물", "농산물", "수산물", "위생용품", "주류", "첨가물"],
+    "org_admrul_lookback_days": 365
   },
-  "_api_note": "출처 자료는 공식 Open API로만 받는다(화면 읽기 금지). mode=api: .env에 <출처ID 대문자>_API(주소 또는 식품안전나라 서비스 ID)와 <출처ID 대문자>_API_KEY(비우면 FOODSAFETY_API_KEY / DATA_GO_KR_SERVICE_KEY)가 있으면 API, 없으면 수동 업로드(더미 안 씀). 서비스 ID처럼 비밀이 아닌 값은 api.service에 둘 수 있다(.env가 우선). 더미는 mode=demo일 때만. api.map: API 칸 이름 → 우리 칸 이름 {title, date, key, url, body, fields:{table_mapper 열 이름: API 칸}}. 비우면 이름으로 짐작한다."
+  "_api_note": "출처 자료는 공식 Open API를 먼저 쓴다. API가 없는 정보마루 게시판은 mode=auto로 화면을 읽는다(collect/impfood_site.py, robots.txt 확인 후 담당자 결정). mode=gmail: gmail_query에 맞는 메일만 읽는다(경인청 뉴스레터). mode=api: .env에 <출처ID 대문자>_API(주소 또는 식품안전나라 서비스 ID)와 <출처ID 대문자>_API_KEY(비우면 FOODSAFETY_API_KEY / DATA_GO_KR_SERVICE_KEY)가 있으면 API, 없으면 수동 업로드(더미 안 씀). 서비스 ID처럼 비밀이 아닌 값은 api.service에 둘 수 있다(.env가 우선). 더미는 mode=demo일 때만. api.map: API 칸 이름 → 우리 칸 이름 {title, date, key, url, body, fields:{table_mapper 열 이름: API 칸}}. 비우면 이름으로 짐작한다."
 }

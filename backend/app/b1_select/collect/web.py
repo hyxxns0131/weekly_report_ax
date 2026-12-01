@@ -1,4 +1,6 @@
-"""공식 Open API 호출 공통 (B1-02~06, api_client.py가 쓴다). 웹 화면 읽기에는 쓰지 않는다.
+"""외부 요청 공통 (B1-02~06).
+
+공식 Open API(api_client.py)와 정보마루 화면 읽기(impfood_site.py)가 쓴다.
 
 - User-Agent: .env의 COLLECT_USER_AGENT
 - 요청 간격: .env의 COLLECT_DELAY_SEC (요청마다 기다린다. API 트래픽 한도 보호)

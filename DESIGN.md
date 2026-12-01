@@ -358,19 +358,20 @@
 │ ▸ B사 안내     │ │ 본문 편집 (AI 초안 / 수정본 나란히 보기 토글)                │ │
 │               │ └──────────────────────────────────────────────────────┘ │
 │               │ ⚠ 경고: 출처 누락 1 · 원문에 없는 숫자 0 · 다른 고객사명 0        │
-│               │ [저장] [복사] [Gmail 초안함에 저장] [승인] [발송]                    │
+│               │ [저장] [복사] [승인] [Gmail 초안함에 저장] [발송]                    │
 └──────────────┴──────────────────────────────────────────────────────────┘
 ```
 | 버튼 | 동작 | 조건 |
 |---|---|---|
 | 저장 | `final_body` 저장 | — |
 | 복사 | 본문 클립보드 복사 | — |
-| Gmail 초안함에 저장 | Gmail drafts.create | 구글 로그인 |
 | 승인 | `status=approved`, 승인자·시각 기록 | 경고 0건 또는 경고 확인 체크 |
+| Gmail 초안함에 저장 | Gmail drafts.create | **승인됨일 때만 활성**, 구글 로그인 |
 | 발송 | Gmail 발송, 드라이브 보관 | **승인됨일 때만 활성**, 확인 대화상자 |
 
 - 상태 배지: `초안` `AI 결과 · 담당자 확인 전` `승인됨` `발송됨`.
 - 승인 뒤 본문을 고치면 승인 해제(배지가 `초안`으로).
+- 12/1 변경(KHW 요청 · KHS 승인): 순서를 "Gmail 저장 → 승인"에서 "승인 → Gmail 저장"으로 바꿨다. Gmail 초안함의 메일은 Gmail에서 바로 보낼 수 있어서, 승인 전에 저장하면 승인 없이 나가는 길이 생기기 때문이다(AGENTS.md 0-7).
 
 | 버튼·동작 | API | 결과 |
 |---|---|---|
@@ -378,8 +379,8 @@
 | 메일 초안 만들기 | `POST /api/b2/runs/{id}/drafts` | 담당자용 1 + 관련 고객사별 초안 |
 | 목록 | `GET /api/b2/runs/{id}/drafts` | 초안·상태·경고 |
 | 저장 | `PATCH /api/b2/drafts/{draft_id}` | `final_body` 저장, 수정 이력 추가 |
-| Gmail 초안함에 저장 | `POST /api/b2/drafts/{draft_id}/gmail-draft` | `gmail_draft_id` |
 | 승인 | `POST /api/b2/drafts/{draft_id}/approve` | 승인자·시각 기록 |
+| Gmail 초안함에 저장 | `POST /api/b2/drafts/{draft_id}/gmail-draft` | `gmail_draft_id`. 승인 없으면 409 |
 | 발송 | `POST /api/b2/drafts/{draft_id}/send` | 승인 없으면 409. `MAIL_SEND_ENABLED=false`면 버튼 비활성 + "발송 꺼짐" |
 
 - 다시 만들기를 해도 `final_body`는 그대로 두고 "AI 초안 바뀜" 배지만 단다(AGENTS.md 5-6).

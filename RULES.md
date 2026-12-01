@@ -332,8 +332,8 @@ git push origin <내 이니셜>
 - `AUTH_SECRET_KEY`는 PC마다 아무 긴 문자열로 새로 만든다(예: `python -c "import secrets;print(secrets.token_urlsafe(32))"`).
 
 ### 8-5. 메일 발송 승인
-- 순서: 초안 저장 → (선택) Gmail 초안함 저장 → **담당자 승인** → 발송.
-- 발송 API는 `status=approved`이고 `approved_by`, `approved_at`이 있는 초안만 보낸다. 아니면 409.
+- 순서: 초안 저장 → **담당자 승인** → (선택) Gmail 초안함 저장 → 발송. (12/1 변경: Gmail 초안함 메일은 Gmail에서 바로 보낼 수 있어 승인 뒤에만 저장)
+- 발송 API와 Gmail 초안함 저장 API는 `status=approved`이고 `approved_by`, `approved_at`이 있는 초안만 처리한다. 아니면 409.
 - 승인 뒤 본문을 고치면 승인이 풀린다(`status=draft`).
 - 예약·일괄·자동 발송 기능은 만들지 않는다.
 - 발송한 메일은 드라이브(`DRIVE_REPORTS_FOLDER_ID`)에 보관한다.

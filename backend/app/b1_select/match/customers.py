@@ -1,21 +1,31 @@
 """B1-11 고객사 설정 읽기 (가명 ID).
 
-목업: backend/config/b1/customers/sample_*.json(가상 A사·B사)만 읽는다.
-실제 고객사는 구글 드라이브에서 읽도록 바꾼다(core/storage/drive.py). 실명은 저장소에 두지 않는다.
+- .env의 DRIVE_CUSTOMERS_FOLDER_ID가 있으면 구글 드라이브에서 읽는다(match/drive_customers.py).
+  드라이브를 못 읽으면 빈 목록 + 이유(status)를 남긴다. 가상 샘플로 바꿔 치지 않는다
+  (실제 운영에서 가짜 고객사로 판단하면 안 되므로).
+- 비어 있으면 backend/config/b1/customers/sample_*.json(가상 A사·B사·C사)만 읽는다.
+- 둘 중 어느 쪽이든, 설정 화면에서 입력한 화주(match/manual_customers.py, data/ 로컬 파일)를 더한다.
+- 드라이브 결과는 CACHE_SEC 동안 기억한다. 파일 내용은 drive.fetch_bytes가 수정 시각으로 캐시한다.
+실명은 저장소에 두지 않는다.
 """
 
 import json
+import os
+import time
 
 from pydantic import BaseModel, Field
 
-from app.core.config import REPO_ROOT
+from app.core.config import REPO_ROOT, get_settings
 
 CUSTOMERS_DIR = REPO_ROOT / "backend" / "config" / "b1" / "customers"
+FOLDER_ENV = "DRIVE_CUSTOMERS_FOLDER_ID"
+CACHE_SEC = 300
 
 
 class Keyword(BaseModel):
     origin_country: str | None = None
     food_type: str
+    group: str | None = None  # 화면 입력 품목 "주류(과실주, 위스키)"의 상위 품목 "주류"
 
 
 class Customer(BaseModel):
@@ -24,11 +34,71 @@ class Customer(BaseModel):
     keywords: list[Keyword] = Field(default_factory=list)
     makers: list[str] = Field(default_factory=list)
     hs_codes: list[str] = Field(default_factory=list)
+    manual: bool = False  # 설정 화면에서 담당자가 입력한 화주 (data/ 로컬 파일)
+    products: str = ""  # 화면에 입력한 품목 원문
+
+
+class CustomerSource(BaseModel):
+    source: str  # "drive" | "sample"
+    count: int
+    message: str = ""
+
+
+_cache: dict[str, tuple[float, list[Customer], str]] = {}
+
+
+def folder_id() -> str:
+    get_settings()  # .env를 읽어 os.environ에 올린다
+    return os.environ.get(FOLDER_ENV, "").split("#")[0].strip()
+
+
+def load_samples() -> list[Customer]:
+    files = sorted(CUSTOMERS_DIR.glob("*.json"))
+    return [Customer.model_validate(json.loads(f.read_text(encoding="utf-8"))) for f in files]
+
+
+def _from_drive(fid: str) -> tuple[list[Customer], str]:
+    hit = _cache.get(fid)
+    if hit and time.monotonic() - hit[0] < CACHE_SEC:
+        return hit[1], hit[2]
+    from app.b1_select.match import drive_customers
+    from app.core.gmail_client import GoogleAuthError
+    from app.core.storage.drive import DriveError
+
+    try:
+        res = drive_customers.fetch(fid)
+        customers, message = res.customers, res.message()
+    except (GoogleAuthError, DriveError) as e:
+        customers, message = [], f"드라이브 고객사 읽기 실패: {e}"
+    _cache[fid] = (time.monotonic(), customers, message)
+    return customers, message
+
+
+def clear_cache() -> None:
+    _cache.clear()
 
 
 def load_customers() -> list[Customer]:
-    files = sorted(CUSTOMERS_DIR.glob("*.json"))
-    return [Customer.model_validate(json.loads(f.read_text(encoding="utf-8"))) for f in files]
+    from app.b1_select.match import manual_customers
+
+    fid = folder_id()
+    base = _from_drive(fid)[0] if fid else load_samples()
+    return base + manual_customers.load()
+
+
+def status() -> CustomerSource:
+    from app.b1_select.match import manual_customers
+
+    n_manual = len(manual_customers.load())
+    extra = f" + 화면 입력 화주 {n_manual}곳" if n_manual else ""
+    fid = folder_id()
+    if not fid:
+        n = len(load_samples())
+        return CustomerSource(
+            source="sample", count=n + n_manual, message=f"가상 샘플 고객사 {n}곳{extra}"
+        )
+    customers, message = _from_drive(fid)
+    return CustomerSource(source="drive", count=len(customers) + n_manual, message=message + extra)
 
 
 def names() -> dict[str, str]:

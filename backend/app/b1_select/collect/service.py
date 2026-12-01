@@ -15,6 +15,7 @@ from typing import Any
 from app.b1_select.collect import api_client, drive_raw, server_db
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import (
+    gmail_inbox,
     gyeongin_newsletter,
     impfood_inspection,
     impfood_law_policy,
@@ -35,6 +36,7 @@ COLLECTORS: dict[str, Collector] = {
     impfood_law_policy.SOURCE_ID: impfood_law_policy.collect,
     mfds_notice.SOURCE_ID: mfds_notice.collect,
     gyeongin_newsletter.SOURCE_ID: gyeongin_newsletter.collect,
+    gmail_inbox.SOURCE_ID: gmail_inbox.collect,
 }
 
 

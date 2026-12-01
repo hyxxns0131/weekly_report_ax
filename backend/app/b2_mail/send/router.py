@@ -10,7 +10,7 @@ from app.b2_mail.draft.service import mail_config
 from app.b2_mail.send import approve, archive, gmail_draft, send, service
 from app.core.auth.deps import require_login
 from app.core.config import get_settings
-from app.core.schema import MailDraft
+from app.core.schema import MailDraft, MailStatus
 from app.core.storage import repo
 
 router = APIRouter()
@@ -49,6 +49,12 @@ def to_gmail(draft_id: int) -> MailDraft:
     if is_dropped(d):
         raise HTTPException(
             status_code=409, detail="이번 주 안내 대상에서 빠진 고객사 초안이라 저장할 수 없습니다."
+        )
+    # Gmail 초안함의 메일은 Gmail에서 바로 보낼 수 있다.
+    # 승인 없이 나가지 않게 승인한 초안만 저장한다.
+    if d.status == MailStatus.draft:
+        raise HTTPException(
+            status_code=409, detail="먼저 [승인]해 주세요. 승인한 초안만 Gmail 초안함에 저장합니다."
         )
     try:
         gid = gmail_draft.save_to_gmail(d)

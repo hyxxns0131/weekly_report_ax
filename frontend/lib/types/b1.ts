@@ -66,9 +66,16 @@ export interface SourceSetting {
 export interface CustomerSetting {
   customer_id: string;
   display_name: string;
-  keywords: { origin_country: string | null; food_type: string }[];
+  keywords: { origin_country: string | null; food_type: string; group: string | null }[];
   makers: string[];
   hs_codes: string[];
+  manual: boolean; // 설정 화면에서 입력한 화주
+  products: string; // 입력한 품목 원문
+}
+
+export interface ManualCustomerInput {
+  display_name: string;
+  products: string;
 }
 
 export type ExtractedPatch = Partial<Omit<ExtractedInfo, "item_id" | "edited_fields">>;
