@@ -18,6 +18,20 @@ def origin_food_type_reason(country: str, food_type: str, customer: str, keyword
     return f"원산지 '{country}' + 식품유형 '{food_type}' 일치 ({customer} 키워드: {keywords})"
 
 
+UNKNOWN_NOTE = "식품유형 표에 없는 품목(글자 그대로 일치)"
+
+
+def product_under_reason(food_type: str, product: str, customer: str) -> str:
+    return f"식품유형 '{food_type}'은 품목 '{product}'에 속함 ({customer})"
+
+
+def product_group_reason(food_type: str, group: str, subs: str, customer: str) -> str:
+    return (
+        f"식품유형 '{food_type}', 상위 품목 '{group}'만 일치 "
+        f"({customer} 품목: {group}({subs})) · 검토 필요"
+    )
+
+
 def parent_reason(country: str, parent: str, customer: str) -> str:
     return (
         f"원산지 '{country}' 일치, 식품유형은 상위 분류 '{parent}'만 일치 ({customer}) · 검토 필요"
