@@ -105,7 +105,7 @@ def _from_drive(errors: list[str]) -> list[LawChange]:
     if not folder:
         return []  # 폴더를 안 쓰면 조용히 건너뛴다
     try:
-        res = drive_law.fetch(folder)
+        res = drive_law.fetch(folder, targets())
     except (GoogleAuthError, drive.DriveError) as e:
         errors.append(f"구글 드라이브 법령 폴더: {e}")
         return []
