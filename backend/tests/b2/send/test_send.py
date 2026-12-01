@@ -45,6 +45,7 @@ def test_no_gmail_permission_stops_safely(
     # conftest의 가짜 Gmail 대신 진짜 연결 함수를 쓰되, 인증 단계에서 권한 없음이 나게 한다
     monkeypatch.setattr(gmail_draft, "gmail_service", REAL_GMAIL_SERVICE)
     monkeypatch.setattr(gmail_client, "get_credentials", no_scope)
+    _approve(client, auth_headers, drafts["staff"]["id"])
     res = _gmail(client, auth_headers, drafts["staff"]["id"])
     assert res.status_code == 503
     assert "Gmail 권한이 없습니다" in res.json()["detail"]
@@ -52,10 +53,21 @@ def test_no_gmail_permission_stops_safely(
     assert all(d["gmail_draft_id"] is None for d in got)
 
 
+def test_save_before_approval_is_409(
+    client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
+) -> None:
+    """승인 전에는 Gmail 초안함에 저장하지 않는다 (Gmail에서 승인 없이 보낼 수 없게)."""
+    res = _gmail(client, auth_headers, drafts["staff"]["id"])
+    assert res.status_code == 409
+    assert "먼저 [승인]" in res.json()["detail"]
+    assert fake_gmail.calls == []
+
+
 def test_save_creates_then_updates_same_gmail_draft(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:
     did = drafts["staff"]["id"]
+    _approve(client, auth_headers, did)
     first = _gmail(client, auth_headers, did)
     assert first.status_code == 200, first.text
     gid = first.json()["gmail_draft_id"]
@@ -69,6 +81,7 @@ def test_saved_message_has_subject_to_and_html_table(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:
     staff = drafts["staff"]
+    _approve(client, auth_headers, staff["id"])
     gid = _gmail(client, auth_headers, staff["id"]).json()["gmail_draft_id"]
     msg = fake_gmail.message(gid)
     assert msg["Subject"] == staff["subject"]
@@ -88,6 +101,7 @@ def test_text_format_has_no_html(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(gmail_draft, "mail_config", lambda: {"body_format": "text"})
+    _approve(client, auth_headers, drafts["staff"]["id"])
     gid = _gmail(client, auth_headers, drafts["staff"]["id"]).json()["gmail_draft_id"]
     types = {p.get_content_type() for p in fake_gmail.message(gid).walk()}
     assert "text/html" not in types
@@ -97,6 +111,7 @@ def test_customer_mail_saved_without_recipient(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:
     """고객사 메일 주소는 아직 없다: 받는 사람 없이 초안만 저장 (Gmail에서 직접 채움)."""
+    _approve(client, auth_headers, drafts["C001"]["id"])
     gid = _gmail(client, auth_headers, drafts["C001"]["id"]).json()["gmail_draft_id"]
     assert fake_gmail.message(gid)["To"] is None
 
@@ -105,6 +120,7 @@ def test_deleted_in_gmail_creates_new(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:
     did = drafts["staff"]["id"]
+    _approve(client, auth_headers, did)
     old = _gmail(client, auth_headers, did).json()["gmail_draft_id"]
     fake_gmail.fail_update = 404  # 담당자가 Gmail에서 초안을 지움
     new = _gmail(client, auth_headers, did).json()["gmail_draft_id"]
@@ -115,6 +131,7 @@ def test_gmail_error_is_reported(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:
     did = drafts["staff"]["id"]
+    _approve(client, auth_headers, did)
     _gmail(client, auth_headers, did)
     fake_gmail.fail_update = 500
     res = _gmail(client, auth_headers, did)
@@ -220,8 +237,8 @@ def test_send_stops_when_gmail_draft_gone(
 ) -> None:
     """Gmail에서 직접 보내 초안이 사라졌으면 다시 만들어 보내지 않는다 (두 번 발송 방지)."""
     h, did = auth_headers, drafts["staff"]["id"]
-    _gmail(client, h, did)
     _approve(client, h, did)
+    _gmail(client, h, did)
     fake_gmail.fail_update = 404  # Gmail에서 이미 보내 초안함에서 사라짐
     res = _send(client, h, did)
     assert res.status_code == 409

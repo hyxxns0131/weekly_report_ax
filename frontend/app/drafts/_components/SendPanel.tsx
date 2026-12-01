@@ -25,14 +25,14 @@ const TEXT = {
   sendOff: "발송 꺼짐 (MAIL_SEND_ENABLED=false)",
   sent: "발송함",
   noStaffTo: "받는 사람 미설정 (.env GMAIL_STAFF_TO, KHS)",
-  noCustomerTo: "고객사 메일 주소는 연결 전입니다(미팅 뒤). Gmail 초안함에 저장한 뒤 Gmail에서 받는 사람을 넣어 주세요.",
+  noCustomerTo: "고객사 메일 주소는 연결 전입니다(미팅 뒤). 승인 → Gmail 초안함에 저장한 뒤 Gmail에서 받는 사람을 넣어 주세요.",
   staffTo: (n: number) => `받는 사람: 담당자 ${n}명`,
   // mail.json body_format: html이면 일반 글과 표가 있는 HTML을 함께 넣는다
   bodyFormat: (f: string) => (f === "html" ? "본문: HTML 표 + 일반 글" : "본문: 일반 글만"),
   archive: "드라이브에 보관",
   archiveAgain: "드라이브에 다시 보관",
   archiveOk: "드라이브에 보관했습니다.",
-  archiveNeedApproval: "승인한 뒤 보관할 수 있습니다",
+  archiveNeedApproval: "먼저 [승인]해 주세요. 승인한 뒤 Gmail 초안함 저장·발송·보관을 할 수 있습니다.",
   archiveNoFolder: "보관 폴더 미설정 (.env DRIVE_REPORTS_FOLDER_ID, KHS)",
   archived: "드라이브 보관",
   archiveOpen: "드라이브에서 열기",
@@ -71,6 +71,7 @@ export function SendPanel({
   const hasTo = staff && info.staff_to_count > 0;
   // globals.css의 button.primary가 비활성 회색을 덮어써서, 막혔을 때는 primary를 빼서 회색으로 보이게 한다
   const approveBlocked = busy || dropped || draft.status !== "draft" || (draft.warnings.length > 0 && !ack);
+  const gmailBlocked = busy || dropped || draft.status !== "approved";
   const sendBlocked = busy || draft.status !== "approved" || !info.mail_send_enabled || !hasTo;
   const canArchive = !dropped && (draft.status === "approved" || sent);
   const archiveBlocked = busy || !canArchive;
@@ -92,12 +93,13 @@ export function SendPanel({
         {staff ? (hasTo ? TEXT.staffTo(info.staff_to_count) : TEXT.noStaffTo) : TEXT.noCustomerTo}
         {" · "}{TEXT.bodyFormat(info.body_format)}
       </p>
-      <button type="button" disabled={busy || dropped || sent}
+      {/* 순서대로: 승인 → Gmail 초안함 저장 → 발송 → 보관. Gmail 초안은 Gmail에서 바로 보낼 수 있어 승인 뒤에만 저장한다 */}
+      <button type="button" className={approveBlocked ? undefined : "primary"} disabled={approveBlocked}
+        onClick={() => run(() => approve(draft.id, ack), TEXT.approveOk)}>{TEXT.approve}</button>{" "}
+      <button type="button" disabled={gmailBlocked}
         onClick={() => run(() => toGmailDraft(draft.id), TEXT.gmailOk)}>
         {draft.gmail_draft_id ? TEXT.gmailAgain : TEXT.gmail}
       </button>{" "}
-      <button type="button" className={approveBlocked ? undefined : "primary"} disabled={approveBlocked}
-        onClick={() => run(() => approve(draft.id, ack), TEXT.approveOk)}>{TEXT.approve}</button>{" "}
       <button type="button" className={sendBlocked ? undefined : "primary"} disabled={sendBlocked} onClick={onSend}>
         {TEXT.send}
       </button>
