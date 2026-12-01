@@ -117,18 +117,23 @@ def check_lines(
     )
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
-    if changes and reannounce:
-        out.append(f"  ■ {t['check_reannounce_unused']}")
     return out
 
 
 def render(changes: list[LawChange], empty: str, reannounce: str | None = None) -> str:
-    """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines()."""
+    """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines().
+
+    - 새 개정이 있으면 개정 목록을 먼저 쓰고, 재안내 글이 있으면 그 아래에 후순위로 붙인다.
+    - 새 개정이 없으면 재안내 글만 (안내 문장과 함께), 둘 다 없으면 "해당 없음".
+    """
     t = _text()
+    again = [f"   {ln}" for ln in reannounce.splitlines()] if reannounce else []
     if changes:
         body = [line(c) for c in changes]
-    elif reannounce:
-        body = [f"   {t['reannounce_intro']}", *(f"   {ln}" for ln in reannounce.splitlines())]
+        if again:
+            body += ["", f"   ■ {t['reannounce_extra_title']}", *again]
+    elif again:
+        body = [f"   {t['reannounce_intro']}", *again]
     else:
         body = [f"   {empty}"]
     return "\n".join(body)

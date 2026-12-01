@@ -20,6 +20,7 @@ import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList } from "./_components/DraftList";
 import { DraftView } from "./_components/DraftView";
 import { HistoryPanel } from "./_components/HistoryPanel";
+import { ReannouncePanel } from "./_components/ReannouncePanel";
 import { ReportPreview } from "./_components/ReportPreview";
 import { SendPanel } from "./_components/SendPanel";
 import { TipPanel } from "./_components/TipPanel";
@@ -165,6 +166,9 @@ function Body({ run, step }: { run: Run; step: Step }) {
 
       {step === "report" && (
         <>
+          {/* 보고서에 넣을 글: 섹션 순서대로 2(재안내) → 3(오늘의 팁) */}
+          <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
+            onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
           <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
           {report ? <ReportPreview report={report} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
           <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />
