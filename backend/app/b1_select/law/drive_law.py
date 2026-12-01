@@ -151,12 +151,29 @@ def from_text(text: str, f: drive.DriveFile) -> LawChange:
     )
 
 
-def fetch(folder_id: str) -> DriveLawResult:
-    """폴더 전체를 읽는다. 바뀐 파일만 새로 받는다(drive.fetch_bytes 캐시)."""
+def _key(text: str) -> str:
+    return "".join(text.split())
+
+
+def names_law(file_name: str, targets: list[str]) -> bool:
+    """문서 이름에 법령 대상 이름이 들어 있는지 (띄어쓰기 무시)."""
+    name = _key(file_name)
+    return any(_key(t) in name for t in targets if t.strip())
+
+
+def fetch(folder_id: str, targets: list[str] | None = None) -> DriveLawResult:
+    """폴더 전체를 읽는다. 바뀐 파일만 새로 받는다(drive.fetch_bytes 캐시).
+
+    targets(법령 대상 이름, sources.json law_targets)를 주면 구글 문서·txt는 이름에 대상이 들어 있는
+    것만 법령 1건으로 읽는다. 기존 도구 '법령자료 (공유본)' 같은 폴더의 안내 문서
+    ("10 주간 보고 자료" 등)가 법령으로 잘못 들어가지 않게 하려는 것이다.
+    """
     result = DriveLawResult()
     for f in drive.list_folder(folder_id):
         is_csv = f.mime_type in TABLE_TYPES or f.name.lower().endswith(".csv")
         is_txt = f.mime_type in TEXT_TYPES
+        if is_txt and targets is not None and not names_law(f.name, targets):
+            is_txt = False
         if not (is_csv or is_txt):
             result.skipped.append(f.path)
             continue
