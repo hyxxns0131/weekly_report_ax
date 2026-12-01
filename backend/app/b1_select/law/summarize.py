@@ -12,6 +12,7 @@ from app.b1_select.food_type.normalize import find_food_types
 from app.core.schema import Crosscheck, LawChange
 
 DETAIL_URL = "https://www.law.go.kr/DRF/lawService.do?target=admrul&ID={serial}&type=HTML"
+LAW_URL = "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={mst}"
 
 
 def _date(v: Any) -> date | None:
@@ -21,12 +22,28 @@ def _date(v: Any) -> date | None:
     return date(int(s[:4]), int(s[4:6]), int(s[6:]))
 
 
-def _text(v: Any) -> str | None:
+def _lines(v: Any) -> list[str]:
+    """법제처 본문 칸은 문자열·목록·목록 안의 목록·사전으로 온다. 줄 목록으로 편다.
+
+    예: 제개정이유 = {"제개정이유내용": [["◇ 제ㆍ개정 이유", "…"]]}
+    """
     if v is None:
-        return None
+        return []
+    if isinstance(v, dict):
+        return [line for x in v.values() for line in _lines(x)]
     if isinstance(v, list):
-        v = "\n".join(str(x) for x in v)
-    t = str(v).strip()
+        return [line for x in v for line in _lines(x)]
+    return [str(v)]
+
+
+def _is_heading(line: str) -> bool:
+    """ "[일부개정]", "◇ 개정이유 및 주요내용" 같은 머리줄."""
+    s = line.strip()
+    return (s.startswith("[") and s.endswith("]")) or (s.startswith("◇") and len(s) <= 20)
+
+
+def _text(v: Any) -> str | None:
+    t = "\n".join(_lines(v)).strip()
     return t or None
 
 
@@ -48,6 +65,36 @@ def from_admrul(row: dict[str, Any], detail: dict[str, Any] | None) -> LawChange
         articles=articles[:2000] if articles else None,
         ai_summary=summarize(reason),
         source_url=_url(link, serial),
+        crosscheck=Crosscheck.not_checked,
+        related_food_types=find_food_types(" ".join(t for t in (name, articles, reason) if t)),
+    )
+
+
+def from_law(row: dict[str, Any], detail: dict[str, Any] | None) -> LawChange:
+    """법령(법률·시행령·시행규칙) 검색 1행 + 본문 → LawChange.
+
+    검색 결과의 법령상세링크에는 우리 OC(API 아이디)가 들어 있어 저장하지 않고,
+    OC 없는 국가법령정보센터 공개 주소를 만든다.
+    시행일은 검색 행 값을 먼저 쓴다(본문 기본정보 시행일은 별표별 시행일과 다를 수 있음).
+    """
+    d = detail or {}
+    mst = str(row.get("법령일련번호") or "")
+    info = d.get("기본정보", {})
+    reason = _text((d.get("제개정이유") or {}).get("제개정이유내용"))
+    articles = _text((d.get("개정문") or {}).get("개정문내용"))
+    name = _text(row.get("법령명한글") or info.get("법령명_한글"))
+    law_kind = _text(row.get("법령구분명"))
+    return LawChange(
+        id=f"law:ls{mst}",
+        law_name=name,
+        kind=f"법령({law_kind})" if law_kind else "법령",
+        change_type=_text(row.get("제개정구분명") or info.get("제개정구분")),
+        number=_text(row.get("공포번호") or info.get("공포번호")),
+        promulgated_at=_date(row.get("공포일자") or info.get("공포일자")),
+        effective_at=_date(row.get("시행일자") or info.get("시행일자")),
+        articles=articles[:2000] if articles else None,
+        ai_summary=summarize(reason),
+        source_url=LAW_URL.format(mst=mst) if mst else None,
         crosscheck=Crosscheck.not_checked,
         related_food_types=find_food_types(" ".join(t for t in (name, articles, reason) if t)),
     )
@@ -83,5 +130,6 @@ def summarize(reason: str | None) -> str | None:
     """LLM 연결 전: 원문 발췌(앞 300자). 원문이 없으면 None → "확인 필요"."""
     if not reason:
         return None
-    text = " ".join(reason.split())
+    body = "\n".join(line for line in reason.splitlines() if not _is_heading(line))
+    text = " ".join((body or reason).split())
     return text if len(text) <= 300 else text[:300] + "… (원문 발췌)"

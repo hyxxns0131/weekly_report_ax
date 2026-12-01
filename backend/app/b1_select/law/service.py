@@ -2,6 +2,8 @@
 
 출처(같은 ID면 앞 출처 우선): 법제처 API → 구글 드라이브 법령 폴더(DRIVE_LAW_FOLDER_ID)
 → Supabase 공개 DB(pub_law_change).
+법제처는 sources.json law_targets 기준으로 고시 이름 검색 + 식약처 고시 넓게 찾기
++ 법령(법률·시행령·시행규칙) 세 가지를 받는다.
 
 - sources.json law_api의 mode="demo"면 samples/b1_input/demo/law_api/*.json
   (저장해 둔 응답)만 읽는다.
@@ -14,7 +16,7 @@
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -73,30 +75,113 @@ def _from_demo(cfg: dict[str, Any], errors: list[str]) -> list[LawChange]:
     return out
 
 
-def targets() -> list[str]:
+def law_targets() -> dict[str, Any]:
     data = json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
-    out: list[str] = data.get("law_targets", {}).get("admrul", [])
+    out: dict[str, Any] = data.get("law_targets", {})
     return out
 
 
-def _from_law_api(errors: list[str]) -> list[LawChange]:
-    if not get_settings().law_api_oc:
-        return []  # 법제처 API를 안 쓰면(OC 비움) 조용히 건너뛴다. 드라이브 폴더가 기본 출처
+def targets() -> list[str]:
+    out: list[str] = law_targets().get("admrul", [])
+    return out
+
+
+def _key(text: str) -> str:
+    return "".join(text.split())
+
+
+def _in_window(row: dict[str, Any], lo: date, hi: date) -> bool:
+    d = summarize._date(row.get("시행일자"))
+    return d is not None and lo <= d <= hi
+
+
+def _admrul(row: dict[str, Any], lo: date, hi: date, errors: list[str]) -> LawChange:
+    """기간 안 행정규칙만 본문(제개정 이유)을 부른다. 기간 밖은 검색 행만으로 만든다."""
+    detail = None
+    serial = str(row.get("행정규칙일련번호") or "")
+    if serial and _in_window(row, lo, hi):
+        try:
+            detail = law_api.admrul_detail(serial)
+        except law_api.LawApiError as e:
+            errors.append(f"{row.get('행정규칙명')} 본문: {e}")
+    return summarize.from_admrul(row, detail)
+
+
+def _admrul_by_name(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
     out: list[LawChange] = []
     for q in targets():
         try:
-            for row in law_api.search_admrul(q):
-                detail = None
-                serial = str(row.get("행정규칙일련번호") or "")
-                if serial:
-                    try:
-                        detail = law_api.admrul_detail(serial)
-                    except law_api.LawApiError as e:
-                        errors.append(f"{q} 본문: {e}")
-                out.append(summarize.from_admrul(row, detail))
+            out.extend(_admrul(row, lo, hi, errors) for row in law_api.search_admrul(q))
         except law_api.LawApiError as e:
             errors.append(str(e))
             break  # OC·IP 문제면 다른 검색어도 같은 이유로 실패한다
+    return out
+
+
+def _admrul_by_org(
+    cfg: dict[str, Any], lo: date, hi: date, seen: set[str], errors: list[str]
+) -> list[LawChange]:
+    """소관부처 고시를 발령일로 넓게 받아, 종류·이름 단어·시행일로 거른다."""
+    org = str(cfg.get("org") or "")
+    if not org:
+        return []
+    kinds = set(cfg.get("org_admrul_kinds") or [])
+    words = [str(w) for w in cfg.get("org_admrul_keywords") or []]
+    since = lo - timedelta(days=int(cfg.get("org_admrul_lookback_days") or 365))
+    try:
+        rows = law_api.search_admrul_issued(org, since, hi)
+    except law_api.LawApiError as e:
+        errors.append(f"법제처 고시(소관부처): {e}")
+        return []
+    out: list[LawChange] = []
+    for row in rows:
+        name = str(row.get("행정규칙명") or "")
+        if f"law:{row.get('행정규칙일련번호')}" in seen or not _in_window(row, lo, hi):
+            continue
+        if kinds and row.get("행정규칙종류") not in kinds:
+            continue
+        if words and not any(w in name for w in words):
+            continue
+        out.append(_admrul(row, lo, hi, errors))
+    return out
+
+
+def _laws(cfg: dict[str, Any], lo: date, hi: date, errors: list[str]) -> list[LawChange]:
+    """법령(법률·시행령·시행규칙): 소관부처 + 시행일 범위로 받아 대상 이름이 든 것만."""
+    org = str(cfg.get("org") or "")
+    names = [_key(str(n)) for n in cfg.get("law") or [] if str(n).strip()]
+    if not (org and names):
+        return []
+    try:
+        rows = law_api.search_law_in_force(org, lo, hi)
+    except law_api.LawApiError as e:
+        errors.append(f"법제처 법령: {e}")
+        return []
+    out: list[LawChange] = []
+    for row in rows:
+        if not any(n in _key(str(row.get("법령명한글") or "")) for n in names):
+            continue
+        detail = None
+        mst = str(row.get("법령일련번호") or "")
+        if mst:
+            try:
+                detail = law_api.law_detail(mst)
+            except law_api.LawApiError as e:
+                errors.append(f"{row.get('법령명한글')} 본문: {e}")
+        out.append(summarize.from_law(row, detail))
+    return out
+
+
+def _from_law_api(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
+    """법제처: 고시 이름 검색 → 소관부처 고시 넓게 찾기 → 법령. lo~hi는 시행일 창."""
+    if not get_settings().law_api_oc:
+        return []  # 법제처 API를 안 쓰면(OC 비움) 조용히 건너뛴다. 드라이브 폴더가 기본 출처
+    cfg = law_targets()
+    out = _admrul_by_name(lo, hi, errors)
+    if any("검증 실패" in e or "LAW_API_OC" in e for e in errors):
+        return out  # OC·IP 문제면 나머지도 같은 이유로 실패한다
+    out += _admrul_by_org(cfg, lo, hi, {c.id for c in out}, errors)
+    out += _laws(cfg, lo, hi, errors)
     return out
 
 
@@ -140,7 +225,7 @@ def fetch(run_id: int) -> LawFetchResult:
     if cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id):
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
-        found = {c.id: c for c in _from_law_api(errors)}
+        found = {c.id: c for c in _from_law_api(*new_in_force.window(start, end), errors)}
         for c in _from_drive(errors) + _from_supabase(errors):
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end, reported.reported_ids())
