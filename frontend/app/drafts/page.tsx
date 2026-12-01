@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorState } from "../../components/ui/ErrorState";
-import { AiStatusBar } from "../../components/ui/AiStatusBar";
 import { RunGate } from "../../components/ui/RunGate";
 import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
@@ -12,6 +11,7 @@ import { buildReport } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
+import { AiUseBadge } from "./_components/AiUseBadge";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList } from "./_components/DraftList";
 import { HistoryPanel } from "./_components/HistoryPanel";
@@ -158,7 +158,7 @@ function Body({ run }: { run: Run }) {
 }
 
 export default function DraftsPage() {
-  return <RunGate title={TEXT.title} aside={<AiStatusBar usage="메일 초안 문장과 오늘의 팁 작성에 씁니다" />}>
+  return <RunGate title={TEXT.title} aside={<AiUseBadge />}>
       {(run) => <Body run={run} />}
     </RunGate>;
 }
