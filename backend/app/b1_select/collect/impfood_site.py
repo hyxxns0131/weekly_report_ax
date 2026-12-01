@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from datetime import date
 from html.parser import HTMLParser
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -98,6 +99,7 @@ class PostList(BaseModel):
     posts: list[Post]  # 보고 기간 글
     seen: int  # 목록에서 읽은 글 수 (0이면 화면 구조가 바뀌었을 수 있음)
     latest: date | None  # 목록의 가장 최근 글 날짜
+    more: bool = False  # MAX_PAGES쪽까지 읽고도 보고 기간 시작에 못 닿음 (더 있을 수 있음)
 
 
 def list_posts(
@@ -116,6 +118,7 @@ def list_posts(
     out: dict[str, Post] = {}
     seen = 0
     latest: date | None = None
+    more = False
     for page in range(1, MAX_PAGES + 1):
         query = {page_key: str(page), limit_key: PAGE_SIZE, **(params or {})}
         posts = parse(get_html(path, query))
@@ -126,7 +129,35 @@ def list_posts(
                 out.setdefault(p.key, p)
         if not posts or posts[-1].posted_at < start:
             break
-    return PostList(posts=list(out.values()), seen=seen, latest=latest)
+        more = page == MAX_PAGES  # 마지막 쪽 맨 아래 글도 기간 안이면 그 뒤가 남아 있을 수 있다
+    return PostList(posts=list(out.values()), seen=seen, latest=latest, more=more)
+
+
+MORE_NOTE = f"{MAX_PAGES}쪽까지 읽음, 더 있을 수 있음 → 사이트 확인"
+
+
+def read_details(
+    posts: list[Post], row_of: Callable[[Post], dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """글마다 상세를 읽는다. 한 글을 못 읽어도 나머지는 계속한다. (행, 못 읽은 글 제목)."""
+    rows: list[dict[str, Any]] = []
+    failed: list[str] = []
+    for p in posts:
+        try:
+            rows.append(row_of(p))
+        except web.CollectHttpError:
+            failed.append(p.title)
+    return rows, failed
+
+
+def notes(found: PostList, failed: list[str]) -> str:
+    """수집 메시지 뒤에 붙일 안내 (상세 못 읽은 글 · 더 있을 수 있음). 없으면 빈 글."""
+    out: list[str] = []
+    if failed:
+        out.append(f"상세 못 읽음 {len(failed)}건: " + ", ".join(failed[:3]))
+    if found.more:
+        out.append(MORE_NOTE)
+    return " · ".join(out)
 
 
 def empty_message(found: PostList) -> str:

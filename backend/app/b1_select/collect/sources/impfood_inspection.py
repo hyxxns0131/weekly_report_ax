@@ -29,9 +29,15 @@ ORIGIN = re.compile(r"^\s*([가-힣]{2,10})산\s+(.+?)\s*(검사\s*(강화|지�
 LABELS = {  # 칸 이름은 띄어쓰기를 지우고 비교한다 ("품 목", "검사 항목")
     "제조/수출회사": ("제조업소", "수출회사", "제조회사", "수출업소", "제조사"),
     "제품명": ("제품명",),
-    "식품유형": ("식품유형", "품목"),
+    "식품유형": ("식품유형", "품목", "대상품목"),
     "검사항목": ("검사지시", "검사내용", "검사항목", "검사방법"),
 }
+# 두 글자 이름("품목")은 칸 이름이 똑같을 때만 ("품목제조보고번호"가 식품유형으로 잡히지 않게)
+EXACT_LEN = 2
+
+
+def _label_hit(key: str, word: str) -> bool:
+    return key == word if len(word) <= EXACT_LEN else word in key
 
 
 def parse_list(html: str) -> list[Post]:
@@ -47,7 +53,7 @@ def fields_of(title: str, text: str) -> dict[str, str]:
     for label, value in FIELD.findall(text):
         key = "".join(label.split())
         for name, words in LABELS.items():
-            if name not in out and any(w in key for w in words):
+            if name not in out and any(_label_hit(key, w) for w in words):
                 v = value.strip()
                 out[name] = MAKER_CODE.sub("", v) if name == "제조/수출회사" else v
                 break
@@ -82,5 +88,12 @@ def collect(run_id: int, start: date, end: date, cfg: dict[str, Any]) -> Collect
         return CollectResult(
             source=SOURCE_ID, status=status, message=impfood_site.empty_message(found)
         )
-    rows = [_row(p) for p in found.posts]
-    return rows_to_result(SOURCE_ID, rows, run_id, start, end, label="정보마루")
+    rows, failed = impfood_site.read_details(found.posts, _row)
+    if not rows:
+        return CollectResult(
+            source=SOURCE_ID, status="failed", message=impfood_site.notes(found, failed)
+        )
+    result = rows_to_result(SOURCE_ID, rows, run_id, start, end, label="정보마루")
+    extra = impfood_site.notes(found, failed)
+    result.message += f" · {extra}" if extra else ""
+    return result

@@ -103,3 +103,45 @@ def test_empty_week_vs_broken_page(fake_site: list[str], monkeypatch: pytest.Mon
     monkeypatch.setattr(impfood_site, "get_html", lambda path, params=None: "<html></html>")
     broken = M.collect(1, date(2026, 11, 23), date(2026, 11, 29), {"mode": "auto"})
     assert broken.status == "failed" and "구조 변경" in broken.message
+
+
+def test_one_detail_failure_keeps_others(
+    fake_site: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """상세 글 하나를 못 읽어도 나머지는 남기고, 못 읽은 글을 알린다 (PM 리뷰)."""
+    from app.b1_select.collect import web
+
+    ok_get = impfood_site.get_html
+
+    def flaky(path: str, params: dict[str, str] | None = None) -> str:
+        if path == M.DETAIL_PATH and (params or {}).get("cntntsSn") == "1":
+            raise web.CollectHttpError("요청 실패: 가상 시간 초과")
+        return ok_get(path, params)
+
+    monkeypatch.setattr(impfood_site, "get_html", flaky)
+    r = M.collect(1, date(2026, 11, 23), date(2026, 11, 29), {"mode": "auto"})
+    assert r.status == "ok" and [i.id for i in r.items] == ["impfood_inspection:2"]
+    assert "상세 못 읽음 1건: 가상국산 카레 검사 강화" in r.message
+
+
+def test_more_pages_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MAX_PAGES쪽 맨 아래 글도 기간 안이면 "더 있을 수 있음"을 남긴다 (PM 리뷰)."""
+    monkeypatch.setattr(
+        impfood_site,
+        "get_html",
+        lambda path, params=None: (
+            _list_item(str(params["page"]), "가상국산 차 검사강화", "2026-11-25")
+            if path == M.LIST_PATH
+            else DETAIL_A
+        ),
+    )
+    r = M.collect(1, date(2026, 11, 23), date(2026, 11, 29), {"mode": "auto"})
+    assert len(r.items) == impfood_site.MAX_PAGES
+    assert impfood_site.MORE_NOTE in r.message
+
+
+def test_pummok_label_needs_exact_name() -> None:
+    """ "품목제조보고번호" 같은 칸은 식품유형이 아니다. "품 목"·"대상 품목"만 (PM 리뷰)."""
+    text = "○ 품목제조보고번호 : 12345\n○ 대상 품목 : 가상 원두(씨앗, 건조)"
+    assert M.fields_of("가상 글", text)["식품유형"] == "가상 원두(씨앗, 건조)"
+    assert "식품유형" not in M.fields_of("가상 글", "○ 품목제조보고번호 : 12345")
