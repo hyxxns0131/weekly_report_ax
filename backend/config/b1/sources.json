@@ -73,10 +73,10 @@
       "id": "gyeongin_newsletter",
       "name": "경인청 수입검사 뉴스레터",
       "enabled": true,
-      "mode": "gmail",
+      "mode": "auto",
       "section": 1,
-      "allowed": "Gmail API (gmail.readonly). gmail_query에 맞는 메일만 읽음, 받은편지함 전체를 읽지 않음. 메일 본문은 로컬 DB에만. 발신 주소·제목은 SAMC 확인 필요",
-      "gmail_query": "subject:뉴스레터 (경인 OR 경인지방식약청 OR 수입검사)",
+      "allowed": "경인청 공지사항 게시판(www.mfds.go.kr/brd/m_841) 화면 읽기. robots.txt Allow: / (2026-12-01 확인). 제목에 title_words가 든 글만, hwpx 첨부 글자를 본문에 붙임",
+      "title_words": ["수입검사 뉴스레터"],
       "demo_file": "samples/b1_input/demo/gyeongin_newsletter.json",
       "api": {
         "env": "GYEONGIN_NEWSLETTER_API / GYEONGIN_NEWSLETTER_API_KEY",
@@ -113,5 +113,5 @@
     "org_admrul_keywords": ["식품", "수입", "기구", "용기", "축산물", "농산물", "수산물", "위생용품", "주류", "첨가물"],
     "org_admrul_lookback_days": 365
   },
-  "_api_note": "출처 자료는 공식 Open API를 먼저 쓴다. API가 없는 정보마루 게시판은 mode=auto로 화면을 읽는다(collect/impfood_site.py, robots.txt 확인 후 담당자 결정). mode=gmail: gmail_query에 맞는 메일만 읽는다(경인청 뉴스레터). mode=api: .env에 <출처ID 대문자>_API(주소 또는 식품안전나라 서비스 ID)와 <출처ID 대문자>_API_KEY(비우면 FOODSAFETY_API_KEY / DATA_GO_KR_SERVICE_KEY)가 있으면 API, 없으면 수동 업로드(더미 안 씀). 서비스 ID처럼 비밀이 아닌 값은 api.service에 둘 수 있다(.env가 우선). 더미는 mode=demo일 때만. api.map: API 칸 이름 → 우리 칸 이름 {title, date, key, url, body, fields:{table_mapper 열 이름: API 칸}}. 비우면 이름으로 짐작한다."
+  "_api_note": "출처 자료는 공식 Open API를 먼저 쓴다. API가 없는 정보마루 게시판은 mode=auto로 화면을 읽는다(collect/impfood_site.py, robots.txt 확인 후 담당자 결정). 경인청 뉴스레터도 mode=auto로 경인청 공지사항 게시판을 읽는다(Gmail 구독 대신, 2026-12-02). mode=api: .env에 <출처ID 대문자>_API(주소 또는 식품안전나라 서비스 ID)와 <출처ID 대문자>_API_KEY(비우면 FOODSAFETY_API_KEY / DATA_GO_KR_SERVICE_KEY)가 있으면 API, 없으면 수동 업로드(더미 안 씀). 서비스 ID처럼 비밀이 아닌 값은 api.service에 둘 수 있다(.env가 우선). 더미는 mode=demo일 때만. api.map: API 칸 이름 → 우리 칸 이름 {title, date, key, url, body, fields:{table_mapper 열 이름: API 칸}}. 비우면 이름으로 짐작한다."
 }
