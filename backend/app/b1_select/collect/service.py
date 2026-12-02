@@ -1,10 +1,11 @@
 """B1-01~07 수집 처리 순서. 한 출처가 실패해도 다른 출처는 계속한다.
 
-출처 → (공식 API: 설정이 있을 때 | 수동 업로드: 없을 때 | 더미: mode=demo) → RawItem
+출처 → (공식 API | 게시판 화면 읽기: mode=auto | 수동 업로드 | 더미: mode=demo) → RawItem
      → 로컬 DB(raw_item·collect_log)
      └ API에서 온 것만 서버 DB(Supabase pub_source_item)와 구글 드라이브(DRIVE_RAW_FOLDER_ID)
 로컬 DB에 들어간 원문은 그대로 선별(B1-08) → 추출(B1-09) → 고객사 판단(B1-11)으로 이어진다.
-화면 읽기(크롤링)는 하지 않는다.
+화면 읽기는 API가 없는 게시판만 한다(정보마루 impfood_site.py, 식약처 mfds_board.py,
+경인청 뉴스레터).
 """
 
 import json
@@ -15,7 +16,6 @@ from typing import Any
 from app.b1_select.collect import api_client, drive_raw, server_db
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import (
-    gmail_inbox,
     gyeongin_newsletter,
     impfood_inspection,
     impfood_law_policy,
@@ -36,7 +36,6 @@ COLLECTORS: dict[str, Collector] = {
     impfood_law_policy.SOURCE_ID: impfood_law_policy.collect,
     mfds_notice.SOURCE_ID: mfds_notice.collect,
     gyeongin_newsletter.SOURCE_ID: gyeongin_newsletter.collect,
-    gmail_inbox.SOURCE_ID: gmail_inbox.collect,
 }
 
 
@@ -63,7 +62,7 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
     if not selected or supabase_public.NAME in selected:
         results.append(save(run_id, supabase_public.collect(run_id, start, end)))
 
-    # 2) 출처별 수집기: sources.json의 mode(api | demo | manual)를 따른다.
+    # 2) 출처별 수집기: sources.json의 mode(api | auto | gmail | demo | manual)를 따른다.
     #    api = API 설정이 있으면 API, 없으면 수동 업로드. demo = 늘 더미.
     for s in source_config():
         sid = s["id"]
