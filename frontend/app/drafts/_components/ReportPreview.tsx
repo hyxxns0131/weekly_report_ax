@@ -15,11 +15,18 @@ const TEXT = {
   checkLabel: "⚠ 메일에 넣기 전 확인할 것 · 메일에 들어가지 않음",
   checkHelp:
     "이 목록은 메일 초안에 들어가지 않아요. 자료 선별·고객사 판단·법령 정리 화면에서 확인한 뒤 [보고서 조립]을 다시 눌러 주세요.",
-  // 주황 상자의 "■ 묶음 이름 (N건)" 줄을 세어 무엇을 몇 건 봐야 하는지 한 줄로 알려 준다
-  checkWarn: (total: number, parts: string[]) =>
-    total > 0
-      ? `⚠ 메일에 넣기 전 확인할 것 ${total}건 · ${parts.join(" · ")} (아래 주황 상자)`
-      : "⚠ 확인할 안내가 있어요. 아래 주황 상자를 봐 주세요.",
+  // 주황 상자의 "■ 묶음 이름 (N건)" 줄을 세어 무엇을 몇 건 봐야 하는지 한 줄로 알려 준다.
+  // 건수가 없는 안내 줄(재안내·오늘의 팁 안내 등)은 "안내 N개"로 함께 센다.
+  checkWarn: (total: number, parts: string[], hints: number) => {
+    const hintText = hints > 0 ? `안내 ${hints}개` : "";
+    if (total > 0) {
+      const all = [...parts, hintText].filter(Boolean).join(" · ");
+      return `⚠ 메일에 넣기 전 확인할 것 ${total}건 · ${all} (아래 주황 상자)`;
+    }
+    return hints > 0
+      ? `⚠ 확인할 ${hintText}가 있어요. 아래 주황 상자를 봐 주세요.`
+      : "⚠ 확인할 안내가 있어요. 아래 주황 상자를 봐 주세요.";
+  },
   noCheck: "정리할 것이 없습니다.",
   copy: "본문 복사",
   copied: "본문을 복사했어요.",
@@ -34,18 +41,29 @@ function mmdd(iso: string): string {
 
 const preStyle = { whiteSpace: "pre-wrap", fontSize: 13, margin: 0 } as const;
 
-/** 확인 목록에서 "■ 묶음 이름 (N건)" 줄만 골라 건수를 센다. 이름은 " · " 앞, 끝 괄호 설명은 빼고 짧게. */
-function countChecks(check: string): { total: number; parts: string[] } {
+/**
+ * 확인 목록의 "■ …" 줄을 센다.
+ * - "■ 묶음 이름 (N건)" 줄: 건수를 더하고, 이름은 " · " 앞·끝 괄호 설명을 빼고 짧게.
+ * - 건수가 없는 "■ …" 줄(안내): hints로 센다.
+ * (나중에 백엔드가 묶음별 건수를 따로 내려 주면 글자를 읽지 않아도 된다 — PR 리뷰 후속)
+ */
+function countChecks(check: string): { total: number; parts: string[]; hints: number } {
   const parts: string[] = [];
   let total = 0;
-  for (const m of check.matchAll(/^\s*■ (.+?) \((\d+)건\)\s*$/gm)) {
-    const n = Number(m[2]);
+  let hints = 0;
+  for (const m of check.matchAll(/^\s*■ (.+?)\s*$/gm)) {
+    const counted = /^(.+?) \((\d+)건\)$/.exec(m[1]);
+    if (!counted) {
+      hints += 1;
+      continue;
+    }
+    const n = Number(counted[2]);
     if (n === 0) continue;
     total += n;
-    const name = m[1].split(" · ")[0].replace(/\s*\([^)]*\)$/, ""); // 끝의 괄호 설명은 뺀다
+    const name = counted[1].split(" · ")[0].replace(/\s*\([^)]*\)$/, ""); // 끝의 괄호 설명은 뺀다
     parts.push(`${name} ${n}`);
   }
-  return { total, parts };
+  return { total, parts, hints };
 }
 
 export function ReportPreview({ report }: { report: ReportOut }) {
@@ -88,7 +106,7 @@ export function ReportPreview({ report }: { report: ReportOut }) {
       <p style={{ margin: "6px 0 12px", color: color.muted, fontSize: 14 }}>
         {TEXT.counts(r.section1_items.length, r.section2_items.length, report.review_needed)}
       </p>
-      {check && <p style={{ margin: "0 0 12px", color: color.warning, fontWeight: 700, fontSize: 14 }}>{TEXT.checkWarn(checks.total, checks.parts)}</p>}
+      {check && <p style={{ margin: "0 0 12px", color: color.warning, fontWeight: 700, fontSize: 14 }}>{TEXT.checkWarn(checks.total, checks.parts, checks.hints)}</p>}
       {note && <p role="status" style={{ margin: "0 0 12px", fontSize: 14 }}>{note}</p>}
 
       <div aria-label={TEXT.bodyLabel} style={{ background: color.surface, borderRadius: 14, padding: 16 }}>
