@@ -129,6 +129,12 @@ def set_tip(run_id: int, tip: str | None) -> None:
     repo.save_report(run_id, saved)
 
 
+def get_reannounce(run_id: int) -> str | None:
+    """저장해 둔 재안내 글 (화면이 다시 열려도 글상자에 채우려고 읽는다)."""
+    text = (repo.get_report(run_id) or {}).get("reannounce")
+    return str(text) if text else None
+
+
 def set_reannounce(run_id: int, text: str | None) -> None:
     """새 개정이 없는 주에 섹션 2에 넣을 재안내 글 (담당자가 근거와 함께 직접 쓴다)."""
     saved = repo.get_report(run_id) or {}

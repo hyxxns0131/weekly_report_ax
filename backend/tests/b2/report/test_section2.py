@@ -76,6 +76,18 @@ def test_empty_week_and_reannounce() -> None:
     assert _check([], period, "재안내 글") == ""
 
 
+def test_reannounce_goes_below_new_changes() -> None:
+    """새 개정이 있는 주에도 재안내 글을 넣을 수 있다. 개정 목록 아래에 후순위로 붙는다."""
+    changes, _ = _sample()
+    text = s2.render(changes, EMPTY, reannounce="「가상 고시」 재안내 내용\n출처: 링크")
+    law_at = text.index(changes[0].law_name)
+    again_at = text.index("   ■ 이전에 안내드린 개정 사항도 다시 안내드립니다.")
+    assert law_at < again_at < text.index("   「가상 고시」 재안내 내용\n   출처: 링크")
+    # 새 개정이 있으니 '개정이 없어' 안내 문장은 쓰지 않는다
+    assert "새로 시행된 관련 법령 개정 사항이 없어" not in text
+    assert s2.render(changes, EMPTY) == s2.render(changes, EMPTY, None)  # 재안내 없으면 그대로
+
+
 def test_reannounce_saved_and_used_in_report(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
@@ -88,9 +100,23 @@ def test_reannounce_saved_and_used_in_report(
     )
     assert res.status_code == 200, res.text
     rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
-    # 샘플에는 새 개정이 있으므로 재안내 글은 넣지 않고 화면 확인 목록(check)에 알린다
-    assert "재안내 테스트 글" not in rep["text"]
-    assert "저장된 재안내 글이 있지만" in rep["check"]
+    # 샘플에는 새 개정이 있다: 재안내 글은 개정 목록 아래에 후순위로 들어간다
+    assert "재안내 테스트 글" in rep["text"]
+    assert rep["text"].index("이전에 안내드린 개정 사항도") < rep["text"].index("재안내 테스트 글")
+
+
+def test_reannounce_can_be_read_back(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """화면이 다시 열려도 저장한 재안내 글을 글상자에 채울 수 있다. 빼면 None."""
+    h = auth_headers
+    run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()[
+        "id"
+    ]
+    url = f"/api/b2/runs/{run_id}/report/reannounce"
+    assert client.get(url, headers=h).json() == {"text": None}
+    client.put(url, json={"text": "재안내 테스트 글"}, headers=h)
+    assert client.get(url, headers=h).json() == {"text": "재안내 테스트 글"}
+    client.put(url, json={"text": None}, headers=h)
+    assert client.get(url, headers=h).json() == {"text": None}
 
 
 def _board_item(item_id: str, title: str, label: Label) -> SelectedItem:
