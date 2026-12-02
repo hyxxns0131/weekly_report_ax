@@ -130,6 +130,21 @@ function Body({ run, step }: { run: Run; step: Step }) {
     }
   }
 
+  // 보고서를 다시 조립하고 성공했는지 알려 준다 (실패하면 화면 위 오류 칸에도 띄운다).
+  async function rebuild(): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      setReport(await buildReport(run.id));
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "실패");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const names = report?.customer_names ?? {};
   const counts = { draft: 0, approved: 0, sent: 0 };
   drafts.forEach((d) => { counts[d.status] += 1; });
@@ -168,7 +183,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
         <>
           {/* 보고서에 넣을 글: 섹션 순서대로 2(재안내) → 3(오늘의 팁) */}
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
-            onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
+            onSaved={rebuild} />
           <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
           {report ? <ReportPreview report={report} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
           <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />

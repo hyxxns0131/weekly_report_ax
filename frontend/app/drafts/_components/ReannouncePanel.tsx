@@ -22,7 +22,11 @@ const TEXT = {
   unsaved: "저장하지 않은 수정이 있습니다",
   done: "저장하고 보고서를 다시 조립했어요.",
   removed: "재안내 글을 뺐어요. 보고서를 다시 조립했어요.",
+  savedNotBuilt:
+    "저장은 했지만 보고서를 다시 조립하지 못했어요. 화면 위 오류를 확인한 뒤 [보고서 조립]을 다시 눌러 주세요.",
   failed: "저장하지 못했어요",
+  loadFailed:
+    "저장된 재안내 글을 불러오지 못했어요. 이미 저장한 글이 있을 수 있으니, 새로 쓰기 전에 화면을 새로 고쳐 주세요.",
 };
 
 export function ReannouncePanel({
@@ -32,20 +36,26 @@ export function ReannouncePanel({
 }: {
   runId: number;
   hasNewLaw: boolean | null; // 보고서를 아직 조립하지 않았으면 null (모름)
-  onSaved: () => Promise<void>;
+  onSaved: () => Promise<boolean>; // 보고서를 다시 조립했으면 true
 }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    setLoadError(null);
     getReannounce(runId)
       .then((r) => {
         setSaved(r.text);
         setText(r.text ?? "");
       })
-      .catch(() => setSaved(null));
+      .catch((e) => {
+        // 조용히 빈 칸으로 두면 "저장된 글이 없다"고 오해할 수 있어 알려 준다
+        setSaved(null);
+        setLoadError(e instanceof Error ? e.message : "");
+      });
   }, [runId]);
 
   const dirty = text.trim() !== (saved ?? "");
@@ -56,9 +66,10 @@ export function ReannouncePanel({
     try {
       await setReannounce(runId, value);
       setSaved(value);
+      setLoadError(null);
       if (value === null) setText("");
-      await onSaved();
-      setNote(value === null ? TEXT.removed : TEXT.done);
+      const built = await onSaved();
+      setNote(!built ? TEXT.savedNotBuilt : value === null ? TEXT.removed : TEXT.done);
     } catch (e) {
       setNote(`${TEXT.failed}: ${e instanceof Error ? e.message : ""}`);
     } finally {
@@ -74,6 +85,11 @@ export function ReannouncePanel({
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
       </summary>
       <p style={{ margin: "8px 0", color: color.muted, fontSize: 13 }}>{TEXT.help}</p>
+      {loadError !== null && (
+        <p role="alert" style={{ margin: "0 0 8px", color: color.danger, fontSize: 13 }}>
+          {TEXT.loadFailed}{loadError && ` (${loadError})`}
+        </p>
+      )}
       {hasNewLaw && <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.hasNewLaw}</p>}
       <textarea
         value={text}
