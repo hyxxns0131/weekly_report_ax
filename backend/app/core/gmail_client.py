@@ -82,7 +82,9 @@ def get_credentials(scopes: list[str] | None = None) -> Credentials:
     if granted is not None and not set(need) <= set(granted):
         missing = ", ".join(sorted(set(need) - set(granted)))
         raise GoogleAuthError(f"구글 토큰에 필요한 권한이 없습니다({missing}). 다시 {LOGIN_HINT}")
-    creds = Credentials.from_authorized_user_info(info, need)
+    # 갱신은 파일에 있는 권한 전체(granted)로 한다. need만으로 갱신하면 새 access token이
+    # 그 권한만 갖게 되어, 유효한 1시간 동안 다른 쪽(드라이브↔Gmail) 호출이 403이 난다 (KHW 12/2).
+    creds = Credentials.from_authorized_user_info(info, list(granted) if granted else need)
     if creds.valid:
         return creds
     if creds.expired and creds.refresh_token:
