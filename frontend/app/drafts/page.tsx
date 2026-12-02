@@ -223,7 +223,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
                   <DraftView draft={current} />
                   <WarningList warnings={current.warnings} />
                   <SendPanel key={current.id} draft={current} info={sendInfo} onChanged={load}
-                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? false} />
+                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? null} />
                   <p style={{ marginTop: 12 }}><Link href="/drafts/?step=draft">{TEXT.prevDraft}</Link></p>
                 </div>
               )}
