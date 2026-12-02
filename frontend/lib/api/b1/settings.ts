@@ -11,6 +11,8 @@ export const getCustomers = () => apiFetch<CustomerSetting[]>("/b1/settings/cust
 
 const MANUAL = "/b1/settings/customers/manual";
 
+export const getManualCustomers = () => apiFetch<CustomerSetting[]>(MANUAL);
+
 export const addManualCustomer = (body: ManualCustomerInput) =>
   apiFetch<CustomerSetting>(MANUAL, { method: "POST", body: JSON.stringify(body) });
 

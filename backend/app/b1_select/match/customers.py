@@ -36,6 +36,8 @@ class Customer(BaseModel):
     hs_codes: list[str] = Field(default_factory=list)
     manual: bool = False  # 설정 화면에서 담당자가 입력한 화주 (data/ 로컬 파일)
     products: str = ""  # 화면에 입력한 품목 원문
+    base_id: str | None = None  # 화면 입력이 덧붙는 계약 고객사 ID (match/manual_customers.py)
+    persona: str = ""  # 화면 표시용 한 줄 "(전기밥솥) 용기 회사" (match/persona.py, 저장 안 함)
 
 
 class CustomerSource(BaseModel):
@@ -79,11 +81,22 @@ def clear_cache() -> None:
 
 
 def load_customers() -> list[Customer]:
-    from app.b1_select.match import manual_customers
+    from app.b1_select.match import manual_customers, persona
 
     fid = folder_id()
     base = _from_drive(fid)[0] if fid else load_samples()
-    return base + manual_customers.load()
+    out = [c.model_copy(deep=True) for c in base]
+    by_id = {c.customer_id: c for c in out}
+    for m in manual_customers.load():
+        b = by_id.get(m.base_id or "")
+        if not b:
+            out.append(m)  # 새 화주, 또는 계약 고객사를 지금 못 읽음 → 따로 둔다
+            continue
+        b.keywords += [k for k in m.keywords if k not in b.keywords]
+        b.products = "\n".join(x for x in (b.products, m.products) if x)
+    for c in out:
+        c.persona = c.persona or persona.describe(c)
+    return out
 
 
 def status() -> CustomerSource:

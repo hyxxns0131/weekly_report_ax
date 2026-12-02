@@ -123,6 +123,7 @@ def merge(customers: list[Customer]) -> list[Customer]:
         m.keywords += [k for k in c.keywords if k not in m.keywords]
         m.makers += [x for x in c.makers if x not in m.makers]
         m.hs_codes += [x for x in c.hs_codes if x not in m.hs_codes]
+        m.persona = m.persona or c.persona
     return list(out.values())
 
 

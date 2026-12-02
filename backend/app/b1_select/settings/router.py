@@ -32,6 +32,12 @@ def get_customer_source() -> CustomerSource:
     return customer_status()
 
 
+@router.get("/customers/manual", response_model=list[Customer])
+def get_manual_customers() -> list[Customer]:
+    """화면에서 입력한 화주·품목 (계약 고객사에 덧붙인 것도 따로 보인다)."""
+    return manual_customers.load()
+
+
 @router.post("/customers/manual", response_model=Customer)
 def add_manual_customer(body: ManualInput) -> Customer:
     """화주 + 품목 입력 (data/ 로컬 파일에만 저장)."""

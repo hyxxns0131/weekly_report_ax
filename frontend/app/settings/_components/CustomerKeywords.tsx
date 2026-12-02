@@ -6,7 +6,7 @@ import { ErrorState } from "../../../components/ui/ErrorState";
 import { Loading } from "../../../components/ui/Loading";
 import { type Column, Table } from "../../../components/ui/Table";
 import { color } from "../../../components/ui/tokens";
-import { getCustomers } from "../../../lib/api/b1/settings";
+import { getCustomers, getManualCustomers } from "../../../lib/api/b1/settings";
 import type { CustomerSetting } from "../../../lib/types/b1";
 import { ManualCustomers } from "./ManualCustomers";
 
@@ -14,6 +14,7 @@ type Kw = CustomerSetting["keywords"][number];
 
 export function CustomerKeywords() {
   const [rows, setRows] = useState<CustomerSetting[] | null>(null);
+  const [manual, setManual] = useState<CustomerSetting[]>([]);
   const [pick, setPick] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -21,13 +22,15 @@ export function CustomerKeywords() {
     getCustomers()
       .then((r) => { setRows(r); setPick((p) => (r.some((c) => c.customer_id === p) ? p : r[0]?.customer_id ?? "")); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "오류"));
+    getManualCustomers()
+      .then(setManual)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "오류"));
   }, []);
 
   useEffect(load, [load]);
 
   if (error) return <ErrorState message={error} />;
   if (!rows) return <Loading />;
-  const manual = rows.filter((r) => r.manual);
   const c = rows.find((r) => r.customer_id === pick) ?? rows[0];
   const columns: Column<Kw>[] = [
     { key: "o", header: "원산지", render: (k) => k.origin_country ?? "전 국가" },
@@ -36,7 +39,7 @@ export function CustomerKeywords() {
   ];
   return (
     <>
-      <ManualCustomers rows={manual} onChange={load} />
+      <ManualCustomers rows={manual} contracted={rows.filter((r) => !r.manual)} onChange={load} />
       <h2 style={{ fontSize: 17 }}>전체 고객사 키워드</h2>
       {!c ? (
         <EmptyState message="고객사 설정이 없습니다. 위에서 화주와 품목을 입력하거나, 구글 드라이브 고객사 폴더를 연결해 주세요." />
@@ -44,7 +47,7 @@ export function CustomerKeywords() {
         <>
           고객사:{" "}
           <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
-            {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{r.customer_id} ({r.display_name}){r.manual ? " · 화면 입력" : ""}</option>)}
+            {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{r.display_name}{r.persona ? ` · ${r.persona}` : ""} ({r.customer_id}){r.manual ? " · 화면 입력" : ""}</option>)}
           </select>
           <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
           {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}

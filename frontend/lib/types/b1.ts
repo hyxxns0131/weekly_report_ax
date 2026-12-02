@@ -71,11 +71,14 @@ export interface CustomerSetting {
   hs_codes: string[];
   manual: boolean; // 설정 화면에서 입력한 화주
   products: string; // 입력한 품목 원문
+  persona: string; // "(전기밥솥) 용기 회사" 화면 표시용
+  base_id: string | null; // 화면 입력이 덧붙는 계약 고객사 ID
 }
 
 export interface ManualCustomerInput {
   display_name: string;
   products: string;
+  base_id: string | null; // 계약 고객사를 고르면 그 ID, 새 화주면 null
 }
 
 export type ExtractedPatch = Partial<Omit<ExtractedInfo, "item_id" | "edited_fields">>;
