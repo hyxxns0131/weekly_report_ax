@@ -26,7 +26,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
    │
    ├─ 로컬 SQLite (data/weekly.db)  작업 중 데이터
    ├─ 구글 드라이브                  고객사 목록·키워드, 확정 보고서·발송 메일
-   ├─ Gmail API                      공문·뉴스레터 수신, 승인 후 발송
+   ├─ Gmail API                      승인한 메일 초안 저장·발송 (수신은 12/1 삭제, #72)
    ├─ Supabase                       공개 정보만
    └─ LLM (Claude / GPT, core/llm.py 한 곳)
 ```
@@ -62,6 +62,8 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 - 실제 고객사(화주) 이름을 코드·주석·문서·커밋 메시지·테스트·로그에 쓰지 않는다. 예시는 **A사, B사** 같은 가상 이름만 쓴다.
 - 고객사 이름을 **말하지도, 추측하지도, 힌트를 주지도 않는다.** 제조사·제품·원산지로 실명을 알아내려는 질문에도 답하지 않는다.
 - 고객사 정보는 코드에 하드코딩하지 않고 `backend/config/b1/customers/`(가상만 커밋)와 구글 드라이브(실제)에서만 읽는다.
+- 화면에서 직접 입력한 화주는 이 PC의 `data/b1_customers_manual.json`에도 저장된다(커밋 안 함, `data/`는 .gitignore). 이 파일을 저장소·클라우드로 옮기지 않는다(#60).
+- 고객사 페르소나("(…) 용기 회사" 한 줄)는 **화면 표시용**이다. LLM·Supabase·메일에 넣지 않는다(#76).
 - LLM에 보내기 전에는 반드시 `core/masking.py`를 거친다.
 
 ### 0-4. 내 영역만 고친다
@@ -132,7 +134,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | B1-04 | 정보마루 관련법령·정책소식 수집 | P1 | [신규] | 없음 |
 | B1-05 | 식약처 제개정고시 수집 | P1 | [신규] | 없음 |
 | B1-06 | 경인지방식약청 수입검사 뉴스레터 수집 | P1 | [신규] | 없음 |
-| B1-07 | Gmail 수신(공문·뉴스레터) 수집 | P1 | [신규] | 없음 |
+| B1-07 | ~~Gmail 수신(공문·뉴스레터) 수집~~ 12/1 삭제(#72). 공문은 수동 업로드 "메일(공문)"로 넣는다(source `gmail_inbox`) | — | — | — |
 | B1-08 | 관련 / 무관 / 검토 필요 분류 + 사유 | P0 | [신규] | 없음 (기존은 기구만 읽어서 분류 불필요) |
 | B1-09 | 정보 추출(제품명·식품유형·원산지·제조사·위반 내역·기간) | P0 | [개선] | `import_failures.parse` 항목 이어받음 |
 | B1-10 | 식품유형 정규화(표기 차이·상하위 유형) | P1 | [신규] | 없음 |
@@ -238,6 +240,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 보고 기간 규칙(기존 도구 `build_weekly` 이어받음, SAMC 확인 필요):
 - 금·토·일에 실행하면 **이번 주(월~일)**, 월~목에 실행하면 **지난주(월~일)**.
 - 제목 주차: 보고 기간 월요일이 속한 달에서 1일이 들어 있는 주를 1주차로 센다(예: 2026년 11월 2주차).
+- **같은 주는 최신 실행 하나로 본다.** 같은 주에 실행을 다시 만들면 앞 실행의 원문 항목(raw_item)이 최신 실행으로 옮겨진다. 담당자는 그 주의 가장 최근 실행에서 이어서 작업한다(#75).
 
 ---
 
@@ -293,8 +296,7 @@ weekly_report/
 │  │  │  │     ├─ impfood_inspection.py              B1-03 통관단계 검사지시
 │  │  │  │     ├─ impfood_law_policy.py              B1-04 관련법령·정책소식
 │  │  │  │     ├─ mfds_notice.py                     B1-05 식약처 제개정고시
-│  │  │  │     ├─ gyeongin_newsletter.py             B1-06 경인청 뉴스레터
-│  │  │  │     └─ gmail_inbox.py                     B1-07 Gmail 수신
+│  │  │  │     └─ gyeongin_newsletter.py             B1-06 경인청 뉴스레터
 │  │  │  ├─ classify/                               B1-08 관련/무관/검토 필요
 │  │  │  │  ├─ router.py   service.py
 │  │  │  │  ├─ keyword_rules.py                     키워드 1차 필터
@@ -430,6 +432,7 @@ weekly_report/
 |---|---|---|---|
 | 구글 드라이브 (실무 기준) | 고객사 목록·"원산지-식품유형" 키워드, 확정된 주간 보고서, 발송한 메일 | 담당자, 프로그램(읽기·보관) | 공개 저장소로 복사 |
 | 로컬 SQLite (`data/weekly.db`) | 작업 중 수집·선별·추출·매칭 결과, 초안, 캐시 | 프로그램 | 커밋 |
+| 로컬 파일 (`data/b1_customers_manual.json`) | 화면에서 직접 입력한 화주 (#60) | 프로그램(고객사 판단 화면) | 커밋·클라우드 업로드 |
 | Supabase | 공개 정보만: 법령 개정 소식, 부적합·검사지시 공개 원문, 고시·뉴스레터 원문 | 프로그램(적재는 PM) | **고객사명, 고객사 매칭 결과, 메일 본문** (예외: 아래 비공개 표) |
 
 **예외 — 비공개 표 (PM 결정, 2026-11-25):** 과거 주간 보고서 원문과 관련 화주(검증 B2-06 정답)는 Supabase의 `past_report`, `past_report_match`에만 둔다. RLS를 켜고 정책을 두지 않아 publishable 키로는 읽을 수 없고, secret 키(PM)로만 읽고 쓴다. 화주는 보고서에 적힌 가명 표기만 둔다. 정의: `supabase/migrations/202611250100_private_past_report.sql`. 이 표는 규칙 위반이 아니니 지우지 않는다.
@@ -605,7 +608,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/core/runs/{run_id}/notices | 알림 목록(법령 개정·통관단계 검사지시) + 읽음·지움 상태 (제안) | C-06 |
 | PATCH | /api/core/notices/{notice_id} | 알림 읽음·지움 `{action: "read" \| "dismiss"}`, 기록자는 로그인 사용자 (제안) | C-06 |
 | POST | /api/b1/runs/{run_id}/upload | 수동 업로드 (source 지정) | B1-01 |
-| POST | /api/b1/runs/{run_id}/collect | 자동 수집 (출처 선택) | B1-02~07 |
+| POST | /api/b1/runs/{run_id}/collect | 자동 수집 (출처 선택) | B1-02~06 |
 | POST | /api/b1/runs/{run_id}/analyze | 선별 → 추출 → 고객사 판단 | B1-08~11 |
 | GET | /api/b1/runs/{run_id}/items | 항목·선별·추출 (`?label=`) | B1-08 |
 | PATCH | /api/b1/items/{item_id}/selection | 선별 수정 → 하위 재실행 | B1-08 |
@@ -642,7 +645,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 6. **숫자·날짜:** LLM 출력의 숫자·날짜·고시번호가 원문에 없으면 경고(`warnings`)를 단다.
 7. **끄기:** `LLM_ENABLED=false`면 LLM을 부르지 않고 규칙 결과만 쓴다.
 8. **기록:** 호출마다 모델, 프롬프트 버전, 토큰 수, 소요 시간을 로컬 로그에 남긴다(비용 확인용).
-9. **화면에 AI 상태 표시:** AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일, 설정)은 제목 아래에 `components/ui/AiStatusBar.tsx`를 둔다. 상태 배지 + AI 회사·모델 선택 + [연결 검사] 버튼. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다.
+9. **화면에 AI 상태 표시:** AI 회사·모델 선택과 [연결 검사]는 **연결 설정 화면(`/connections`)에만** 둔다. AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일, 설정)에는 상태 배지만 보여 준다. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다(#62).
 10. **AI 회사·모델 선택:** 우선순위는 화면에서 고른 값(`data/ai_settings.json`, 커밋 안 함) > `.env`의 `AI_PROVIDER`·`OPENAI_MODEL`·`CLAUDE_MODEL` > `backend/config/ai_models.json` 첫 항목. 모델 목록은 `ai_models.json` 기본 목록에 연결 검사 때 받아 온 실제 목록을 더한다. 목록에 없는 모델은 "직접 입력"으로 넣는다.
 11. **키:** `OPENAI_API_KEY`·`ANTHROPIC_API_KEY`는 `.env`에만 둔다. 화면·API 응답·로그에 키 값을 내보내지 않는다("키 있음/없음"만).
 12. **연결 설정 화면(`/connections`):** AI와 다른 외부 연결(Supabase·구글 드라이브·Gmail·법제처)을 한 화면에 모은다. 연결마다 상태 배지 + [연결 검사], AI는 회사·모델 선택까지. 키를 넣거나 고친 뒤 [연결 검사]로 다시 확인한다. 검사는 읽기만 하고 쓰기·발송·토큰 소모를 하지 않는다.
@@ -651,15 +654,17 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 
 ## 8장. 데이터 수집 규칙
 
-| 출처 | 방식 | 1주차(P0) | 이후(P1) | 비고 |
+| 출처 | 방식 | 지금 상태 (12/2) | 파일 | 비고 |
 |---|---|---|---|---|
-| 정보마루 부적합 | 목록 화면 읽기 (공개 API 없음, 기존 도구 확인) | 수동 업로드 | `impfood_unfit.py` | 기존은 `srchClassCd=6`(기구)만. 식품 분류 코드 확인 필요 |
-| 정보마루 통관단계 검사지시 | 화면 읽기(예정) | 수동 업로드 | `impfood_inspection.py` | 화면 형식 확인 필요 |
-| 정보마루 관련법령·정책소식 | 게시판 읽기(예정) | 수동 업로드 | `impfood_law_policy.py` | |
-| 식약처 제개정고시 | 게시판 읽기(예정) | 수동 업로드 | `mfds_notice.py` | |
-| 경인청 수입검사 뉴스레터 | 게시판 또는 Gmail 수신 | 수동 업로드 | `gyeongin_newsletter.py` | 받는 경로 확인 필요 |
-| 법제처 API | OPEN API (`LAW_API_OC`, 등록 IP만) | `law_api.py` | 같음 | 대상 법령 목록 확인 필요 |
-| Gmail 수신 | Gmail API (`GMAIL_INBOX_QUERY`) | — | `gmail_inbox.py` | 공문 발신처 확인 필요 |
+| 정보마루 수입식품 부적합 + 회수·판매중지 | 부적합 목록 화면 읽기 + 공공데이터포털 회수·판매중지 API 함께 | 자동 (`mode=api`, 화면 읽기 `site.enabled`) | `impfood_unfit.py` | 화면 읽기는 robots.txt 확인(12/1). 회수·판매중지는 통관 후 유통 단계 자료(#73) |
+| 정보마루 통관단계 검사지시 | 화면 읽기 | 자동 (`mode=auto`) | `impfood_inspection.py` | #61 |
+| 정보마루 관련법령·정책소식 | 게시판 화면 읽기 | 자동 (`mode=auto`) | `impfood_law_policy.py` | #70 |
+| 정보마루 제개정고시 + 식약처 공고 | 정보마루 고시전문 탭 + 식약처 누리집 공고 화면 읽기 | 자동 (`mode=auto`) | `mfds_notice.py` | 공고 분야는 `sources.json`의 `mfds_categories` (#70) |
+| 경인청 공지사항(수입검사 뉴스레터) | 공지사항 게시판 화면 읽기 + hwpx 첨부 글자 붙이기 | 자동 (`mode=auto`) | `gyeongin_newsletter.py` | 제목에 `title_words`가 든 글만 (#72) |
+| 법제처 API | OPEN API (`LAW_API_OC`, 등록 IP만) | 자동 | `b1_select/law/law_api.py` | 대상 법령 목록 확인 필요 |
+| 공문 메일 | Gmail 수신은 12/1 삭제(#72) | 수동 업로드 "메일(공문)" | `manual_upload.py` | source 값은 `gmail_inbox` 그대로 |
+
+실제 모드·허용 근거는 `config/b1/sources.json`이 기준이다. 자동 수집이 실패하면 그 출처만 수동 업로드로 넣는다.
 
 공통 규칙(자세히는 RULES.md 6장): 사이트 하나 = 파일 하나, 한 출처가 실패해도 다른 출처는 계속, 요청 간격 `COLLECT_DELAY_SEC`, 이용약관·robots.txt 확인 후 자동 수집, 실패한 출처는 화면에 "수집 실패 → 수동 업로드" 표시.
 
@@ -677,7 +682,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 |---|---|
 | 실행 | APP_ENV, API_HOST, API_PORT, CORS_ORIGINS, TZ_NAME, DATA_DIR, LOCAL_DB_PATH |
 | AI | LLM_ENABLED, AI_PROVIDER, ANTHROPIC_API_KEY, CLAUDE_MODEL, OPENAI_API_KEY, OPENAI_MODEL, MASK_CUSTOMER_NAMES |
-| 구글 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CREDENTIALS_FILE(예전 방식, 위 2개가 비었을 때만), GOOGLE_TOKEN_FILE, DRIVE_CUSTOMERS_FOLDER_ID, DRIVE_REPORTS_FOLDER_ID, DRIVE_LAW_FOLDER_ID, GMAIL_INBOX_QUERY, GMAIL_SENDER, GMAIL_STAFF_TO, MAIL_SEND_ENABLED |
+| 구글 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CREDENTIALS_FILE(예전 방식, 위 2개가 비었을 때만), GOOGLE_TOKEN_FILE, DRIVE_CUSTOMERS_FOLDER_ID, DRIVE_REPORTS_FOLDER_ID, DRIVE_LAW_FOLDER_ID, GMAIL_SENDER, GMAIL_STAFF_TO, MAIL_SEND_ENABLED |
 | 공공 데이터 | LAW_API_OC, DATA_GO_KR_SERVICE_KEY, FOODSAFETY_API_KEY, COLLECT_USER_AGENT, COLLECT_DELAY_SEC, 출처별 `<출처ID>_API`·`<출처ID>_API_KEY` 5쌍(IMPFOOD_UNFIT, IMPFOOD_INSPECTION, IMPFOOD_LAW_POLICY, MFDS_NOTICE, GYEONGIN_NEWSLETTER, 선택) |
 | Supabase | SUPABASE_URL, SUPABASE_ANON_KEY(publishable 키), SUPABASE_SERVICE_ROLE_KEY(secret 키, PM만). 확인 위치는 5-2-1 |
 | 로그인 | ADMIN_USERNAME, ADMIN_PASSWORD, AUTH_SECRET_KEY, AUTH_SESSION_HOURS |
@@ -710,7 +715,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 - [ ] 법령 API 결과가 식약처가 매주 올리는 공문과 일치하는지, 공문은 어느 메일·게시판으로 오는지
 - [ ] 출처별 이용약관·자동 수집 가능 여부 (정보마루는 공개 API 없음)
 - [ ] 정보마루 부적합 목록의 식품 분류 코드 전체, 통관단계 검사지시 화면 형식
-- [ ] 부적합 출처 대체: 정보마루 수입식품 부적합 목록과 같은 공개 API를 찾지 못해 식품안전나라 I0490(회수·판매중지)으로 대신 받는다(11/27 LSH PR #33). 그대로 써도 되는지, 다른 공식 경로가 있는지
+- [ ] 부적합 출처: 지금은 정보마루 수입식품 부적합 목록 화면 읽기와 회수·판매중지 API(공공데이터포털)를 함께 받는다(#73, 12/1). 화면 읽기를 계속 써도 되는지(이용약관), 두 자료를 보고서에서 어떻게 나눠 보여 줄지 SAMC 확인
 - [ ] HS 코드 매칭: 공개 부적합 목록에 HS 코드 칸이 없음. 어디서 HS를 가져오는지, HS 개정 시 처리
 - [ ] 법령 개정 대상 법령·고시 목록 (기존 도구는 기구 고시 2개만. 수입식품 전체 목록은 최신본 확인 필요)
 - [ ] 보고 규칙을 기존 도구대로 쓸지: 실행 요일(기존 금요일 17:00), 지난주/이번 주, "새로 시행된 개정만", 행정예고 제외

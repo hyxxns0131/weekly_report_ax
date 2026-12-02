@@ -95,8 +95,8 @@ DEFS: list[_Def] = [
     _Def(
         id="gmail",
         name="Gmail",
-        usage="공문·뉴스레터 받기(B1-07), 승인 후 발송(B2-05)",
-        env_names=["GOOGLE_TOKEN_FILE", "GMAIL_INBOX_QUERY", "GMAIL_SENDER"],
+        usage="승인한 메일 초안 저장·발송(B2-05)",
+        env_names=["GOOGLE_TOKEN_FILE", "GMAIL_SENDER"],
     ),
     _Def(
         id="law_api",

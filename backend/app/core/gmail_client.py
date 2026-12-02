@@ -23,10 +23,10 @@ from app.core.config import get_settings
 DRIVE_READ = "https://www.googleapis.com/auth/drive.readonly"  # 고객사 목록·법령 자료 읽기
 DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"  # 확정 보고서·보낸 메일 올리기 (B2-08)
 GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"  # 임시보관함 저장·발송 (B2-05)
-GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"  # 공문·뉴스레터 받기 (B1-07)
 # 로그인 때 받는 권한 전부. 범위를 더하면 사람이 다시 로그인해야 한다.
 # 보관 폴더에 drive.file로 올리지 못하면(남이 만든 폴더) drive 전체 권한으로 넓히는 것을 검토한다.
-SCOPES: list[str] = [DRIVE_READ, DRIVE_FILE, GMAIL_COMPOSE, GMAIL_READ]
+SCOPES: list[str] = [DRIVE_READ, DRIVE_FILE, GMAIL_COMPOSE]
+# Gmail 받기(gmail.readonly)는 #72에서 수신 기능을 빼며 함께 뺐다. 예전 토큰에 남아 있어도 문제없다.
 
 LOGIN_HINT = (
     "backend 폴더에서 `.venv\\Scripts\\python -m app.core.gmail_client`로 구글 로그인을 해 주세요."
@@ -82,7 +82,9 @@ def get_credentials(scopes: list[str] | None = None) -> Credentials:
     if granted is not None and not set(need) <= set(granted):
         missing = ", ".join(sorted(set(need) - set(granted)))
         raise GoogleAuthError(f"구글 토큰에 필요한 권한이 없습니다({missing}). 다시 {LOGIN_HINT}")
-    creds = Credentials.from_authorized_user_info(info, need)
+    # 갱신은 파일에 있는 권한 전체(granted)로 한다. need만으로 갱신하면 새 access token이
+    # 그 권한만 갖게 되어, 유효한 1시간 동안 다른 쪽(드라이브↔Gmail) 호출이 403이 난다 (KHW 12/2).
+    creds = Credentials.from_authorized_user_info(info, list(granted) if granted else need)
     if creds.valid:
         return creds
     if creds.expired and creds.refresh_token:
