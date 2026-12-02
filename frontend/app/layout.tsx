@@ -103,7 +103,7 @@ function Sidebar({ pathname, user, onLogout }: { pathname: string; user: string;
           <Link key={m.href} href={m.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
             <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 6px" }}>
               <span style={{ whiteSpace: "nowrap" }}>{m.label}</span>
-              <span className="nav-owner">· {m.owner}</span>
+              {/* 담당자 이름(· KHS 등)은 사용자 화면에 보이지 않게 뺐다 (2026-12-02, KHS 허락). owner 값은 코드 안내용으로만 둔다 */}
               {badge && <span className="nav-badge">{badge}</span>}
             </span>
           </Link>
