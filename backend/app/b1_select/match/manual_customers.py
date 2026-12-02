@@ -4,6 +4,8 @@
 - 품목 형식: "상위(하위, 하위)" 또는 단어 하나. 여러 품목은 줄바꿈·";"·괄호 밖 ","로 나눈다.
   예) "주류(과실주, 위스키)" → 하위 유형 과실주·위스키 (상위 품목 주류)
 - 하위 유형은 키워드(원산지 없음 = 전 국가)가 되고, 상위 품목은 Keyword.group에 둔다.
+- 계약 고객사(드라이브·샘플)를 고르면 base_id에 그 ID를 두고, 품목을 그 고객사 키워드에 덧붙인다
+  (customers.load_customers). 고객사 카드가 따로 생기지 않는다. 고르지 않으면 새 화주.
 - 화주 이름은 실명이라 data/(커밋 안 함) 로컬 파일에만 둔다. ID는 가명(M001…).
   Supabase·GitHub·LLM으로 보내지 않는다 (AGENTS.md 0-3).
 """
@@ -26,11 +28,13 @@ class ManualCustomer(BaseModel):
     customer_id: str
     display_name: str
     products: str
+    base_id: str | None = None
 
 
 class ManualInput(BaseModel):
     display_name: str
     products: str
+    base_id: str | None = None  # 계약 고객사 ID (없으면 새 화주)
 
 
 class ManualError(ValueError):
@@ -96,6 +100,7 @@ def _to_customer(r: ManualCustomer) -> Customer:
         keywords=parse_products(r.products),
         manual=True,
         products=r.products,
+        base_id=r.base_id,
     )
 
 
@@ -109,7 +114,7 @@ def _check(body: ManualInput) -> ManualInput:
         raise ManualError("화주 이름을 입력해 주세요.")
     if not parse_products(products):
         raise ManualError("품목을 입력해 주세요. 예) 주류(과실주, 위스키) 또는 냉동새우")
-    return ManualInput(display_name=name, products=products)
+    return ManualInput(display_name=name, products=products, base_id=body.base_id or None)
 
 
 def add(body: ManualInput) -> Customer:

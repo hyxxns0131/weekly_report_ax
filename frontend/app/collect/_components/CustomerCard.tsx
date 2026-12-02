@@ -18,7 +18,7 @@ const TEXT = {
   ai: "AI 초안 · 담당자 확인 전",
   edited: "담당자 수정본 있음",
   warnings: "경고 있음 · 고치기 화면에서 확인",
-  help: (name: string) => [`${name} 관련 항목만 모았습니다.`, "각 줄의 ?에 판단 근거가 있습니다."],
+  help: (name: string) => [`${name} 관련 항목만 모았습니다.`, "이름 옆 글은 검역 이력·키워드로 만든 대표 제품군입니다.", "각 줄의 ?에 판단 근거가 있습니다."],
 };
 
 export type DraftState =
@@ -55,6 +55,7 @@ export function CustomerCard({
       tag={TEXT.tag}
       icon="🏢"
       title={customer.display_name}
+      subtitle={customer.persona}
       help={<HelpTip lines={TEXT.help(customer.display_name)} />}
       footer={footer}
       style={{ minHeight: CARD_HEIGHT }}

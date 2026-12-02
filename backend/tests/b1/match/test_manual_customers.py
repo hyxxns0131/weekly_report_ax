@@ -103,3 +103,28 @@ def test_manual_customer_api(client: TestClient, auth_headers: dict[str, str]) -
     assert put.status_code == 200
     assert client.delete(f"{base}/{cid}", headers=h).status_code == 204
     assert client.delete(f"{base}/{cid}", headers=h).status_code == 404
+
+
+def test_products_added_to_contracted_customer(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """계약 고객사(샘플 C002 B사)를 고르면 품목이 그 고객사에 붙고, 카드가 따로 생기지 않는다."""
+    body = {"display_name": "B사", "products": "주류(과실주)", "base_id": "C002"}
+    res = client.post("/api/b1/settings/customers/manual", json=body, headers=auth_headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["base_id"] == "C002"
+    rows = {c.customer_id: c for c in load_customers()}
+    assert res.json()["customer_id"] not in rows  # 따로 생기지 않음
+    b = rows["C002"]
+    assert "과실주" in [k.food_type for k in b.keywords] and "주류(과실주)" in b.products
+    listed = client.get("/api/b1/settings/customers/manual", headers=auth_headers).json()
+    assert [r["base_id"] for r in listed] == ["C002"]  # 입력 목록에는 보인다
+    # 입력 품목은 3-1 규칙(상위 품목)도 쓴다: 맥주 ↔ 주류(과실주) → 검토 필요
+    [m] = service.judge(ExtractedInfo(item_id="x", food_type_raw="맥주"), [b])
+    assert m.customer_id == "C002" and m.confidence == Confidence.medium
+
+
+def test_unknown_base_stays_separate() -> None:
+    """계약 고객사를 못 읽으면(드라이브 끊김 등) 입력한 화주를 따로 둔다."""
+    manual_customers.add(ManualInput(display_name="D사", products="냉동새우", base_id="HXXXXXX"))
+    assert any(c.display_name == "D사" and c.manual for c in load_customers())

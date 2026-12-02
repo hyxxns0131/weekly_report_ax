@@ -23,6 +23,7 @@ SPEC_NOTE = re.compile(r"\[.*?\]")
 SURFACE = re.compile(r"^(.+?)\s*(도장|코팅|도금)$")
 INNER_MATERIALS = {"알루미늄", "스테인레스"}  # 괄호 안에 와도 재질로 보는 이름
 HEADER_ROWS = 15
+PRODUCT_HEADERS = ("제품명", "모델")  # 페르소나용 대표 제품 (match/persona.py)
 
 
 def customer_name(tab: str) -> str | None:
@@ -81,8 +82,10 @@ def _header(rows: Rows) -> tuple[int, int | None, list[int]] | None:
 def from_workbook(book: dict[str, Rows], ids: dict[str, str]) -> list[Customer]:
     """ids: 고객사 이름 → 가명 ID (드라이브 키워드 표·JSON에서). 없으면 이름 해시로 만든다."""
     from app.b1_select.match.drive_customers import pseudo_id
+    from app.b1_select.match.persona import describe
 
     out: dict[str, Customer] = {}
+    products: dict[str, list[str]] = {}
     for tab, rows in book.items():
         name = customer_name(tab)
         head = _header(rows) if name else None
@@ -91,7 +94,10 @@ def from_workbook(book: dict[str, Rows], ids: dict[str, str]) -> list[Customer]:
         start, maker_col, mat_cols = head
         cid = ids.get(name) or pseudo_id(name)
         c = out.setdefault(cid, Customer(customer_id=cid, display_name=name))
+        prod_col = next((k for k, v in rows[start].items() if v in PRODUCT_HEADERS), None)
         for row in rows[start + 1 :]:
+            if prod_col is not None and row.get(prod_col, "").strip():
+                products.setdefault(cid, []).append(row[prod_col].strip())
             maker = maker_name(row.get(maker_col, "")) if maker_col is not None else ""
             if maker and maker not in c.makers:
                 c.makers.append(maker)
@@ -100,4 +106,6 @@ def from_workbook(book: dict[str, Rows], ids: dict[str, str]) -> list[Customer]:
                     kw = Keyword(origin_country=None, food_type=mat)
                     if kw not in c.keywords:
                         c.keywords.append(kw)
+    for cid, c in out.items():
+        c.persona = describe(c, products.get(cid))
     return list(out.values())

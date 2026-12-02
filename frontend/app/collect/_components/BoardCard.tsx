@@ -10,6 +10,7 @@ export function BoardCard({
   tag,
   icon,
   title,
+  subtitle,
   help,
   footer,
   children,
@@ -18,6 +19,7 @@ export function BoardCard({
   tag: string;
   icon: string;
   title: string;
+  subtitle?: string; // 제목 옆 작은 글씨 (예: 고객사 페르소나)
   help?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
@@ -55,7 +57,10 @@ export function BoardCard({
       >
         <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <span aria-hidden>{icon}</span>
-          <strong style={{ flex: 1 }}>{title}</strong>
+          <strong style={{ flex: 1, minWidth: 0 }}>
+            {title}
+            {subtitle && <small style={{ marginLeft: space.xs, fontWeight: 400, color: color.muted }}>{subtitle}</small>}
+          </strong>
           {help}
         </div>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: space.sm, minHeight: 0 }}>
