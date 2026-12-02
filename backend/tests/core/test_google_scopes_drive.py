@@ -25,7 +25,7 @@ def test_login_scopes_include_gmail_compose_and_drive_file() -> None:
     assert gmail_client.DRIVE_READ in gmail_client.SCOPES
     assert gmail_client.GMAIL_COMPOSE in gmail_client.SCOPES
     assert gmail_client.DRIVE_FILE in gmail_client.SCOPES
-    assert gmail_client.GMAIL_READ in gmail_client.SCOPES  # B1-07 수신 (LSH 11/30 요청)
+    assert not any("gmail.readonly" in s for s in gmail_client.SCOPES)  # 수신 기능 삭제 (#72)
 
 
 def _token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scopes: list[str]) -> None:
