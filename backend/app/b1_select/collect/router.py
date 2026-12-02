@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.collect import service
+from app.b1_select.collect import carry_over, service
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import manual_upload, supabase_public
 from app.core.schema import ExtractedInfo, RawItem, Selection, Source
@@ -66,7 +66,9 @@ def upload(run_id: int, body: UploadRequest) -> CollectResult:
 @router.post("/runs/{run_id}/collect", response_model=list[CollectResult])
 def collect(run_id: int, body: CollectRequest) -> list[CollectResult]:
     _run_or_404(run_id)
-    return service.collect(run_id, body.sources)
+    results = service.collect(run_id, body.sources)
+    carry_over.carry_over(run_id)  # 같은 주 이전 실행의 원문도 이 실행으로 모은다
+    return results
 
 
 @router.get("/runs/{run_id}/sources", response_model=list[SourceStatus])
