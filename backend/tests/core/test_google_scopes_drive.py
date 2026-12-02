@@ -25,7 +25,7 @@ def test_login_scopes_include_gmail_compose_and_drive_file() -> None:
     assert gmail_client.DRIVE_READ in gmail_client.SCOPES
     assert gmail_client.GMAIL_COMPOSE in gmail_client.SCOPES
     assert gmail_client.DRIVE_FILE in gmail_client.SCOPES
-    assert gmail_client.GMAIL_READ in gmail_client.SCOPES  # B1-07 수신 (LSH 11/30 요청)
+    assert not any("gmail.readonly" in s for s in gmail_client.SCOPES)  # 수신 기능 삭제 (#72)
 
 
 def _token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scopes: list[str]) -> None:
@@ -190,3 +190,24 @@ def test_refresh_keeps_all_granted_scopes(tmp_path: Path, monkeypatch: pytest.Mo
     assert saved["token"] == "fake-new-access"
     # 그 뒤 드라이브 권한으로 불러도 된다
     assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
+
+
+def test_refresh_requests_all_granted_scopes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """드라이브 권한만 요청해 갱신해도 새 토큰은 파일의 권한 전체로 받는다 (KHW 12/2, Gmail 403)."""
+    _token(tmp_path, monkeypatch, gmail_client.SCOPES)
+    token = tmp_path / "token.json"
+    info = json.loads(token.read_text(encoding="utf-8"))
+    info["expiry"] = "2000-01-01T00:00:00Z"
+    token.write_text(json.dumps(info), encoding="utf-8")
+    asked: list[list[str]] = []
+
+    def fake_refresh(self: Any, request: Any) -> None:
+        asked.append(list(self.scopes or []))
+        self.token = "fake-new-access"
+        self.expiry = None
+
+    monkeypatch.setattr(gmail_client.Credentials, "refresh", fake_refresh)
+    gmail_client.get_credentials([gmail_client.DRIVE_READ])
+    assert asked == [gmail_client.SCOPES]
