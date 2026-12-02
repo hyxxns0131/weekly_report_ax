@@ -1,24 +1,162 @@
-"""B1-02 수입식품 부적합 정보 (공식 Open API).
+"""B1-02 수입식품 부적합 (정보마루 화면 읽기) + 회수·판매중지 (공식 Open API).
 
-.env
-    IMPFOOD_UNFIT_API=      식품안전나라 서비스 ID 또는 공공데이터포털 API 주소
-    IMPFOOD_UNFIT_API_KEY=  인증키 (비우면 FOODSAFETY_API_KEY / DATA_GO_KR_SERVICE_KEY)
-비어 있으면 수동 업로드로 남긴다.
-더미(samples/b1_input/demo/impfood_unfit.json)는 mode=demo일 때만 쓴다.
+두 곳을 같이 읽고 결과를 합친다. 한쪽이 실패해도 다른 쪽 결과는 남긴다.
 
-어느 공식 API를 쓸지는 확인 필요 (식품안전나라·공공데이터포털에서 "수입식품 부적합" 검색).
-API 칸 이름은 sources.json의 api.map.fields에 table_mapper 이름(제품명·제조국가·제조/수출회사·
-위반내역 등)으로 적으면 정보 뽑기·고객사 판단까지 그대로 이어진다. 화면 읽기는 하지 않는다.
+1) 정보마루 수입식품 부적합 목록 https://impfood.mfds.go.kr/CFCEE01F01/getList (화면 읽기)
+   - 통관 단계 수입검사 부적합. 공개 Open API가 없다(기존 도구 import_failures.py도 화면 읽기).
+   - 목록 한 칸에 제품명(한·영) · 제품구분 · 품목명 · 제조국가 · 제조/수출회사 · 위반내역 ·
+     처리기관 · 부적합일자가 다 있어 상세 화면은 열지 않는다.
+   - 기구·용기포장은 품목명이 재질(예: 폴리프로필렌)이라, 검역 이력의 재질 키워드와 그대로 맞는다.
+   - 제품구분(srchClassCd)은 sources.json site.class_codes. ""=전체, 6=기구또는용기.포장
+     (1 농·임산물, 2 수산물, 3 축산물, 4 가공식품, 5 식품첨가물, 7 건강기능식품).
+   - 근거: robots.txt 없음(2026-12-01 확인), 담당자 결정. 요청 간격은 web.get을 따른다.
+2) 회수·판매중지 (공공데이터포털 API, api_client): 국내 유통 단계 회수. 해외 제조사·제조국 칸 없음.
+
+mode=demo면 samples/b1_input/demo/impfood_unfit.json만 읽는다.
 """
 
+import re
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from app.b1_select.collect import api_client
-from app.b1_select.collect.base import CollectResult
+from app.b1_select.collect import api_client, impfood_site, web
+from app.b1_select.collect.base import CollectResult, make_id, rows_to_result
 
 SOURCE_ID = "impfood_unfit"
+LIST_PATH = "/CFCEE01F01/getList"
+PAGE_SIZE = "50"  # 전체 구분은 한 주에 20~30건이라 쪽당 50건으로 읽는다
+CLASS_NAMES = {"": "전체", "6": "기구"}
+
+ROW = re.compile(r"<h4 style.*?</dl>", re.S)
+TITLE_KO = re.compile(r'title="제품한글명">([^<]*)<')
+TITLE_EN = re.compile(r'title="제품영문명">([^<]*)<')
+FIELD = re.compile(r'<strong>([^<]+)</strong>\s*<span title="([^"]*)">([^<]*)')
+ROW_ID = re.compile(r'id="(\d{10,})"')
+# 화면 칸 이름 → table_mapper 열 이름 (extract/table_mapper.COLUMN_MAP)
+LABELS = {
+    "제품구분": "제품구분",
+    "품목명": "식품유형/품목명",
+    "제조국가": "제조국가",
+    "제조/수출회사": "제조/수출회사",
+    "위반내역(시험항목/기준/결과)": "위반내역",
+    "처리기관": "처리기관",
+    "부적합일자": "부적합일자",
+    "제조일자/소비기한": "제조일자/소비기한",
+}
+
+
+def _value(title: str, text: str) -> str:
+    """화면 글자를 쓴다. title 속성이 그 글자로 시작하는 더 긴 값이면(잘린 표시) title을 쓴다.
+    "제조국가"처럼 title에 칸 이름만 든 칸이 있어 길이만으로 고르면 안 된다."""
+    t, v = impfood_site.to_text(title), impfood_site.to_text(text)
+    if not v:
+        return t
+    return t if len(t) > len(v) and t.startswith(v) else v
+
+
+def parse_rows(html: str) -> list[dict[str, Any]]:
+    """목록 HTML → 행 목록 (collect/base.py 행 형식)."""
+    rows: list[dict[str, Any]] = []
+    for block in ROW.findall(html):
+        ko, en = TITLE_KO.search(block), TITLE_EN.search(block)
+        fields: dict[str, str] = {}
+        if en and en.group(1).strip():
+            fields["제품명(영문)"] = impfood_site.to_text(en.group(1))
+        for label, title, text in FIELD.findall(block):
+            name = LABELS.get(label.strip())
+            value = _value(title, text)
+            if name and value:
+                fields[name] = value
+        title = impfood_site.to_text(ko.group(1)) if ko else fields.get("제품명(영문)", "")
+        day = fields.get("부적합일자")
+        if not title or not day:
+            continue
+        rid = ROW_ID.search(block)
+        rows.append(
+            {
+                "title": title,
+                "posted_at": day,
+                "url": f"{impfood_site.BASE}{LIST_PATH}",
+                "key": f"site-{rid.group(1)}" if rid else None,
+                "fields": {"제품명": title, **fields},
+            }
+        )
+    return rows
+
+
+def _posts(rows: list[dict[str, Any]]) -> list[impfood_site.Post]:
+    """쪽 넘김 판단용 (impfood_site.list_posts가 맨 아래 글 날짜로 멈춘다)."""
+    return [
+        impfood_site.Post(
+            key=r["key"] or make_id(SOURCE_ID, r["title"], r["posted_at"]),
+            title=r["title"],
+            posted_at=date.fromisoformat(r["posted_at"]),
+        )
+        for r in rows
+    ]
+
+
+def site_rows(start: date, end: date, class_codes: list[str]) -> tuple[list[dict[str, Any]], int]:
+    """정보마루 부적합 목록 → (보고 기간 행, 읽은 행 수)."""
+    keep: dict[str, dict[str, Any]] = {}
+    seen = 0
+    for code in class_codes:
+        page_rows: list[dict[str, Any]] = []
+
+        def parse(html: str, acc: list[dict[str, Any]] = page_rows) -> list[impfood_site.Post]:
+            rows = parse_rows(html)
+            acc.extend(rows)
+            return _posts(rows)
+
+        found = impfood_site.list_posts(
+            LIST_PATH, parse, start, end, {"srchClassCd": code, "limit": PAGE_SIZE}
+        )
+        seen += found.seen
+        for r in page_rows:
+            day = date.fromisoformat(r["posted_at"])
+            k = r["key"] or make_id(SOURCE_ID, r["title"], r["posted_at"])
+            if start <= day <= end:
+                keep.setdefault(k, r)
+    return list(keep.values()), seen
+
+
+def _site_part(start: date, end: date, cfg: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    site = cfg.get("site") or {}
+    codes = [str(c) for c in site.get("class_codes", [""])]
+    names = "·".join(CLASS_NAMES.get(c, c) for c in codes)
+    rows, seen = site_rows(start, end, codes)
+    if not rows:
+        if not seen:
+            raise web.CollectHttpError("정보마루 부적합 목록을 읽지 못함 (화면 구조 변경 의심)")
+        return [], f"정보마루 부적합({names}) 0건 (보고 기간에 새 글 없음)"
+    return rows, f"정보마루 부적합({names}) {len(rows)}건"
 
 
 def collect(run_id: int, start: date, end: date, cfg: dict[str, Any]) -> CollectResult:
-    return api_client.collect(SOURCE_ID, run_id, start, end, cfg)
+    if cfg.get("mode") == "demo":
+        return api_client.collect(SOURCE_ID, run_id, start, end, cfg)
+    parts: list[CollectResult] = []
+    tasks: list[Callable[[], CollectResult]] = []
+    if (cfg.get("site") or {}).get("enabled", True):
+
+        def site() -> CollectResult:
+            rows, note = _site_part(start, end, cfg)
+            r = rows_to_result(SOURCE_ID, rows, run_id, start, end, label="정보마루")
+            r.message = note
+            return r
+
+        tasks.append(site)
+    tasks.append(lambda: api_client.collect(SOURCE_ID, run_id, start, end, cfg))
+    for task in tasks:
+        try:
+            parts.append(task())
+        except web.CollectHttpError as e:
+            parts.append(CollectResult(source=SOURCE_ID, status="failed", message=f"실패: {e}"))
+    items = [i for p in parts for i in p.items]
+    ok = [p for p in parts if p.status == "ok"]
+    status = "ok" if ok else ("manual" if all(p.status == "manual" for p in parts) else "failed")
+    if len(parts) == 1:
+        return parts[0]
+    message = " · ".join(p.message for p in parts if p.message)
+    return CollectResult(source=SOURCE_ID, status=status, items=items, message=message)

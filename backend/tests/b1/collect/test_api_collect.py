@@ -89,7 +89,13 @@ def _api_mode(
         out = []
         for s in original:
             if s["id"] in API_SOURCES:
-                s = {**s, "mode": "api", "api": {"map": maps.get(s["id"], {})}}
+                # API 경로만 본다: 부적합 출처의 정보마루 화면 읽기(site)는 끈다
+                s = {
+                    **s,
+                    "mode": "api",
+                    "api": {"map": maps.get(s["id"], {})},
+                    "site": {"enabled": False},
+                }
             out.append(s)
         return out
 
