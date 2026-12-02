@@ -14,8 +14,11 @@ def hs_reason(hs: str, customer: str) -> str:
     return f"HS 코드 {hs} 일치 ({customer}) · HS 기준 연도 확인 필요"
 
 
-def origin_food_type_reason(country: str, food_type: str, customer: str, keywords: str) -> str:
-    return f"원산지 '{country}' + 식품유형 '{food_type}' 일치 ({customer} 키워드: {keywords})"
+def origin_food_type_reason(country: str | None, food_type: str, customer: str) -> str:
+    """country=None: 고객사 키워드에 원산지가 없음(전 국가) → 원산지 일치라고 쓰지 않는다."""
+    if country is None:
+        return f"식품유형 '{food_type}' 일치 ({customer} 키워드 · 원산지 구분 없음)"
+    return f"원산지 '{country}' + 식품유형 '{food_type}' 일치 ({customer} 키워드)"
 
 
 UNKNOWN_NOTE = "식품유형 표에 없는 품목(글자 그대로 일치)"
@@ -32,9 +35,15 @@ def product_group_reason(food_type: str, group: str, subs: str, customer: str) -
     )
 
 
-def parent_reason(country: str, parent: str, customer: str) -> str:
+def parent_reason(
+    country: str | None, parent: str, food_type: str, keyword: str, customer: str
+) -> str:
+    """country=None: 고객사 키워드에 원산지가 없음(전 국가). 화면이 ↔ 앞뒤 값을 칩으로 보여 준다."""
+    origin = f"원산지 '{country}' 일치, " if country else ""
+    tail = "" if country else " · 원산지 구분 없음"
     return (
-        f"원산지 '{country}' 일치, 식품유형은 상위 분류 '{parent}'만 일치 ({customer}) · 검토 필요"
+        f"{origin}상위 분류 '{parent}'만 일치: 항목 '{food_type}' ↔ {customer} '{keyword}'"
+        f"{tail} · 검토 필요"
     )
 
 

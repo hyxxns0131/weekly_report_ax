@@ -37,6 +37,7 @@ class Customer(BaseModel):
     manual: bool = False  # 설정 화면에서 담당자가 입력한 화주 (data/ 로컬 파일)
     products: str = ""  # 화면에 입력한 품목 원문
     base_id: str | None = None  # 화면 입력이 덧붙는 계약 고객사 ID (match/manual_customers.py)
+    virtual: bool = False  # 가상(시연용) 고객사: 샘플 JSON, 파일 이름에 "가상"이 든 드라이브 파일
     persona: str = ""  # 화면 표시용 한 줄 "(전기밥솥) 용기 회사" (match/persona.py, 저장 안 함)
 
 
@@ -56,7 +57,10 @@ def folder_id() -> str:
 
 def load_samples() -> list[Customer]:
     files = sorted(CUSTOMERS_DIR.glob("*.json"))
-    return [Customer.model_validate(json.loads(f.read_text(encoding="utf-8"))) for f in files]
+    out = [Customer.model_validate(json.loads(f.read_text(encoding="utf-8"))) for f in files]
+    for c in out:
+        c.virtual = True
+    return out
 
 
 def _from_drive(fid: str) -> tuple[list[Customer], str]:

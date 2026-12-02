@@ -1,4 +1,4 @@
-"""B1-11 규칙 4: 원산지 일치 + 상위 식품유형만 일치 → medium(검토 필요).
+"""B1-11 규칙 4: 원산지 일치(키워드에 원산지가 없으면 전 국가) + 상위 식품유형만 일치 → medium.
 
 상위 분류는 food_type/hierarchy.py(I2510 품목유형코드)로 본다. 한쪽이 다른 쪽의 상위이거나
 (상어냉동 ↔ 상어) 같은 상위를 공유하면(위스키 ↔ 과실주 → 주류) 일치로 본다.
@@ -28,6 +28,12 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
                 ai_matched=True,
                 rule=MatchRule.food_type_parent,
                 confidence=Confidence.medium,
-                reason=reason.parent_reason(country, parent, customer.display_name),
+                reason=reason.parent_reason(
+                    country if k.origin_country else None,
+                    parent,
+                    food,
+                    k.food_type,
+                    customer.display_name,
+                ),
             )
     return None
