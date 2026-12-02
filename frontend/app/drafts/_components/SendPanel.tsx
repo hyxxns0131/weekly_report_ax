@@ -22,9 +22,10 @@ const TEXT = {
   send: "발송",
   sendOk: "발송했습니다. 드라이브 보관 결과는 아래에 나옵니다.",
   confirmSend: "이 메일을 지금 보낼까요? 보낸 메일은 되돌릴 수 없습니다.",
-  sendOff: "발송 꺼짐 (MAIL_SEND_ENABLED=false)",
+  // 관리자 설정 이름(.env 등)은 담당자 화면에 쓰지 않는다. 관리자는 연결 설정 화면에서 본다.
+  sendOff: "발송 기능이 꺼져 있어요(관리자 설정). 승인 후 Gmail 초안함에 저장하면 Gmail에서 보낼 수 있어요.",
   sent: "발송함",
-  noStaffTo: "받는 사람 미설정 (.env GMAIL_STAFF_TO, KHS)",
+  noStaffTo: "받는 사람이 아직 정해지지 않았어요. 관리자에게 문의해 주세요.",
   noCustomerTo: "고객사 메일 주소는 연결 전입니다(미팅 뒤). 승인 → Gmail 초안함에 저장한 뒤 Gmail에서 받는 사람을 넣어 주세요.",
   staffTo: (n: number) => `받는 사람: 담당자 ${n}명`,
   // mail.json body_format: html이면 일반 글과 표가 있는 HTML을 함께 넣는다
@@ -33,7 +34,7 @@ const TEXT = {
   archiveAgain: "드라이브에 다시 보관",
   archiveOk: "드라이브에 보관했습니다.",
   archiveNeedApproval: "먼저 [승인]해 주세요. 승인한 뒤 Gmail 초안함 저장·발송·보관을 할 수 있습니다.",
-  archiveNoFolder: "보관 폴더 미설정 (.env DRIVE_REPORTS_FOLDER_ID, KHS)",
+  archiveNoFolder: "드라이브 보관 폴더가 아직 정해지지 않았어요. 관리자에게 문의해 주세요.",
   archived: "드라이브 보관",
   archiveOpen: "드라이브에서 열기",
   archiveFailed: "드라이브 보관 실패",
@@ -46,7 +47,7 @@ export function SendPanel({
   draft: MailDraft;
   info: SendInfo;
   archive: ArchiveRecord | null;
-  folderSet: boolean;
+  folderSet: boolean | null; // 보관 기록을 아직 못 읽었으면 null (모름 → 아무것도 안 띄움)
   onChanged: () => void;
 }) {
   const [ack, setAck] = useState(false);
@@ -108,7 +109,7 @@ export function SendPanel({
         {archive?.name ? TEXT.archiveAgain : TEXT.archive}
       </button>
       {!info.mail_send_enabled && <span style={{ color: color.muted }}> {TEXT.sendOff}</span>}
-      {!folderSet && <span style={{ color: color.muted }}> · {TEXT.archiveNoFolder}</span>}
+      {folderSet === false && <span style={{ color: color.muted }}> · {TEXT.archiveNoFolder}</span>}
       {!canArchive && !dropped && <p style={{ color: color.muted, margin: "4px 0" }}>{TEXT.archiveNeedApproval}</p>}
       {draft.gmail_draft_id && !sent && <p style={{ color: color.muted }}>{TEXT.gmailSaved}</p>}
       {draft.approved_by && <p style={{ color: color.muted }}>승인: {draft.approved_by} · {draft.approved_at}</p>}
