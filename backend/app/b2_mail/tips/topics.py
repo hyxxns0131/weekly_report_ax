@@ -49,6 +49,19 @@ def _food_type(item: SelectedItem) -> str | None:
     return (e.food_type_std or e.food_type_raw) if e else None
 
 
+def _unique_links(urls: list[str | None], source_line: str) -> list[str]:
+    """근거 링크: 같은 주소는 한 번만, 출처 줄에 이미 있는 주소(목록 화면 등)는 뺀다.
+
+    정보마루 화면 읽기는 항목마다 같은 목록 주소를 원문 링크로 넣을 수 있어서,
+    그대로 붙이면 같은 링크가 항목 수만큼 반복된다.
+    """
+    out: list[str] = []
+    for url in urls:
+        if url and url not in out and url not in source_line:
+            out.append(url)
+    return out
+
+
 def week_topics(ws: WeeklySelection) -> list[Topic]:
     w = config()["week"]
     unknown = w["unknown"]
@@ -68,7 +81,7 @@ def week_topics(ws: WeeklySelection) -> list[Topic]:
                     violation=(e.violation if e else None) or unknown,
                 )
             )
-        links = [i.raw.url for i in rows if i.raw.url]
+        links = _unique_links([i.raw.url for i in rows], w["source_unfit"])
         out.append(
             Topic(
                 id=f"week_unfit_{n}",
@@ -97,7 +110,7 @@ def week_topics(ws: WeeklySelection) -> list[Topic]:
                 title=w["inspection_title"].format(title=i.raw.title),
                 kind="week",
                 guide=w["inspection_guide"],
-                basis=[w["source_inspection"], *([i.raw.url] if i.raw.url else [])],
+                basis=[w["source_inspection"], *_unique_links([i.raw.url], w["source_inspection"])],
                 facts=[fact],
             )
         )

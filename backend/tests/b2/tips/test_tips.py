@@ -88,6 +88,26 @@ def test_week_topics_from_sample() -> None:
     assert "부적합 1건" in first.facts[0]
 
 
+def test_week_topic_links_not_repeated() -> None:
+    """같은 목록 주소가 항목마다 들어와도 근거 링크는 한 번만.
+
+    출처 줄에 이미 있는 주소는 다시 붙이지 않는다.
+    """
+    from app.b2_mail.tips.topics import _unique_links
+
+    src = (
+        "출처: 수입식품정보마루 → 수입식품부적합 목록 https://impfood.mfds.go.kr/CFCEE01F01/getList"
+    )
+    listed = "https://impfood.mfds.go.kr/CFCEE01F01/getList"
+    assert _unique_links([listed] * 5, src) == []
+    assert _unique_links(
+        ["https://a.example/1", "https://a.example/1", None, "https://a.example/2"], src
+    ) == [
+        "https://a.example/1",
+        "https://a.example/2",
+    ]
+
+
 def test_week_topics_never_carry_customer_info() -> None:
     for t in week_topics(_ws()):
         text = json.dumps(t.model_dump(), ensure_ascii=False)
