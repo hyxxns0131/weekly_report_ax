@@ -28,8 +28,10 @@ const TEXT = {
   open: "원문",
   keywordHit: "담당자 키워드 일치",
   staffKeyword: "담당자 키워드",
+  originDiff: "식품유형은 같고 원산지 다름",
 };
 const KEYWORD_REASON = "담당자 키워드 '";
+const ORIGIN_DIFF = "검토 필요: 원산지 다름"; // backend match/reason.py ORIGIN_DIFF
 
 type Field = "country" | "food" | "maker" | null;
 type Why = { icon: string; label: string; ours: string | null; theirs: string | null; field: Field; country: boolean };
@@ -105,6 +107,17 @@ export function whyOf(line: Line, lc: LineCustomer, c: CustomerSetting): Why {
           theirs: `${c.display_name} ${TEXT.staffKeyword}`,
           field: where === "식품유형" ? "food" : null,
           country: false,
+        };
+      }
+      if (lc.reason.includes(ORIGIN_DIFF)) {
+        // "식품유형 '카레' 일치 · 검토 필요: 원산지 다름: 항목 '중국' ↔ D기업 '일본'" (backend reason.origin_diff_reason)
+        return {
+          icon: "🌏",
+          label: `${TEXT.originDiff} (${q[1] ?? "?"} ↔ ${q[2] ?? "?"})`,
+          ours: q[0] ?? food,
+          theirs: `${c.display_name} ${TEXT.keyword(kind)}`,
+          field: "food",
+          country: true, // 원산지 칩도 칠해서 "다른 원산지"를 보이게 (검토 필요라 주황)
         };
       }
       return { icon: "≈", label: TEXT.foodOnly, ours: q[0] ?? food, theirs: `${c.display_name} ${TEXT.keyword(kind)}`, field: "food", country: false };
