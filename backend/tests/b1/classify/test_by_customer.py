@@ -79,11 +79,50 @@ def test_only_relevant_items_go_to_mail(client: TestClient, auth_headers: dict[s
         res = client.get(f"/api/b1/runs/{run_id}/result", headers=h).json()
         return [i["raw"]["title"] for i in res["items"]]
 
+    items = client.get(f"/api/b1/runs/{run_id}/items", headers=h).json()
+
+    # 검토 필요가 남아 있으면 메일 탭으로 넘기지 않는다 (12-03)
+    blocked = client.get(f"/api/b1/runs/{run_id}/result", headers=h)
+    assert blocked.status_code == 409
+    assert "검토 필요' 1건" in blocked.json()["detail"]
+
+    # 담당자가 검토 필요를 무관으로 정하면 넘어가고, 관련만 들어간다
+    cookie = next(i for i in items if "쿠키" in i["raw"]["title"])["raw"]["id"]
+    client.patch(f"/api/b1/items/{cookie}/selection", json={"final_label": "irrelevant"}, headers=h)
     assert [t for t in mail_titles()] == [t for t in mail_titles() if "위스키" in t]
 
     # 담당자가 무관(고객사 없음) 항목을 관련으로 고치면 메일 탭에 들어간다
-    items = client.get(f"/api/b1/runs/{run_id}/items", headers=h).json()
     katsu = next(i for i in items if "카츠" in i["raw"]["title"])["raw"]["id"]
     client.patch(f"/api/b1/items/{katsu}/selection", json={"final_label": "relevant"}, headers=h)
     assert any("카츠" in t for t in mail_titles())
     assert len(mail_titles()) == 2
+
+
+def test_rejudge_applies_new_rules_without_analyze(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """예전 기준(부적합 모두 관련)으로 저장된 라벨을 화면 열 때 새 기준으로 바꾼다."""
+    from app.core.storage import repo
+
+    h = auth_headers
+    run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()[
+        "id"
+    ]
+    client.post(
+        f"/api/b1/runs/{run_id}/upload",
+        json={"source": "impfood_unfit", "kind": "csv", "content": CSV},
+        headers=h,
+    )
+    client.post(f"/api/b1/runs/{run_id}/analyze", headers=h)
+    # 예전 기준 흉내: 고객사 판단 표시 없이 모두 관련
+    for raw in repo.list_raw(run_id):
+        sel = repo.get_selection(raw.id)
+        assert sel is not None
+        sel.ai_label = Label.relevant
+        sel.ai_reason = "Q1 수입식품 목록 출처"
+        repo.save_selection(sel, prompt_version="keyword_rules")
+
+    res = client.post(f"/api/b1/runs/{run_id}/rejudge", headers=h).json()
+    assert res["checked"] == 3 and res["changed"] == 2
+    labels = {t.split()[-1]: v for t, v in _labels(client, h, run_id).items()}
+    assert labels == {"위스키": "relevant", "쿠키": "review_needed", "카츠": "irrelevant"}
