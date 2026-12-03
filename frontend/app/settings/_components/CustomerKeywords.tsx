@@ -47,7 +47,7 @@ export function CustomerKeywords() {
         <>
           고객사:{" "}
           <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
-            {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{r.display_name}{r.persona ? ` · ${r.persona}` : ""} ({r.customer_id}){r.manual ? " · 화면 입력" : ""}</option>)}
+            {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{r.virtual ? "[가상] " : ""}{r.display_name}{r.persona ? ` · ${r.persona}` : ""} ({r.customer_id}){r.manual ? " · 화면 입력" : ""}</option>)}
           </select>
           <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
           {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}

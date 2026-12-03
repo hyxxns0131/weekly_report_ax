@@ -305,15 +305,16 @@ export default function CollectPage() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: `repeat(2, minmax(0, ${CARD_WIDTH}px))`,
-          columnGap: 44,
-          rowGap: 40,
+          // 화면이 넓으면 카드가 넓어지고, 좁으면 한 줄에 하나 (글자가 잘리지 않게)
+          gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_WIDTH}px), 1fr))`,
+          columnGap: 32,
+          rowGap: 32,
           padding: space.lg,
           background: color.background,
           border: `1px solid ${color.border}`,
           borderRadius: 16,
-          width: "fit-content",
-          maxWidth: "100%",
+          width: "100%",
+          boxSizing: "border-box",
         }}
       >
         <SelectBox run={run} view={view} onRun={onRun} />

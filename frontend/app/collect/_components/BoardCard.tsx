@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { color, space } from "../../../components/ui/tokens";
 
-export const CARD_WIDTH = 360;
+export const CARD_WIDTH = 440; // 카드 최소 너비. 넓은 화면에서는 늘어난다
 export const CARD_HEIGHT = 230;
 
 export function BoardCard({
@@ -11,6 +11,7 @@ export function BoardCard({
   icon,
   title,
   subtitle,
+  badge,
   help,
   footer,
   children,
@@ -20,6 +21,7 @@ export function BoardCard({
   icon: string;
   title: string;
   subtitle?: string; // 제목 옆 작은 글씨 (예: 고객사 페르소나)
+  badge?: ReactNode; // 제목 앞 스티커 (예: 가상)
   help?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
@@ -58,6 +60,7 @@ export function BoardCard({
         <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <span aria-hidden>{icon}</span>
           <strong style={{ flex: 1, minWidth: 0 }}>
+            {badge}
             {title}
             {subtitle && <small style={{ marginLeft: space.xs, fontWeight: 400, color: color.muted }}>{subtitle}</small>}
           </strong>
@@ -73,6 +76,29 @@ export function BoardCard({
         )}
       </div>
     </article>
+  );
+}
+
+/** "가상" 스티커: 시연용 더미 고객사·자료 표시. 점선 테두리라 실제 자료와 헷갈리지 않는다. */
+export function VirtualBadge({ title = "시연용 가상 데이터 (실제 고객사·신고 아님)" }: { title?: string }) {
+  return (
+    <span
+      title={title}
+      style={{
+        display: "inline-block",
+        marginRight: space.xs,
+        padding: "0 6px",
+        borderRadius: 4,
+        border: `1px dashed ${color.warning}`,
+        color: color.warning,
+        background: `${color.warning}12`,
+        fontSize: 11,
+        fontWeight: 700,
+        verticalAlign: "middle",
+      }}
+    >
+      가상
+    </span>
   );
 }
 

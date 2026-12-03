@@ -73,6 +73,7 @@ export interface CustomerSetting {
   products: string; // 입력한 품목 원문
   persona: string; // "(전기밥솥) 용기 회사" 화면 표시용
   base_id: string | null; // 화면 입력이 덧붙는 계약 고객사 ID
+  virtual: boolean; // 시연용 가상 고객사 (화면에 "가상" 스티커)
 }
 
 export interface ManualCustomerInput {
