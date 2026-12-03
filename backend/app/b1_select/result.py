@@ -6,7 +6,9 @@
   관련으로 고친 것. 검토 필요·무관은 선별 탭에만 남는다. 부적합·검사지시의 AI 라벨은 고객사
   판단으로 정한다(classify/by_customer.py).
 - 법령: 시행일이 보고 기간 안인 것만(시행일을 모르면 넣고 "확인 필요"로 둔다).
-  조문 원문의 HTML 태그(<img> 등)는 지운다.
+  조문 원문의 HTML 태그(<img> 등)와 법제처 화면 안내문("자세한 내용은 … 버튼을
+  이용하십시오")은 지우고, 요지 발췌 끝에 남은 닫히지 않은 괄호 조각("[안 제2. 3. 5) (3) …")은
+  뗀다. 저장된 원래 값은 그대로 둔다.
 """
 
 import re
@@ -14,6 +16,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
+from app.b1_select.law.summarize import tidy_excerpt
 from app.core.schema import Label, LawChange, SelectedItem, Selection, WeeklySelection
 from app.core.storage import local_db, repo
 
@@ -27,10 +30,16 @@ def to_mail(sel: Selection) -> bool:
     return (sel.final_label or sel.ai_label) == Label.relevant
 
 
+# 법제처 화면 안내문: 고시 내용이 그림으로만 있을 때 나온다 (12-03 KHW 피드백)
+# 예) 「식품의 기준 및 규격」의 자세한 내용은 상단 메뉴 "<img …>" 버튼을 이용하십시오.
+SCREEN_NOTICE = re.compile(r"^[^\n]*자세한 내용은[^\n]*버튼을\s*이용하십시오\.?[^\n]*$", re.M)
+
+
 def clean_articles(text: str | None) -> str | None:
+    """조문 원문에서 HTML 태그와 법제처 화면 안내문을 지운다. 남는 게 없으면 None("확인 필요")."""
     if not text:
         return text
-    return BLANKS.sub("\n", TAG.sub("", text)).strip() or None
+    return BLANKS.sub("\n", SCREEN_NOTICE.sub("", TAG.sub("", text))).strip() or None
 
 
 def _day(v: date | str) -> date:
@@ -68,7 +77,12 @@ def build(run_id: int) -> WeeklySelection:
         week_label=run.week_label,
         items=items,
         law_changes=[
-            law.model_copy(update={"articles": clean_articles(law.articles)})
+            law.model_copy(
+                update={
+                    "articles": clean_articles(law.articles),
+                    "ai_summary": tidy_excerpt(law.ai_summary),  # 예전에 저장된 발췌도 정리
+                }
+            )
             for law in repo.list_law(run_id)
             if in_period(law, run.period_start, run.period_end)
         ],
