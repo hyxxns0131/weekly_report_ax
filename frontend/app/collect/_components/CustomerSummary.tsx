@@ -12,7 +12,7 @@ import { customerLabel } from "./customerLabel";
 
 const TEXT = {
   title: "👥 고객사별 요약",
-  hint: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용, 고치기는 아래 ② 카드에서`,
+  hint: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용, 고치기는 ② 이번 주 항목 확인하기에서`,
   open: "펼치기",
   close: "접기",
   customer: "고객사",
@@ -78,22 +78,39 @@ function Item({ row, customer }: { row: Row; customer: CustomerSetting }) {
   );
 }
 
-export function CustomerSummary({ customers, lines, ready }: { customers: CustomerSetting[]; lines: Line[]; ready: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [pick, setPick] = useState("");
-  const counted = customers
+export type CustomerCount = { c: CustomerSetting; rows: Row[]; sure: number; maybe: number };
+
+/** 고객사별 관련·검토 필요 건수. 관련 많은 고객사 → 검토 필요 많은 고객사 → 나머지 순 (카드 요약도 씀) */
+export function countByCustomer(customers: CustomerSetting[], lines: Line[]): CustomerCount[] {
+  return customers
     .map((c) => {
       const rows = rowsOf(lines, c.customer_id);
       return { c, rows, sure: rows.filter((r) => r.lc.sure).length, maybe: rows.filter((r) => !r.lc.sure).length };
     })
-    // 관련 많은 고객사 → 검토 필요 많은 고객사 → 나머지
     .sort((a, b) => b.sure - a.sure || b.maybe - a.maybe);
+}
+
+export function CustomerSummary({
+  customers,
+  lines,
+  ready,
+  bare = false,
+}: {
+  customers: CustomerSetting[];
+  lines: Line[];
+  ready: boolean;
+  bare?: boolean; // 팝업 안: 접기 머리 없이 바로 보인다
+}) {
+  const [opened, setOpen] = useState(false);
+  const open = bare || opened;
+  const [pick, setPick] = useState("");
+  const counted = countByCustomer(customers, lines);
   const withNews = counted.filter((x) => x.rows.length > 0).length;
   const current = counted.find((x) => x.c.customer_id === pick) ?? counted[0];
 
   return (
     <section
-      style={{
+      style={bare ? undefined : {
         marginTop: space.lg,
         background: color.card,
         border: `1px solid ${color.border}`,
@@ -101,7 +118,7 @@ export function CustomerSummary({ customers, lines, ready }: { customers: Custom
         padding: `${space.sm}px ${space.md}px`,
       }}
     >
-      <button
+      {!bare && <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
@@ -112,10 +129,10 @@ export function CustomerSummary({ customers, lines, ready }: { customers: Custom
         </span>
         <small style={{ color: color.muted }}>{TEXT.hint(withNews)}</small>
         <small style={{ marginLeft: "auto", color: color.primary }}>{open ? TEXT.close : TEXT.open}</small>
-      </button>
+      </button>}
 
       {open && (
-        <div style={{ marginTop: space.sm, display: "grid", gap: space.sm }}>
+        <div style={{ marginTop: bare ? 0 : space.sm, display: "grid", gap: space.sm }}>
           {!ready ? (
             <small style={{ color: color.muted }}>{TEXT.notReady}</small>
           ) : !current ? (

@@ -9,7 +9,6 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
-import { AiStatusBar } from "../../components/ui/AiStatusBar";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
@@ -21,17 +20,18 @@ import type { AiSummary, CustomerSetting, OneClickData } from "../../lib/types/b
 import type { Run } from "../../lib/types/core";
 import { BoardCard, CARD_HEIGHT, CARD_WIDTH, InnerBox } from "./_components/BoardCard";
 import { CUSTOMER_PARAM, CustomerPopupGate } from "./_components/CustomerPopup";
-import { CustomerSummary } from "./_components/CustomerSummary";
+import { countByCustomer, CustomerSummary } from "./_components/CustomerSummary";
+import { customerLabel } from "./_components/customerLabel";
+import { Modal } from "./_components/Modal";
 import { HelpTip } from "./_components/HelpTip";
 import { buildLines } from "./_components/OneClickResult";
-import { ReviewBoard } from "./_components/ReviewBoard";
+import { GoDrafts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
 
 const TEXT = {
   title: "수집·선별",
   customerKeywords: "🔑 고객사 키워드 등록",
-  aiUsage: "선별(관련·무관·검토 필요)과 본문형 자료 정보 추출에 씁니다",
   selectTag: "① 수집·분석",
   selectTitle: "이번 주 자료 모으기",
   selectDesc: "출처에서 이번 주 소식을 모으고, 수입식품 관련만 고른 뒤, 규칙대로 관련 고객사를 찾습니다.",
@@ -50,6 +50,22 @@ const TEXT = {
   analyzing: "분석하는 중…",
   analyzed: (t: number, r: number, v: number, i: number) => `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}`,
   lawSource: "법제처",
+  open: "확인하기",
+  custTag: "고객사별 요약",
+  custCard: "고객사별 요약",
+  custTitle: "👥 고객사별 요약",
+  custDesc: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용`,
+  custLine: (name: string, sure: number, maybe: number) => `${name} — 관련 ${sure} · 검토 필요 ${maybe}`,
+  custMore: (n: number) => `외 ${n}곳`,
+  custNone: "이번 주 연결된 고객사가 없습니다.",
+  reviewTag: "② 확인·수정",
+  reviewCard: "이번 주 항목 확인하기",
+  reviewTitle: "📝 이번 주 항목 확인하기",
+  reviewDesc: "관련·검토 필요·무관을 확인하고 고칩니다. ✔ 관련만 메일 탭으로 넘어갑니다.",
+  count: { relevant: "✔ 관련", review: "△ 검토 필요", irrelevant: "✖ 무관", laws: "📜 법령(메일로)" },
+  left: (n: number) => `검토 필요 ${n}건을 관련/무관으로 정해야 메일 탭으로 넘어갑니다`,
+  allDone: "✔ 확인할 항목 없음 · 메일 탭으로 넘어갈 수 있습니다",
+  needRun: "① 수집·분석을 실행하면 여기에 정리됩니다.",
   unknownError: "처리 중 오류가 났습니다",
 };
 
@@ -141,6 +157,76 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : TEXT.unknownError;
 }
 
+const TOP_CUSTOMERS = 4; // 카드에 미리 보이는 고객사 수
+
+function CustomerCard({ data, customers, onOpen }: { data: OneClickData | null; customers: CustomerSetting[]; onOpen: () => void }) {
+  const counted = data ? countByCustomer(customers, buildLines(data).lines).filter((x) => x.rows.length > 0) : [];
+  return (
+    <BoardCard tag={TEXT.custTag} icon="👥" title={TEXT.custCard} style={{ minHeight: CARD_HEIGHT }}>
+      {!data ? (
+        <small style={{ color: color.muted }}>{TEXT.needRun}</small>
+      ) : (
+        <>
+          <small style={{ color: color.muted }}>{TEXT.custDesc(counted.length)}</small>
+          <InnerBox style={{ display: "grid", gap: 2 }}>
+            {counted.length === 0 && <small style={{ color: color.muted }}>{TEXT.custNone}</small>}
+            {counted.slice(0, TOP_CUSTOMERS).map(({ c, sure, maybe }) => (
+              <small key={c.customer_id} style={{ color: sure > 0 ? color.success : color.warning, fontWeight: 700 }}>
+                {TEXT.custLine(customerLabel(c), sure, maybe)}
+              </small>
+            ))}
+            {counted.length > TOP_CUSTOMERS && <small style={{ color: color.muted }}>{TEXT.custMore(counted.length - TOP_CUSTOMERS)}</small>}
+          </InnerBox>
+        </>
+      )}
+      <button type="button" className="primary" disabled={!data} onClick={onOpen} style={{ marginTop: "auto" }}>
+        {TEXT.open}
+      </button>
+    </BoardCard>
+  );
+}
+
+function Chip({ text, n, fg }: { text: string; n: number; fg: string }) {
+  return (
+    <span style={{ padding: "2px 10px", borderRadius: 8, border: `1px solid ${fg}55`, background: `${fg}12`, color: fg, fontWeight: 700 }}>
+      <small>
+        {text} {n}
+      </small>
+    </span>
+  );
+}
+
+function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run | null; onOpen: () => void }) {
+  const counts = data && run ? reviewCounts(data, run) : null;
+  const left = counts ? counts.by.review_needed.length : 0;
+  return (
+    <BoardCard tag={TEXT.reviewTag} icon="📝" title={TEXT.reviewCard} style={{ minHeight: CARD_HEIGHT }}>
+      {!counts ? (
+        <small style={{ color: color.muted }}>{TEXT.needRun}</small>
+      ) : (
+        <>
+          <small style={{ color: color.muted }}>{TEXT.reviewDesc}</small>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: space.xs }}>
+            <Chip text={TEXT.count.relevant} n={counts.by.relevant.length} fg={color.success} />
+            <Chip text={TEXT.count.review} n={left} fg={color.warning} />
+            <Chip text={TEXT.count.irrelevant} n={counts.by.irrelevant.length} fg={color.muted} />
+            <Chip text={TEXT.count.laws} n={counts.lawsIn} fg={color.info} />
+          </div>
+          <small style={{ fontWeight: 700, color: left > 0 ? color.warning : color.success }}>
+            {left > 0 ? `△ ${TEXT.left(left)}` : TEXT.allDone}
+          </small>
+        </>
+      )}
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", marginTop: "auto" }}>
+        <button type="button" className="primary" disabled={!counts} onClick={onOpen} style={{ flex: 1, minWidth: 160 }}>
+          {TEXT.open}
+        </button>
+        {counts && <GoDrafts left={left} />}
+      </div>
+    </BoardCard>
+  );
+}
+
 // 맨 위 넓은 상자: 두 칸을 가로로 다 쓰고, 높이는 고객사 카드의 1.5배.
 function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: () => void }) {
   const done = view.kind === "ok";
@@ -201,6 +287,8 @@ export default function CollectPage() {
   const [detailsKey, setDetailsKey] = useState(0);
   const [summaries, setSummaries] = useState<Record<string, AiSummary>>({});
   const [summarizing, setSummarizing] = useState(false);
+  const [popup, setPopup] = useState<"customers" | "review" | null>(null);
+  const closePopup = useCallback(() => setPopup(null), []);
 
   // 법령·공문 AI 요약: 저장된 것 먼저 보이고, 없는 것만 뒤에서 만든다(시간 걸림)
   const loadSummaries = useCallback(async (runId: number) => {
@@ -277,9 +365,10 @@ export default function CollectPage() {
   }
 
   const ready = view.kind === "ok";
+  const data = view.kind === "ok" ? view.data : null;
   const lines = view.kind === "ok" ? buildLines(view.data).lines : [];
   const board = run && view.kind === "ok" && (
-    <ReviewBoard data={view.data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} />
+    <ReviewBoard data={view.data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} bare />
   );
 
   return (
@@ -294,15 +383,22 @@ export default function CollectPage() {
       <Suspense fallback={null}>
         <CustomerPopupGate onChanged={() => void customersChanged()} />
       </Suspense>
-      <AiStatusBar usage={TEXT.aiUsage} />
       <div style={GRID}>
         <SelectBox run={run} view={view} onRun={onRun} />
+        <CustomerCard data={data} customers={customers} onOpen={() => setPopup("customers")} />
+        <ReviewCard data={data} run={run} onOpen={() => setPopup("review")} />
       </div>
 
-
-      <CustomerSummary customers={customers} lines={lines} ready={ready} />
-
-      {board}
+      {popup === "customers" && (
+        <Modal title={TEXT.custTitle} onClose={closePopup}>
+          <CustomerSummary customers={customers} lines={lines} ready={ready} bare />
+        </Modal>
+      )}
+      {popup === "review" && board && (
+        <Modal title={TEXT.reviewTitle} onClose={closePopup}>
+          {board}
+        </Modal>
+      )}
 
       {run && (
         <details style={{ marginTop: space.lg }}>
