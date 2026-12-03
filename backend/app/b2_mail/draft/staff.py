@@ -1,6 +1,7 @@
 """B2-02 담당자용 주간 요약 메일 초안 (DESIGN.md 10-1, 실제 예시 11월 4주차 메일).
 
-- 본문 = 머리말(수신자·인사·보내는 사람·도입) + 보고서 섹션 1~3 + 맺음말.
+- 본문 = 도입 문장 + 보고서 섹션들. 수신자·인사·보내는 사람·"감사합니다"는 넣지 않는다
+  (Gmail 명함·서명이 붙인다. 2차 미팅·과거 메일 10통, 12/3 KHW 결정).
 - 문구는 config/b2/mail.json의 staff_body에서만 고친다.
 - 검토 필요·법령 대조 불일치 건수는 메일로 나가면 안 되므로 본문에 넣지 않고
   warnings()로 초안 경고에만 담는다.
@@ -24,10 +25,8 @@ def subject(out: ReportOut, template: str) -> str:
 
 
 def body(out: ReportOut, cfg: dict[str, Any]) -> str:
-    t = cfg["staff_body"]
-    head = "\n".join([t["greeting"], t["sender"]])
-    intro = t["intro"].format(week_label=out.report.week_label)
-    return "\n\n".join([t["recipient"], head, intro, out.text, t["closing"]])
+    intro = cfg["staff_body"]["intro"].format(week_label=out.report.week_label)
+    return "\n\n".join([intro, out.text])
 
 
 def warnings(out: ReportOut, crosscheck_issues: int, cfg: dict[str, Any]) -> list[str]:
