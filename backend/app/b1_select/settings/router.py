@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from app.b1_select.match import manual_customers
 from app.b1_select.match.customers import Customer, CustomerSource
 from app.b1_select.match.customers import status as customer_status
-from app.b1_select.match.manual_customers import ManualError, ManualInput
+from app.b1_select.match.manual_customers import ManualError, ManualInput, StoreStatus
 from app.b1_select.settings import customers, sources
 
 router = APIRouter(prefix="/settings")
@@ -38,9 +38,31 @@ def get_manual_customers() -> list[Customer]:
     return manual_customers.load()
 
 
+@router.get("/customers/manual/status", response_model=StoreStatus)
+def get_manual_status() -> StoreStatus:
+    """보고서용 고객사 등록이 드라이브에 저장됐는지(대기 중인지)."""
+    return manual_customers.status()
+
+
+@router.post("/customers/manual/sync", response_model=StoreStatus)
+def sync_manual_customers() -> StoreStatus:
+    """[다시 올리기]: 대기 중이면 드라이브에 올리고, 아니면 드라이브에서 다시 읽는다."""
+    manual_customers.refresh(force=True)
+    return manual_customers.status()
+
+
+@router.post("/customers/manual/words", response_model=Customer)
+def add_customer_words(body: ManualInput) -> Customer:
+    """[키워드 추가] 팝업: 고객사에 키워드를 더한다 (그 고객사 등록이 없으면 새로 만든다)."""
+    try:
+        return manual_customers.add_words(body)
+    except ManualError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
 @router.post("/customers/manual", response_model=Customer)
 def add_manual_customer(body: ManualInput) -> Customer:
-    """화주 + 품목 입력 (data/ 로컬 파일에만 저장)."""
+    """보고서용 고객사 등록 (드라이브 고객사 폴더 + 이 PC 사본)."""
     try:
         return manual_customers.add(body)
     except ManualError as e:

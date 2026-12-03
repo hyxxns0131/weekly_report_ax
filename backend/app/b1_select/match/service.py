@@ -1,7 +1,8 @@
 """B1-11 관련 고객사 판단. 규칙 순서대로 보고 처음 맞는 규칙 하나를 쓴다 (RULES.md 11-2).
 
 순서: maker → hs_code → origin_food_type → product(화면 입력 품목) → food_type_parent
-→ food_type_only. config/b1/match.json의 disabled_rules로 maker·hs_code를 끌 수 있다.
+→ food_type_only → keyword(담당자 키워드, 항상 검토 필요).
+config/b1/match.json의 disabled_rules로 maker·hs_code를 끌 수 있다.
 - HS 코드는 원문에 있을 때만 본다(추정하지 않는다).
 - 식품유형이 비어 있으면 식품유형 규칙(3~5)은 건너뛴다. 원산지만 비어 있으면 5번(식품유형만
   일치, medium)만 본다. 항목 선별은 바꾸지 않는다.
@@ -17,6 +18,7 @@ from app.b1_select.match.rules import (
     food_type_only,
     food_type_parent,
     hs_code,
+    keyword,
     maker,
     origin_food_type,
     product,
@@ -72,6 +74,8 @@ def judge(
                 break
         if m is None and by_text:
             m = food_type_only.apply_text(info.item_id, text, c)
+        if m is None:
+            m = keyword.apply(info, c, text)  # 담당자 키워드 (항상 검토 필요)
         if m:
             out.append(m)
     return out
