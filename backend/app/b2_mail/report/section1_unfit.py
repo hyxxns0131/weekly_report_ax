@@ -367,13 +367,6 @@ def render_inspection(
     return "\n".join(out)
 
 
-def inspection_check_lines(items: list[SelectedItem]) -> list[str]:
-    """화면 전용: 본문에 넣은 검사지시 중 원문에 기간이 없어 '별도 해제 시 까지'로 쓴 건."""
-    group = [i for i in body_inspection(items) if open_period(i)]
-    lines = [f"   - {i.raw.title or MISSING}\n     출처: {_v(i.raw.url)}" for i in group]
-    return _group(_insp_text()["check_open_period"], lines, None)
-
-
 def check_lines(
     items: list[SelectedItem], names: dict[str, str], review: list[SelectedItem]
 ) -> list[str]:

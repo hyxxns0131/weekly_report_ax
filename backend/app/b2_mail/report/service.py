@@ -135,8 +135,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         )
     }
     checks = [
-        section1_unfit.inspection_check_lines(items)
-        + section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
+        section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
         section2_law.check_lines(report.section2_items, period, reannounce, _board_law(ws), names),
         section3_tip.check_lines(tip),
     ]

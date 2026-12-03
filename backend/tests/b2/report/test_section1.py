@@ -89,19 +89,14 @@ def test_inspection_period_wording() -> None:
     assert s1.period_text(item) == "확인 필요 ~ 2026-12-31"  # 시작일은 만들지 않는다
 
 
-def test_open_period_is_flagged_on_screen_only() -> None:
+def test_open_period_uses_standard_wording_without_check_line() -> None:
+    """원문에 기간이 없으면 과거 메일 문구로 쓰고, 화면 확인 줄은 띄우지 않는다 (12/3)."""
     items, names = _sample()
     item = _item(items, "inspection-1")
     assert item.extracted is not None
     picked = s1.pick(items)
-    assert s1.inspection_check_lines(picked) == []  # 기간이 있으면 확인 줄 없음
     item.extracted.period_start = item.extracted.period_end = None
-    check = "\n".join(s1.inspection_check_lines(picked))
-    assert (
-        "■ 검사기간이 원문에 없는 검사지시 · '별도 해제 시 까지 (매 수입건 마다)'로 적었어요"
-        in check
-    )
-    assert "[가상] 통관단계 검사지시" in check
+    assert not any("검사기간이 원문에 없는" in x for x in s1.check_lines(picked, names, []))
     assert "1) 검사기간 : 별도 해제 시 까지 (매 수입건 마다)" in s1.render_inspection(picked, names)
 
 
@@ -195,7 +190,7 @@ def test_empty_week() -> None:
         "목록 https://impfood.mfds.go.kr/CFCEE01F01/getList\n   이번 주 해당 없음."
     )
     assert s1.render_inspection([], {}) == ""
-    assert s1.check_lines([], {}, []) == [] and s1.inspection_check_lines([]) == []
+    assert s1.check_lines([], {}, []) == []
 
 
 def test_customer_mail_has_no_customer_names_or_check_block() -> None:
