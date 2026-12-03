@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select.classify.by_customer import relabel
 from app.b1_select.match.customers import names
 from app.core.schema import Confidence, CustomerMatch, MatchRule
 from app.core.storage import repo
@@ -50,4 +51,5 @@ def patch_match(item_id: str, customer_id: str, body: MatchPatch) -> CustomerMat
     )
     m.final_matched = body.final_matched
     repo.save_match(m)
+    relabel(item_id)  # 고객사를 추가·제외하면 부적합·검사지시의 AI 선별도 다시 정한다
     return m

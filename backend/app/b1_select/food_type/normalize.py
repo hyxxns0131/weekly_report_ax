@@ -1,6 +1,7 @@
 """B1-10 식품유형 표기 정규화 (목업: config/b1/food_types.json의 aliases)."""
 
 import json
+import re
 from functools import lru_cache
 from typing import Any
 
@@ -15,12 +16,45 @@ def _config() -> dict[str, Any]:
     return data
 
 
+# 정보마루 부적합 목록은 농·임·수산물을 식품원료목록 형식 "원료명(부위,상태)"로 쓴다
+# (예: 커피원두(씨앗,건조)). 고객사 이력은 "커피원두"만 쓰므로 이 괄호를 떼고 비교한다.
+# 괄호 안이 모두 아래 단어일 때만 뗀다: 카레(커리)분, 금속제(불소수지도장)처럼 이름의 일부인
+# 괄호는 그대로 둔다.
+PART_STATE_WORDS = frozenset(
+    {
+        # 부위
+        "씨앗", "종자", "열매", "과실", "과육", "과피", "껍질", "잎", "어린잎", "줄기", "꽃",
+        "꽃봉오리", "뿌리", "덩이뿌리", "뿌리줄기", "근경", "알뿌리", "비늘줄기", "덩이줄기",
+        "자실체", "균사체", "전초", "지상부", "순", "싹", "가지", "수피", "목부", "수지",
+        "살", "육", "알", "내장", "뼈", "지느러미", "껍데기",
+        # 상태
+        "건조", "냉동", "냉장", "신선", "염장", "분말", "가열", "자숙", "훈제", "탈각", "절단",
+        "생물", "활", "선어",
+    }
+)  # fmt: skip
+PART_STATE = re.compile(r"^(.+?)\s*\(([^()]+)\)$")
+
+
+def strip_part_state(value: str) -> str:
+    """ "커피원두(씨앗,건조)" → "커피원두". 괄호 안이 부위·상태 단어가 아니면 그대로."""
+    m = PART_STATE.match(value)
+    if not m:
+        return value
+    parts = [p.strip() for p in re.split(r"[,·/]", m.group(2)) if p.strip()]
+    if parts and all(p in PART_STATE_WORDS for p in parts):
+        return m.group(1).strip()
+    return value
+
+
 def normalize_food_type(raw: str | None) -> str | None:
     if not raw:
         return None
     value = raw.strip()
     aliases: dict[str, str] = _config().get("aliases", {})
-    return aliases.get(value, value)
+    if value in aliases:
+        return aliases[value]
+    base = strip_part_state(value)
+    return aliases.get(base, base)
 
 
 def find_food_types(text: str | None) -> list[str]:

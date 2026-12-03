@@ -5,6 +5,7 @@
 related_food_types는 법령명·조문·제개정 이유에 나온 식품유형 단어(food_type/normalize.py).
 """
 
+import re
 from datetime import date
 from typing import Any
 
@@ -126,10 +127,53 @@ def from_public_row(r: dict[str, Any]) -> LawChange:
     )
 
 
+EXCERPT_LEN = 300
+EXCERPT_MARK = "… (원문 발췌)"
+# 문장 끝: "~다." "~임." "~함." "~음." 또는 두 글자 이상 한글 뒤 마침표.
+# "가." "나." 같은 목록 번호는 문장 끝으로 보지 않는다.
+SENTENCE_END = re.compile(r"(?:[다임함음]\.|(?<=[가-힣]{2})[.。])(?=\s|$)")
+PAIRS = {"(": ")", "[": "]", "「": "」", "『": "』", "<": ">", "（": "）"}
+
+
+def drop_open_fragment(text: str) -> str:
+    """잘린 끝에 남은 닫히지 않은 괄호 조각을 뗀다. 예: "… 개정 [안 제2. 3. 5) (3)" → "… 개정"."""
+    stack: list[int] = []
+    for i, ch in enumerate(text):
+        if ch in PAIRS:
+            stack.append(i)
+        elif stack and ch == PAIRS[text[stack[-1]]]:
+            stack.pop()
+    return text[: stack[0]].rstrip(" ,·ㆍ") if stack else text
+
+
+def cut_excerpt(text: str, limit: int = EXCERPT_LEN) -> str:
+    """limit자 안에서 문장 끝에서 자르고, 닫히지 않은 괄호 조각은 뺀다 (12-03 KHW 피드백)."""
+    if len(text) <= limit:
+        return text
+    return _trim(text[:limit]) + EXCERPT_MARK
+
+
+def _trim(head: str) -> str:
+    """잘린 글을 마지막 문장 끝(앞 1/3보다 뒤), 없으면 마지막 띄어쓰기에서 끊고 괄호 조각을 뗀다."""
+    ends = list(SENTENCE_END.finditer(head))
+    if ends and ends[-1].end() >= len(head) // 3:
+        head = head[: ends[-1].end()]
+    elif " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return drop_open_fragment(head).rstrip()
+
+
+def tidy_excerpt(text: str | None) -> str | None:
+    """이미 저장된 발췌(예전: 300자에서 그냥 자름)의 끝 조각을 정리한다. 잘리지 않은 글은 그대로."""
+    if not text or not text.endswith(EXCERPT_MARK):
+        return text
+    return _trim(text[: -len(EXCERPT_MARK)].rstrip()) + EXCERPT_MARK
+
+
 def summarize(reason: str | None) -> str | None:
-    """LLM 연결 전: 원문 발췌(앞 300자). 원문이 없으면 None → "확인 필요"."""
+    """LLM 연결 전: 원문 발췌(앞 300자 안, 문장 단위). 원문이 없으면 None → "확인 필요"."""
     if not reason:
         return None
     body = "\n".join(line for line in reason.splitlines() if not _is_heading(line))
     text = " ".join((body or reason).split())
-    return text if len(text) <= 300 else text[:300] + "… (원문 발췌)"
+    return cut_excerpt(text)
