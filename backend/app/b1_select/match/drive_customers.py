@@ -20,7 +20,7 @@ import json
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.b1_select.match import history
+from app.b1_select.match import customer_drive, history
 from app.b1_select.match.customers import Customer, Keyword
 from app.b1_select.match.xlsx_reader import read_xlsx
 from app.core.storage import drive
@@ -147,6 +147,8 @@ def fetch(folder_id: str) -> DriveCustomers:
     found: list[Customer] = []
     workbooks: list[drive.DriveFile] = []
     for f in drive.list_folder(folder_id):
+        if f.name == customer_drive.FILE_NAME:
+            continue  # 보고서용 고객사 등록 파일은 manual_customers가 따로 읽는다
         is_json = f.name.lower().endswith(".json")
         is_table = f.mime_type in TABLE_TYPES or f.name.lower().endswith(".csv")
         if f.mime_type == XLSX or f.name.lower().endswith(".xlsx"):

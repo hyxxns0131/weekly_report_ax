@@ -39,6 +39,11 @@ class Customer(BaseModel):
     base_id: str | None = None  # 화면 입력이 덧붙는 계약 고객사 ID (match/manual_customers.py)
     virtual: bool = False  # 가상(시연용) 고객사: 샘플 JSON, 파일 이름에 "가상"이 든 드라이브 파일
     persona: str = ""  # 화면 표시용 한 줄 "(전기밥솥) 용기 회사" (match/persona.py, 저장 안 함)
+    # 아래는 보고서용 고객사 등록(match/manual_customers.py)에서 온 값
+    domain: str | None = None  # food | agri | additive | container
+    food_types: list[str] = Field(default_factory=list)  # 입력한 식품유형 원문
+    origins: list[str] = Field(default_factory=list)  # 입력한 원산지 원문 (비면 전 국가)
+    words: list[str] = Field(default_factory=list)  # 그 밖의 키워드
 
 
 class CustomerSource(BaseModel):
@@ -97,7 +102,10 @@ def load_customers() -> list[Customer]:
             out.append(m)  # 새 화주, 또는 계약 고객사를 지금 못 읽음 → 따로 둔다
             continue
         b.keywords += [k for k in m.keywords if k not in b.keywords]
+        b.makers += [x for x in m.makers if x not in b.makers]
+        b.words += [x for x in m.words if x not in b.words]
         b.products = "\n".join(x for x in (b.products, m.products) if x)
+        b.domain = b.domain or m.domain
     for c in out:
         c.persona = c.persona or persona.describe(c)
     return out

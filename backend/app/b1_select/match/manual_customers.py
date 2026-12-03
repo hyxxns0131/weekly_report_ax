@@ -1,44 +1,75 @@
-"""B1-11·B1-15 설정 화면에서 입력한 화주 + 품목 (2026-12 기업 피드백).
+"""B1-11·B1-15 보고서용 고객사 등록 (2026-12 기업 피드백, 12-02 미팅).
 
-검역 이력을 받을 업체가 많아, 담당자가 "화주"와 "품목"만 입력해도 매칭되게 한다.
+담당자가 고객사명과 취급 품목·식품유형·원산지·해외 제조사·키워드를 직접 등록하면 매칭에 쓴다.
+식품·농산물·식품첨가물·기구용기 고객사 모두 받는다. 기구·용기 신고 관리 데이터와는 따로 둔다.
 - 품목 형식: "상위(하위, 하위)" 또는 단어 하나. 여러 품목은 줄바꿈·";"·괄호 밖 ","로 나눈다.
   예) "주류(과실주, 위스키)" → 하위 유형 과실주·위스키 (상위 품목 주류)
-- 하위 유형은 키워드(원산지 없음 = 전 국가)가 되고, 상위 품목은 Keyword.group에 둔다.
-- 계약 고객사(드라이브·샘플)를 고르면 base_id에 그 ID를 두고, 품목을 그 고객사 키워드에 덧붙인다
-  (customers.load_customers). 고객사 카드가 따로 생기지 않는다. 고르지 않으면 새 화주.
-- 화주 이름은 실명이라 data/(커밋 안 함) 로컬 파일에만 둔다. ID는 가명(M001…).
-  Supabase·GitHub·LLM으로 보내지 않는다 (AGENTS.md 0-3).
+- 품목·식품유형은 키워드가 된다. 원산지를 적으면 키워드마다 그 원산지를 붙이고, 비우면 전 국가.
+- 해외 제조사는 제조사 규칙(1순위)에, 키워드는 Customer.words에 둔다.
+- 계약 고객사(드라이브·샘플)를 고르면 base_id에 그 ID를 두고 그 고객사에 덧붙인다
+  (customers.load_customers). 고르지 않으면 새 화주. ID는 가명(M001…).
+- 저장: 구글 드라이브 고객사 폴더의 등록 파일이 기준(match/customer_drive.py).
+  이 PC의 data/ 파일은 사본이자 대기열이다. 드라이브에 못 올리면 pending으로 두고 다시 올린다.
+  실명은 드라이브와 이 PC에만 둔다. Supabase·GitHub·LLM으로 보내지 않는다 (AGENTS.md 0-3).
 """
 
 import json
 import re
+import time
+from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.b1_select.food_type.country import normalize_country
 from app.b1_select.food_type.normalize import normalize_food_type
-from app.b1_select.match.customers import Customer, Keyword
+from app.b1_select.match import customer_drive
+from app.b1_select.match.customers import Customer, Keyword, folder_id
 from app.core.config import get_settings
 
 FILE_NAME = "b1_customers_manual.json"
 ID_PREFIX = "M"
+PULL_SEC = 300  # 드라이브에서 다시 읽는 간격
+LOCAL_ONLY = "드라이브 고객사 폴더가 설정되지 않아 이 PC에만 저장"
 
 
-class ManualCustomer(BaseModel):
-    customer_id: str
-    display_name: str
-    products: str
-    base_id: str | None = None
+class Domain(StrEnum):
+    food = "food"  # 식품(가공식품)
+    agri = "agri"  # 농·임·수·축산물
+    additive = "additive"  # 식품첨가물
+    container = "container"  # 기구·용기·포장
 
 
 class ManualInput(BaseModel):
     display_name: str
-    products: str
+    products: str = ""
     base_id: str | None = None  # 계약 고객사 ID (없으면 새 화주)
+    domain: Domain | None = None
+    food_types: list[str] = Field(default_factory=list)
+    origins: list[str] = Field(default_factory=list)  # 비우면 전 국가
+    makers: list[str] = Field(default_factory=list)  # 해외 제조사
+    words: list[str] = Field(default_factory=list)  # 그 밖의 키워드
+
+
+class ManualCustomer(ManualInput):
+    customer_id: str
+
+
+class StoreStatus(BaseModel):
+    where: str  # "drive" | "local" (드라이브 폴더가 설정되지 않음)
+    pending: bool  # 이 PC에만 있고 드라이브에 아직 못 올림
+    message: str = ""
+    synced_at: str | None = None
+    file_name: str = customer_drive.FILE_NAME
 
 
 class ManualError(ValueError):
     pass
+
+
+_last_pull = 0.0
 
 
 def store_path() -> Path:
@@ -78,29 +109,108 @@ def parse_products(text: str) -> list[Keyword]:
     return out
 
 
-def _read() -> list[ManualCustomer]:
+def keywords_of(r: ManualInput) -> list[Keyword]:
+    base = parse_products(r.products)
+    for f in r.food_types:
+        food = normalize_food_type(f)
+        if food and all(k.food_type != food for k in base):
+            base.append(Keyword(food_type=food))
+    origins = [o for o in (normalize_country(x) for x in r.origins) if o]
+    if not origins:
+        return base
+    return [k.model_copy(update={"origin_country": o}) for k in base for o in origins]
+
+
+# ── 저장 (이 PC 사본 + 드라이브) ─────────────────────────────
+
+
+def _state() -> dict[str, Any]:
     p = store_path()
     if not p.exists():
-        return []
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return [ManualCustomer.model_validate(r) for r in data.get("customers", [])]
+        return {"customers": []}
+    data: dict[str, Any] = json.loads(p.read_text(encoding="utf-8"))
+    return data
+
+
+def _save_state(rows: list[dict[str, Any]], **meta: Any) -> None:
+    p = store_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    body = {**{k: v for k, v in _state().items() if k != "customers"}, **meta, "customers": rows}
+    p.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _push(rows: list[dict[str, Any]]) -> None:
+    fid = folder_id()
+    if not fid:
+        _save_state(rows, pending=False, message=LOCAL_ONLY)
+        return
+    res = customer_drive.push(fid, rows)
+    meta: dict[str, Any] = {"pending": not res.ok, "message": res.message}
+    if res.ok:
+        meta["synced_at"] = _now()
+    _save_state(rows, **meta)
+
+
+def refresh(force: bool = False) -> None:
+    """드라이브 등록 파일을 이 PC 사본으로 받는다. 못 올린 변경(pending)이 있으면 먼저 올린다."""
+    global _last_pull
+    fid = folder_id()
+    if not fid or (not force and time.monotonic() - _last_pull < PULL_SEC):
+        return
+    _last_pull = time.monotonic()
+    st = _state()
+    local: list[dict[str, Any]] = st.get("customers", [])
+    if st.get("pending"):
+        _push(local)
+        return
+    rows, res = customer_drive.pull(fid)
+    if not res.ok:
+        _save_state(local, message=res.message)
+    elif rows is None:
+        if local:
+            _push(local)  # 드라이브에 아직 파일이 없으면 처음 올린다
+        else:
+            _save_state(local, pending=False, message=res.message)
+    else:
+        _save_state(rows, pending=False, message=res.message, synced_at=_now())
+
+
+def _read() -> list[ManualCustomer]:
+    refresh()
+    return [ManualCustomer.model_validate(r) for r in _state().get("customers", [])]
 
 
 def _write(rows: list[ManualCustomer]) -> None:
-    p = store_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    body = {"customers": [r.model_dump() for r in rows]}
-    p.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _push([r.model_dump(mode="json") for r in rows])
+
+
+def status() -> StoreStatus:
+    st = _state()
+    return StoreStatus(
+        where="drive" if folder_id() else "local",
+        pending=bool(st.get("pending")),
+        message=str(st.get("message", "")),
+        synced_at=st.get("synced_at"),
+    )
 
 
 def _to_customer(r: ManualCustomer) -> Customer:
     return Customer(
         customer_id=r.customer_id,
         display_name=r.display_name,
-        keywords=parse_products(r.products),
+        keywords=keywords_of(r),
+        makers=list(r.makers),
+        words=list(r.words),
         manual=True,
         products=r.products,
         base_id=r.base_id,
+        domain=r.domain.value if r.domain else None,
+        origins=list(r.origins),
+        food_types=list(r.food_types),
     )
 
 
@@ -108,13 +218,51 @@ def load() -> list[Customer]:
     return [_to_customer(r) for r in _read()]
 
 
+def _clean(xs: list[str]) -> list[str]:
+    out: list[str] = []
+    for x in (s.strip() for s in xs):
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
 def _check(body: ManualInput) -> ManualInput:
-    name, products = body.display_name.strip(), body.products.strip()
+    name = body.display_name.strip()
     if not name:
-        raise ManualError("화주 이름을 입력해 주세요.")
-    if not parse_products(products):
-        raise ManualError("품목을 입력해 주세요. 예) 주류(과실주, 위스키) 또는 냉동새우")
-    return ManualInput(display_name=name, products=products, base_id=body.base_id or None)
+        raise ManualError("고객사(화주) 이름을 입력해 주세요.")
+    out = body.model_copy(
+        update={
+            "display_name": name,
+            "products": body.products.strip(),
+            "base_id": body.base_id or None,
+            "food_types": _clean(body.food_types),
+            "origins": _clean(body.origins),
+            "makers": _clean(body.makers),
+            "words": _clean(body.words),
+        }
+    )
+    if not (keywords_of(out) or out.makers or out.words):
+        raise ManualError("키워드(또는 품목)를 하나 이상 입력해 주세요. 예) 전분, 옥수수")
+    return out
+
+
+def add_words(body: ManualInput) -> Customer:
+    """[키워드 추가] 팝업: 같은 고객사 등록에 키워드를 더한다.
+
+    같은 고객사 = 계약 고객사면 같은 base_id, 새 고객사면 같은 이름. 등록이 없으면 새로 만든다.
+    이미 있는 키워드는 다시 넣지 않는다.
+    """
+    body = _check(body)
+    for r in _read():
+        same = (
+            r.base_id == body.base_id
+            if body.base_id
+            else (not r.base_id and r.display_name == body.display_name)
+        )
+        if same:
+            merged = r.model_copy(update={"words": _clean([*r.words, *body.words])})
+            return update(r.customer_id, ManualInput(**merged.model_dump(exclude={"customer_id"})))
+    return add(body)
 
 
 def add(body: ManualInput) -> Customer:

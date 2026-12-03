@@ -52,5 +52,10 @@ def food_type_only_reason(food_type: str, customer: str, origin_known: bool = Tr
     return f"식품유형 '{food_type}'만 일치({origin}) ({customer}) · 검토 필요"
 
 
+def keyword_reason(word: str, where: str, customer: str) -> str:
+    """담당자가 더한 키워드 (rules/keyword.py). 화면은 '담당자 키워드'로 시작하는지로 구분한다."""
+    return f"담당자 키워드 '{word}' 일치 ({where} · {customer}) · 검토 필요"
+
+
 def body_food_type_reason(food_type: str, customer: str) -> str:
     return f"본문에 '{food_type}' 언급 ({customer}) · 검토 필요"
