@@ -63,7 +63,9 @@ const TEXT = {
   reviewTitle: "📝 이번 주 항목 확인하기",
   reviewDesc: "관련·검토 필요·무관을 확인하고 고칩니다. ✔ 관련만 메일 탭으로 넘어갑니다.",
   count: { relevant: "✔ 관련", review: "△ 검토 필요", irrelevant: "✖ 무관", laws: "📜 법령(메일로)" },
-  left: (n: number) => `검토 필요 ${n}건을 관련/무관으로 정해야 메일 탭으로 넘어갑니다`,
+  left: (n: number, laws: number) =>
+    [n ? `검토 필요 ${n}건을 관련/무관으로` : "", laws ? `법령 ${laws}건 확인 전 → [확인]` : ""].filter(Boolean).join(" · ") +
+    " 정해야 메일 탭으로 넘어갑니다",
   allDone: "✔ 확인할 항목 없음 · 메일 탭으로 넘어갈 수 있습니다",
   needRun: "① 수집·분석을 실행하면 여기에 정리됩니다.",
   unknownError: "처리 중 오류가 났습니다",
@@ -199,6 +201,7 @@ function Chip({ text, n, fg }: { text: string; n: number; fg: string }) {
 function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run | null; onOpen: () => void }) {
   const counts = data && run ? reviewCounts(data, run) : null;
   const left = counts ? counts.by.review_needed.length : 0;
+  const lawsWait = counts ? counts.lawsWait : 0;
   return (
     <BoardCard tag={TEXT.reviewTag} icon="📝" title={TEXT.reviewCard} style={{ minHeight: CARD_HEIGHT }}>
       {!counts ? (
@@ -212,8 +215,8 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
             <Chip text={TEXT.count.irrelevant} n={counts.by.irrelevant.length} fg={color.muted} />
             <Chip text={TEXT.count.laws} n={counts.lawsIn} fg={color.info} />
           </div>
-          <small style={{ fontWeight: 700, color: left > 0 ? color.warning : color.success }}>
-            {left > 0 ? `△ ${TEXT.left(left)}` : TEXT.allDone}
+          <small style={{ fontWeight: 700, color: left + lawsWait > 0 ? color.warning : color.success }}>
+            {left + lawsWait > 0 ? `△ ${TEXT.left(left, lawsWait)}` : TEXT.allDone}
           </small>
         </>
       )}
@@ -221,7 +224,7 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
         <button type="button" className="primary" disabled={!counts} onClick={onOpen} style={{ flex: 1, minWidth: 160 }}>
           {TEXT.open}
         </button>
-        {counts && <GoDrafts left={left} />}
+        {counts && <GoDrafts left={left} laws={lawsWait} />}
       </div>
     </BoardCard>
   );
