@@ -25,7 +25,7 @@ def make_drafts(
     try:
         return service.generate(run_id, token, source)
     except B1Unavailable as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 
 
 @router.get("/runs/{run_id}/drafts", response_model=list[MailDraft])

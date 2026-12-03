@@ -109,6 +109,23 @@ def count(table: str, run_id: int) -> int:
 # ── 현황·단계 바 건수 (C-06) ─────────────────────────
 
 KEY_FIELDS = ("product_name_ko", "food_type_raw", "origin_country", "maker", "violation")
+# '확인 필요' 빈칸은 메일로 가는 '관련' 항목만, 그 자료에 원래 있는 칸만 센다 (12/3 KHW).
+# 부적합은 다섯 칸 모두, 검사지시는 위반 내역이 없는 자료라 그 칸을 빼고,
+# 법령·정책 소식·기타는 이 칸들이 없는 자료라 세지 않는다 (매주 배너가 뜨던 문제).
+FIELDS_BY_CATEGORY: dict[str, tuple[str, ...]] = {
+    "unfit": KEY_FIELDS,
+    "inspection_order": tuple(f for f in KEY_FIELDS if f != "violation"),
+}
+
+
+def _empties_sql() -> str:
+    """관련 항목의 빈칸 수 (자료 종류별 칸만)."""
+    cat = "COALESCE(s.final_category, s.ai_category)"
+    cases = " ".join(
+        f"WHEN '{c}' THEN " + " + ".join(f"(e.{f} IS NULL OR e.{f} = '')" for f in fields)
+        for c, fields in FIELDS_BY_CATEGORY.items()
+    )
+    return f"CASE {cat} {cases} ELSE 0 END"
 
 
 class RunCounts(BaseModel):
@@ -133,7 +150,7 @@ class RunCounts(BaseModel):
 
 def run_counts(run_id: int) -> RunCounts:
     label = "COALESCE(s.final_label, s.ai_label)"
-    empties = " + ".join(f"(e.{f} IS NULL OR e.{f} = '')" for f in KEY_FIELDS)
+    empties = _empties_sql()
     q: dict[str, str] = {
         "raw_items": "SELECT COUNT(*) FROM raw_item WHERE run_id = :r",
         "collect_failed": "SELECT COUNT(*) FROM collect_log"
@@ -147,7 +164,8 @@ def run_counts(run_id: int) -> RunCounts:
         "extracted": "SELECT COUNT(*) FROM extracted_info e JOIN raw_item r ON r.id = e.item_id"
         " WHERE r.run_id = :r",
         "empty_fields": f"SELECT COALESCE(SUM({empties}), 0) FROM extracted_info e"
-        " JOIN raw_item r ON r.id = e.item_id WHERE r.run_id = :r",
+        " JOIN raw_item r ON r.id = e.item_id JOIN selection s ON s.item_id = e.item_id"
+        f" WHERE r.run_id = :r AND {label} = 'relevant'",
         "matches": "SELECT COUNT(*) FROM customer_match m JOIN raw_item r ON r.id = m.item_id"
         " WHERE r.run_id = :r AND COALESCE(m.final_matched, m.ai_matched) = 1",
         "laws": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r",

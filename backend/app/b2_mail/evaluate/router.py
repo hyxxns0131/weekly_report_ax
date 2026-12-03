@@ -34,7 +34,7 @@ def run_eval(
     except service.NoGolden as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except B1Unavailable as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 
 
 @router.get("/runs/{run_id}/eval", response_model=EvalResult | None)

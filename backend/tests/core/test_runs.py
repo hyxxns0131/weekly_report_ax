@@ -121,3 +121,45 @@ def test_notices_read_and_dismiss(client: TestClient, auth_headers: dict[str, st
 def test_notices_need_login(client: TestClient) -> None:
     assert client.get("/api/core/runs/1/notices").status_code == 401
     assert client.patch("/api/core/notices/law:1", json={"action": "read"}).status_code == 401
+
+
+def test_empty_fields_count_only_relevant_and_fields_of_that_kind(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """'확인 필요' 빈칸: 관련 항목만, 그 자료에 원래 있는 칸만 센다 (무관·법령 소식은 세지 않음)."""
+    from datetime import datetime
+
+    from app.core.schema import Category, ExtractedInfo, Label, RawItem, Selection, Source
+    from app.core.storage import repo
+
+    run_id = client.post(
+        "/api/core/runs", json={"reference_date": "2026-11-25"}, headers=auth_headers
+    ).json()["id"]
+
+    def add(n: int, label: Label, cat: Category, **fields: str) -> None:
+        iid = f"t:{run_id}:{n}"
+        repo.save_raw(
+            RawItem(
+                id=iid,
+                run_id=run_id,
+                source=Source.manual,
+                title="t",
+                body="b",
+                collected_at=datetime(2026, 11, 25, 9, 0),
+            )
+        )
+        repo.save_selection(Selection(item_id=iid, ai_label=label, ai_category=cat))
+        repo.save_extracted(ExtractedInfo(item_id=iid, **fields))
+
+    full = {
+        "product_name_ko": "가",
+        "food_type_raw": "나",
+        "origin_country": "다",
+        "maker": "라",
+        "violation": "마",
+    }
+    add(1, Label.relevant, Category.unfit, **{**full, "maker": ""})  # 부적합 빈칸 1
+    add(2, Label.relevant, Category.inspection_order, **{**full, "violation": ""})  # 세지 않는 칸
+    add(3, Label.relevant, Category.policy_news)  # 법령·정책 소식: 세지 않음
+    add(4, Label.irrelevant, Category.unfit)  # 무관: 세지 않음
+    assert local_db.run_counts(run_id).empty_fields == 1

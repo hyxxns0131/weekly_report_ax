@@ -25,3 +25,7 @@ export const setSectionOrder = (runId: number, order: SectionId[]) =>
     method: "PUT",
     body: JSON.stringify({ order }),
   });
+
+// b1 결과를 지금 쓸 수 있는지 (보고서는 만들지 않는다). blocked면 자료 선별에 '검토 필요'가 남아 있음 (b1 #86).
+export const getReportReady = (runId: number) =>
+  apiFetch<{ blocked: boolean; message: string | null }>(`/b2/runs/${runId}/report/ready`);
