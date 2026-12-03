@@ -24,6 +24,7 @@ import { ClassifyTable } from "./_components/ClassifyTable";
 import { CustomerCard, type DraftState } from "./_components/CustomerCard";
 import { ExtractPanel } from "./_components/ExtractPanel";
 import { HelpTip } from "./_components/HelpTip";
+import { KeywordPopup } from "./_components/KeywordPopup";
 import { buildLines, OneClickResult } from "./_components/OneClickResult";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
@@ -59,7 +60,9 @@ const TEXT = {
     ["review_needed", "검토 필요"],
     ["irrelevant", "무관"],
   ] as const,
+  keywords: "🔑 고객사 키워드 추가",
 };
+const KEYWORD_PARAM = "keywords"; // /collect/?keywords=1 → 키워드 팝업 (사이드바 링크용)
 
 function CollectBody({ run }: { run: Run }) {
   const [rows, setRows] = useState<ItemRow[] | null>(null);
@@ -258,6 +261,20 @@ export default function CollectPage() {
   const [customers, setCustomers] = useState<CustomerSetting[]>([]);
   const [drafts, setDrafts] = useState<Record<string, DraftState>>({});
   const [detailsKey, setDetailsKey] = useState(0);
+  const [keywordOpen, setKeywordOpen] = useState(false);
+
+  // 주소 /collect/?keywords=1 로 들어오면 키워드 팝업을 연다 (사이드바 링크용)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get(KEYWORD_PARAM)) setKeywordOpen(true);
+  }, []);
+  const closeKeywords = () => {
+    setKeywordOpen(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(KEYWORD_PARAM)) {
+      url.searchParams.delete(KEYWORD_PARAM);
+      window.history.replaceState(null, "", url.toString());
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -300,8 +317,14 @@ export default function CollectPage() {
 
   return (
     <>
-      <h1 style={{ margin: `0 0 ${space.md}px`, fontSize: 22 }}>{TEXT.title}</h1>
+      <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap", margin: `0 0 ${space.md}px` }}>
+        <h1 style={{ margin: 0, fontSize: 22, flex: 1 }}>{TEXT.title}</h1>
+        <button type="button" onClick={() => setKeywordOpen(true)}>{TEXT.keywords}</button>
+      </div>
       <AiStatusBar usage={TEXT.aiUsage} />
+      {keywordOpen && (
+        <KeywordPopup onClose={closeKeywords} onSaved={() => void getCustomers().then(setCustomers).catch(() => undefined)} />
+      )}
       <div
         style={{
           display: "grid",

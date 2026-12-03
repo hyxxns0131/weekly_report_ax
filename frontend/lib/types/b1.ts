@@ -74,12 +74,32 @@ export interface CustomerSetting {
   persona: string; // "(전기밥솥) 용기 회사" 화면 표시용
   base_id: string | null; // 화면 입력이 덧붙는 계약 고객사 ID
   virtual: boolean; // 시연용 가상 고객사 (화면에 "가상" 스티커)
+  domain: CustomerDomain | null; // 보고서용 고객사 등록의 분야
+  food_types: string[];
+  origins: string[]; // 비면 전 국가
+  words: string[]; // 그 밖의 키워드
 }
+
+export type CustomerDomain = "food" | "agri" | "additive" | "container";
 
 export interface ManualCustomerInput {
   display_name: string;
   products: string;
   base_id: string | null; // 계약 고객사를 고르면 그 ID, 새 화주면 null
+  domain: CustomerDomain | null;
+  food_types: string[];
+  origins: string[];
+  makers: string[]; // 해외 제조사
+  words: string[];
+}
+
+/** 보고서용 고객사 등록 저장 상태 (드라이브 기준, 이 PC 사본) */
+export interface CustomerStoreStatus {
+  where: "drive" | "local";
+  pending: boolean; // 드라이브에 아직 못 올림
+  message: string;
+  synced_at: string | null;
+  file_name: string;
 }
 
 export type ExtractedPatch = Partial<Omit<ExtractedInfo, "item_id" | "edited_fields">>;
