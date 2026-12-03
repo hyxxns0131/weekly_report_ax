@@ -40,6 +40,8 @@ const TEXT = {
   cancel: "취소",
   saving: "저장 중…",
   confirm: "✔ 확인",
+  confirmed: "✔ 확인함",
+  noSummary: "요지가 아직 없어요. [수정]에서 직접 써 주세요",
   saved: "✔ 저장했어요 · 담당자 확인으로 바뀌었어요. 메일 탭에서 보고서 조립을 다시 누르면 반영돼요.",
   editHint: "고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
@@ -179,9 +181,20 @@ function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: 
         >
           {TEXT.edit}
         </button>
-        {!law.final_summary && current.trim() && (
-          // 고치지 않고 지금 보이는 요지를 그대로 담당자 확인으로 저장 (12-03 KHW 요청)
-          <button type="button" className="primary" disabled={busy} onClick={() => void store(current)} style={{ fontSize: 12 }}>
+        {/* [확인]은 늘 [수정] 옆에. 고치지 않고 지금 보이는 요지를 그대로 담당자 확인으로 저장 (12-03 KHW 요청) */}
+        {law.final_summary?.trim() ? (
+          <button type="button" disabled style={{ fontSize: 12 }}>
+            {TEXT.confirmed}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !current.trim()}
+            title={current.trim() ? undefined : TEXT.noSummary}
+            onClick={() => void store(current)}
+            style={{ fontSize: 12 }}
+          >
             {busy ? TEXT.saving : TEXT.confirm}
           </button>
         )}
