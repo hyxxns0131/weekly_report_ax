@@ -1,7 +1,7 @@
 """섹션 3 오늘의 팁 (B2-07, RULES.md 12장). 근거 없는 팁은 넣지 않는다.
 
 - 근거 있음 = "근거:" 또는 "출처:"로 시작하는 줄 + 링크(http…)가 팁 글 안에 모두 있음.
-- 근거가 없으면 본문은 "해당 없음", 담당자 확인용(check_lines, 보고서 맨 끝)에 이유를 적는다.
+- 팁이 없거나 근거가 없으면 섹션을 뺀다(빈 글). 이유는 담당자 확인용(check_lines)에 적는다.
 - "최신본 확인 필요"가 남아 있으면 넣되 담당자 확인용에 알린다.
 - 문구는 config/b2/report.json의 "section3"에만 둔다.
 """
@@ -33,11 +33,14 @@ def _body(tip: str) -> list[str]:
     return [f"   - {lines[0].strip()}", *(f"     {ln.strip()}" for ln in lines[1:])]
 
 
-def render(tip: str | None, empty: str) -> str:
-    """본문만 만든다 (담당자용·고객사 메일 공통). 근거 없는 팁은 넣지 않는다."""
-    t = _text()
-    body = [f"   {t['intro']}", *_body(tip)] if tip and has_basis(tip) else [f"   {empty}"]
-    return "\n".join(body)
+def render(tip: str | None) -> str:
+    """본문만 만든다 (담당자용·고객사 메일 공통).
+
+    팁이 없거나 근거 없는 팁이면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 8번).
+    """
+    if not (tip and has_basis(tip)):
+        return ""
+    return "\n".join([f"   {_text()['intro']}", *_body(tip)])
 
 
 def check_lines(tip: str | None) -> list[str]:

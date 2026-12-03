@@ -6,7 +6,7 @@
 - 개정 요지는 담당자 수정본(final_summary)이 있으면 그것을, 없으면 AI 요약을 쓴다.
 - b1이 "새로 시행된 개정, 이미 보고한 것 제외"로 거른 목록은 본문에 모두 넣는다(누락 방지).
   사람이 봐야 하는 건 빼지 않고 담당자 확인용(check_lines, 보고서 맨 끝)에 함께 적는다.
-- 새 개정이 없는 주: "해당 없음" 문장. 담당자가 재안내 글을 저장했으면 그 글을 넣는다.
+- 새 개정이 없는 주: 담당자가 재안내 글을 저장했으면 그 글을 넣고, 없으면 섹션을 뺀다.
 - 게시판 법령 소식: 선별에서 '법령 개정'(관련·검토 필요)으로 분류됐지만 법령 개정 목록에
   같은 법령명이 없는 글은 빠지지 않게 화면 전용 확인 목록에 보여 준다(메일 글에는 넣지 않음).
 - 문구는 config/b2/report.json의 "section2"에만 둔다.
@@ -120,11 +120,12 @@ def check_lines(
     return out
 
 
-def render(changes: list[LawChange], empty: str, reannounce: str | None = None) -> str:
+def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines().
 
     - 새 개정이 있으면 개정 목록을 먼저 쓰고, 재안내 글이 있으면 그 아래에 후순위로 붙인다.
-    - 새 개정이 없으면 재안내 글만 (안내 문장과 함께), 둘 다 없으면 "해당 없음".
+    - 새 개정이 없으면 재안내 글만 (안내 문장과 함께).
+    - 둘 다 없으면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 9번).
     """
     t = _text()
     again = [f"   {ln}" for ln in reannounce.splitlines()] if reannounce else []
@@ -135,5 +136,5 @@ def render(changes: list[LawChange], empty: str, reannounce: str | None = None) 
     elif again:
         body = [f"   {t['reannounce_intro']}", *again]
     else:
-        body = [f"   {empty}"]
+        return ""
     return "\n".join(body)

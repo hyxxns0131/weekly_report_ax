@@ -9,14 +9,16 @@
 - 예전에 만든 초안의 고객사가 다시 만들 때 대상에서 빠지면, 초안은 지우지 않고
   [대상 제외] 경고를 붙이고 승인을 푼다. 이 경고가 있으면 승인할 수 없다.
   다시 대상이 되면 초안을 다시 만들 때 경고가 사라진다.
-- 섹션 2·3은 담당자 메일과 같다 (새 개정이 없는 주의 재안내 글 포함).
+- 법령·검역 정보 섹션은 담당자 메일과 같다 (새 개정이 없는 주의 재안내 글 포함).
+- 섹션 순서·빈 섹션 빼기·번호는 담당자 메일과 같은 규칙(report/service.compose).
+  그 고객사에 부적합이 없으면 부적합 섹션도 뺀다.
 - 머리말·맺음말 문구는 config/b2/mail.json의 customer_body에서만 고친다.
 """
 
 from typing import Any
 
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
-from app.b2_mail.report.service import ReportOut, config
+from app.b2_mail.report.service import ReportOut, compose, config, section_order
 from app.core.schema import MailDraft, SelectedItem
 
 
@@ -71,17 +73,22 @@ def body(
 
         cfg = mail_config()
     rcfg = config()
-    t = rcfg["section_titles"]
     m = cfg["customer_body"]
     items = related_items(out, customer_id)
-    s1 = section1_unfit.render(
-        items, {}, rcfg["empty_section1_customer"], show_customers=False, customer_id=customer_id
-    )
-    s2 = section2_law.render(out.report.section2_items, rcfg["empty_section2"], reannounce)
-    s3 = section3_tip.render(out.report.section3_tip, rcfg["empty_section3"])
+    bodies = {
+        "unfit": section1_unfit.render_unfit(
+            items, {}, "", show_customers=False, customer_id=customer_id
+        ),
+        "inspection": section1_unfit.render_inspection(items, {}, show_customers=False),
+        "law": section2_law.render(out.report.section2_items, reannounce),
+        "tip": section3_tip.render(out.report.section3_tip),
+    }
+    if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
+        bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
+    sections = compose(bodies, out.section_order or section_order(None, rcfg), rcfg)
     head = "\n".join([m["greeting"], m["intro"]])
     tail = "\n".join([m["notice"], m["closing"]])
-    return "\n\n".join([head, f"{t[0]}\n{s1}", f"{t[1]}\n{s2}", f"{t[2]}\n{s3}", tail])
+    return "\n\n".join([head, sections, tail])
 
 
 DROPPED_MARK = "[대상 제외]"  # 이 표시가 붙은 초안은 승인할 수 없다 (send/approve.py)

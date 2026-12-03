@@ -35,7 +35,7 @@ def test_report_and_drafts(
     assert rep.status_code == 200, rep.text
     text = rep.json()["text"]
     assert "테스트 위스키" in text
-    assert "해당 없습니다" in text  # 섹션 2 법령 없음 → 해당 없음
+    assert "주간 법령 개정 소식" not in text and "해당 없습니다" not in text  # 법령 없음 → 섹션 뺌
 
     drafts = client.post(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
     kinds = sorted((d["kind"], d["customer_id"] or "") for d in drafts)

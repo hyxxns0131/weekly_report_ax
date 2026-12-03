@@ -1,38 +1,52 @@
 {
-  "_note": "보고서 섹션 이름과 '해당 없음' 문구 (KHW). 문구는 여기서만 고친다 (DESIGN.md 10-3). section1_period는 담당자용 보고서 섹션 1 제목 뒤에만 붙는다.",
-  "section_titles": ["1. 수입식품 부적합·통관단계 검사지시", "2. 주간 법령 개정 소식", "3. 주간 검역 정보 안내"],
+  "_note": "보고서 섹션 이름과 문구 (KHW). 문구는 여기서만 고친다 (DESIGN.md 10-3). 섹션은 상자 4개: 부적합은 늘 맨 위, 나머지는 담당자가 정한 순서(없으면 section_order_default). 내용이 없는 섹션은 통째로 빼고 번호를 다시 매긴다(과거 메일 10통). section1_period는 담당자용 부적합 섹션 제목 뒤에만 붙는다.",
+  "section_names": {
+    "unfit": "수입식품 부적합 내역",
+    "inspection": "통관단계 검사지시 안내",
+    "law": "주간 법령 개정 소식",
+    "tip": "주간 검역 정보 안내"
+  },
+  "section_fixed_first": "unfit",
+  "section_order_default": ["unfit", "inspection", "law", "tip"],
   "section1_period": " (부적합일자 : {start}~{end})",
-  "check_section_labels": ["1. 부적합·검사지시", "2. 법령 개정", "3. 검역 정보 안내"],
+  "check_section_labels": ["부적합·검사지시", "법령 개정", "검역 정보 안내"],
   "empty_section1": "이번 주 해당 없음.",
   "empty_section1_customer": "이번 주 귀사 품목 관련 부적합·검사지시는 해당 없습니다.",
-  "empty_section2": "이번 주 새로 시행된 관련 법령 개정 사항은 해당 없습니다.",
-  "empty_section3": "이번 주 해당 없음.",
   "section1": {
-    "_note": "섹션 1 문구. 말투는 실제 예시(11월 4주차 메일)를 따른다. '관련 있을 수 있다'로 쓴다 (RULES.md 11-2).",
+    "_note": "부적합 섹션 문구. 말투는 과거 메일(최신 양식)을 따른다. 표 칸은 과거 메일 순서 + 부적합일자·출처 칸(RULES.md 12장, KHS 확인 전까지 유지).",
     "intro": [
-      "이번 보고 기간에 고객사 수입 이력이 있는 품목과 비슷한 다른 수입사 제품의 부적합 내역을 안내드립니다.",
-      "같은 제조사이거나 같은 원산지의 비슷한 식품유형을 수입하는 고객사는 주의가 필요합니다."
+      "지난주, 고객사에서 수입이력이 있는 식품유형과 유사한 다른 수입사 제품들의 부적합 내역을 안내드리오니,",
+      "동일 원산지의 유사 품목을 수입하시는 관련 화주께서는 참고 부탁드립니다."
     ],
     "source_unfit": "출처: 수입식품정보마루 → 수입식품부적합 목록 https://impfood.mfds.go.kr/CFCEE01F01/getList",
-    "source_inspection": "출처: 수입식품정보마루 → 통관단계 검사지시 https://impfood.mfds.go.kr/CFCII02F01",
     "same_maker_mark": "【같은 제조사】",
     "same_maker_mark_customer": "【귀사 수입 이력과 같은 제조사】",
-    "table_columns": ["부적합일자", "제조국가", "제조/수출회사", "식품유형/품목명", "위반 내역", "관련 화주", "출처"],
+    "table_columns": ["부적합일자", "제조국가", "제조/수출회사", "식품유형/품목명", "위반 내역 (부적합 사유)", "관련 화주", "출처"],
     "table_customer_column": "관련 화주",
-    "inspection_labels": {
-      "period": "가. 검사기간",
-      "customers": "나. 관련화주",
-      "targets": "다. 대상 품목 및 검사항목",
-      "targets_customer_mail": "나. 대상 품목 및 검사항목"
-    },
-    "group_related": "우리 고객사 관련 부적합",
-    "group_inspection": "통관단계 검사지시 안내",
-    "group_unfit": "부적합",
     "group_other": "그 밖의 관련 소식",
     "group_unconfirmed": "고객사 판단 확인 전 · 고객사 판단 화면(/customers)에서 [유지] 또는 [제외]를 눌러 주세요",
     "group_unmatched_unfit": "고객사와 맞지 않은 부적합",
     "group_unmatched_inspection": "고객사와 맞지 않은 검사지시 · 김장철·명절처럼 넓은 지시는 본문으로 옮겨 주세요",
     "group_review": "검토 필요 · 선별 확인 후 반영"
+  },
+  "inspection": {
+    "_note": "통관단계 검사지시 섹션 문구 (과거 메일 1·3·5·8·9번 양식). 기간: 원문 날짜 그대로 → 시작일만 있으면 until → 둘 다 없으면 open + 화면 확인 줄. 날짜는 만들지 않는다(AGENTS.md 0-6).",
+    "intro": "수입 검역 시 검사 정보가 있어 안내드립니다.",
+    "source": "출처: 수입식품정보마루 → 통관단계 검사지시 https://impfood.mfds.go.kr/CFCII02F01",
+    "labels": {
+      "period": "1) 검사기간",
+      "targets": "2) 검사 대상 및 항목",
+      "customers": "3) 관련화주"
+    },
+    "target_columns": ["원산지", "대상식품", "검사항목"],
+    "period_until": "{start} ~ 별도 해제 시까지",
+    "period_open": "별도 해제 시 까지 (매 수입건 마다)",
+    "no_customer": "해당 제품을 수입하는 고객사는 없습니다.",
+    "footer": [
+      "* 검사기간 내에 접수되는 상기 검사대상 품목은 일체 정밀검사가 진행되오니 참고 부탁드립니다.",
+      "* 검사는 식약처와 사설기관 중 선택하시어 진행 가능하며, 사설기관은 검사가 조금 더 빠르지만 검사비용이 발생합니다."
+    ],
+    "check_open_period": "검사기간이 원문에 없는 검사지시 · '별도 해제 시 까지 (매 수입건 마다)'로 적었어요. 원문(출처 링크)에서 맞는지 확인해 주세요"
   },
   "section2": {
     "_note": "섹션 2 문구 (RULES.md 11-3). lookback_days는 b1 law/new_in_force.py의 LOOKBACK_DAYS와 같게 둔다.",
@@ -43,15 +57,15 @@
     "check_unconfirmed":"요약을 담당자가 아직 확인하지 않은 개정 (AI 요약 그대로)",
     "check_mismatch": "법령 API ↔ 식약처 공문 대조 불일치",
     "check_window": "시행일이 비었거나 보고 기간 밖인 개정",
-    "check_reannounce_hint": "새로 시행된 개정이 없어요. 재안내할 지난 개정이 있으면 재안내 글을 입력해 주세요 (근거: 고시명·번호·조항·시행일·링크 함께)."
+    "check_reannounce_hint": "새로 시행된 개정이 없어 법령 섹션을 메일에서 뺐어요. 재안내할 지난 개정이 있으면 재안내 글을 입력해 주세요 (근거: 고시명·번호·조항·시행일·링크 함께)."
   },
   "section3": {
     "_note": "섹션 3 오늘의 팁 문구 (RULES.md 12장: 근거 법령·고시·공전 항목 + 링크, 근거 없으면 쓰지 않는다).",
     "intro": "매주 검역 관련하여 참고하시면 좋은 정보들을 안내 드립니다.",
     "basis_markers": ["근거", "출처"],
     "latest_marker": "최신본 확인 필요",
-    "check_no_tip": "이번 주 팁이 없어요. 팁이 없는 주에 섹션 3을 뺄지 '해당 없음'으로 둘지는 SAMC 확인 필요.",
-    "check_no_basis": "팁에 근거(\"근거:\" 또는 \"출처:\" 줄과 링크)가 없어 넣지 않았어요. 근거를 확인해 붙인 뒤 다시 저장해 주세요.",
+    "check_no_tip": "이번 주 팁이 없어 검역 정보 섹션을 메일에서 뺐어요.",
+    "check_no_basis": "팁에 근거(\"근거:\" 또는 \"출처:\" 줄과 링크)가 없어 검역 정보 섹션을 뺐어요. 근거를 확인해 붙인 뒤 다시 저장해 주세요.",
     "check_latest": "팁 근거에 '최신본 확인 필요' 표시가 남아 있어요. 발송 전에 최신본을 확인해 주세요."
   }
 }

@@ -38,7 +38,14 @@ def _item(ws: WeeklySelection, key: str) -> SelectedItem:
 
 
 def _section1(text: str) -> str:
-    return text.split("2. 주간 법령 개정 소식")[0]
+    """법령 섹션 앞까지 (부적합 섹션 + 검사지시 섹션)."""
+    return text.split("주간 법령 개정 소식")[0]
+
+
+def _rows(text: str) -> int:
+    """부적합 표의 건수 (머리줄·구분줄 빼고, 들여쓰기 3칸 표만)."""
+    rows = [ln for ln in text.splitlines() if ln.startswith("   | ")]
+    return max(len(rows) - 1, 0)
 
 
 @pytest.fixture
@@ -58,22 +65,18 @@ def build(
     return _build
 
 
-def test_whole_empty_week_keeps_three_sections(build: Build) -> None:
-    """1. 항목·법령·팁이 모두 없는 주: 섹션 1·2·3 틀은 그대로, 내용은 모두 "해당 없음"."""
+def test_whole_empty_week_keeps_only_unfit_section(build: Build) -> None:
+    """1. 항목·법령·팁이 모두 없는 주: 부적합 섹션만 남고 "해당 없음", 나머지는 통째로 뺀다."""
     ws = _sample()
     ws.items, ws.law_changes = [], []
     out = build(ws)
     body = out.text
-    assert body.startswith("1. 수입식품 부적합·통관단계 검사지시 (부적합일자 : 11/16~11/22)\n")
-    assert "■ 우리 고객사 관련 부적합 (0건)\n     이번 주 해당 없음." in body
-    assert "■ 통관단계 검사지시 안내 (0건)\n     이번 주 해당 없음." in body
-    assert (
-        "2. 주간 법령 개정 소식\n   이번 주 새로 시행된 관련 법령 개정 사항은 해당 없습니다."
-        in body
-    )
-    assert "3. 주간 검역 정보 안내\n   이번 주 해당 없음." in body
+    assert body.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/22)\n")
+    assert body.endswith("\n   이번 주 해당 없음.")
+    for gone in ("통관단계 검사지시", "주간 법령 개정 소식", "주간 검역 정보 안내", "2. "):
+        assert gone not in body
     tail = out.check  # 화면 전용 확인 목록
-    assert "재안내 글을 입력해 주세요" in tail and "이번 주 팁이 없어요" in tail
+    assert "재안내 글을 입력해 주세요" in tail and "검역 정보 섹션을 메일에서 뺐어요" in tail
 
 
 def test_item_marked_irrelevant_by_staff_disappears(build: Build) -> None:
@@ -82,17 +85,17 @@ def test_item_marked_irrelevant_by_staff_disappears(build: Build) -> None:
     _item(ws, "unfit-1").selection.final_label = Label.irrelevant
     out = build(ws)
     assert "샘플 위스키" not in out.text and "샘플 위스키" not in out.check
-    assert "■ 우리 고객사 관련 부적합 (1건)" in out.text
+    assert _rows(out.text.split("통관단계 검사지시")[0]) == 1
 
 
 def test_category_changed_by_staff_moves_group(build: Build) -> None:
-    """3. AI는 '부적합', 담당자는 '검사지시' → 검사지시 묶음으로 옮겨 간다."""
+    """3. AI는 '부적합', 담당자는 '검사지시' → 검사지시 섹션으로 옮겨 간다."""
     ws = _sample()
     _item(ws, "unfit-2").selection.final_category = Category.inspection_order
     s1 = _section1(build(ws).text)
-    assert "■ 우리 고객사 관련 부적합 (1건)" in s1
-    assert "■ 통관단계 검사지시 안내 (2건)" in s1
-    assert s1.index("■ 통관단계 검사지시 안내") < s1.index("# [가상] 과실주 부적합")
+    unfit, insp = s1.split("2. 통관단계 검사지시 안내")
+    assert _rows(unfit) == 1
+    assert insp.count("   # ") == 2 and "# [가상] 과실주 부적합" in insp
 
 
 def test_customer_added_by_staff_goes_to_body_and_mail(build: Build) -> None:

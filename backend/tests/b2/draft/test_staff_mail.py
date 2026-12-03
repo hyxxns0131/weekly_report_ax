@@ -33,8 +33,9 @@ def test_staff_body_follows_real_mail_layout(
     assert body.startswith(head)
     assert "주차 수입식품 검역 관련하여, 주요한 정보를 안내드립니다.\n\n1. 수입식품" in body
     assert body.endswith("\n\n감사합니다.")
-    assert body.index("1. 수입식품") < body.index("2. 주간 법령 개정 소식")
-    assert body.index("2. 주간 법령 개정 소식") < body.index("3. 주간 검역 정보 안내")
+    assert body.index("1. 수입식품 부적합 내역") < body.index("2. 통관단계 검사지시 안내")
+    assert body.index("2. 통관단계 검사지시 안내") < body.index("3. 주간 법령 개정 소식")
+    assert "주간 검역 정보 안내" not in body  # 샘플은 팁이 없는 주 → 섹션을 뺀다
 
 
 def test_check_counts_go_to_warnings_not_body(

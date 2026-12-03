@@ -1,5 +1,8 @@
-"""B2-01 주간 보고서 조립. 섹션 1~3 고정 틀, 내용이 없으면 "해당 없음" (RULES.md 11-5).
+"""B2-01 주간 보고서 조립 (과거 메일 10통 형식).
 
+- 섹션은 상자 4개: 부적합(unfit) · 통관단계 검사지시(inspection) · 법령(law) · 검역 정보(tip).
+  부적합은 늘 맨 위, 나머지는 담당자가 정한 순서(section_order, 없으면 report.json 기본값).
+  내용이 없는 섹션은 통째로 빼고, 남은 섹션에 1. 2. 3. 번호를 순서대로 붙인다(compose).
 - 각 섹션 파일은 본문(render)과 담당자 확인 목록(check_lines)을 따로 돌려준다.
 - text = 메일로 나가는 본문(섹션 1~3)만. 확인 목록은 text에 넣지 않고 check 칸에 따로 담는다.
   check는 보고서 화면(ReportPreview)에만 보이고 메일 초안에는 들어가지 않는다.
@@ -28,11 +31,48 @@ class ReportOut(BaseModel):
     review_needed: int
     customer_names: dict[str, str]
     check: str = ""  # 화면 전용 확인 목록 (메일 초안에 넣지 않는다)
+    section_order: list[str] = []  # 이번 조립에 쓴 섹션 순서 (빠진 섹션 포함, 화면 상자 순서)
+    # 메일에 들어간 섹션만 키로 둔다 (값 = 건수). 키가 없으면 내용이 없어 메일에서 빠진 섹션.
+    section_counts: dict[str, int] = {}
 
 
 def config() -> dict[str, Any]:
     data: dict[str, Any] = json.loads(REPORT_JSON.read_text(encoding="utf-8"))
     return data
+
+
+def section_order(order: list[str] | None, cfg: dict[str, Any] | None = None) -> list[str]:
+    """담당자 순서를 다듬는다: 모르는 이름·중복은 빼고, 빠진 섹션은 기본 순서대로 뒤에 붙이고,
+    고정 섹션(부적합)은 늘 맨 앞."""
+    cfg = cfg or config()
+    default: list[str] = list(cfg["section_order_default"])
+    first: str = cfg["section_fixed_first"]
+    out: list[str] = []
+    for sid in [*(order or []), *default]:
+        if sid in default and sid not in out and sid != first:
+            out.append(sid)
+    return [first, *out]
+
+
+def compose(
+    bodies: dict[str, str],
+    order: list[str],
+    cfg: dict[str, Any] | None = None,
+    suffix: dict[str, str] | None = None,
+) -> str:
+    """섹션을 순서대로 잇는다. 빈 섹션은 빼고 남은 섹션에 1. 2. 3. 번호를 붙인다.
+
+    suffix: 제목 뒤에 붙일 글 (예: 부적합 제목 뒤 "(부적합일자 : …)").
+    """
+    cfg = cfg or config()
+    names: dict[str, str] = cfg["section_names"]
+    parts: list[str] = []
+    for sid in order:
+        body = bodies.get(sid, "")
+        if body:
+            title = f"{len(parts) + 1}. {names[sid]}{(suffix or {}).get(sid, '')}"
+            parts.append(f"{title}\n{body}")
+    return "\n\n".join(parts)
 
 
 def _mmdd(d: date) -> str:
@@ -80,38 +120,55 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         section3_tip=tip,
     )
     review = sum(1 for i in ws.items if section1_unfit.label_of(i) == Label.review_needed)
-    t = cfg["section_titles"]
     period = (ws.period_start, ws.period_end)
-    title1 = t[0] + cfg["section1_period"].format(
-        start=_mmdd(ws.period_start), end=_mmdd(ws.period_end)
-    )
-    sections = [
-        f"{title1}\n" + section1_unfit.render(report.section1_items, names, cfg["empty_section1"]),
-        f"{t[1]}\n" + section2_law.render(report.section2_items, cfg["empty_section2"], reannounce),
-        f"{t[2]}\n{section3_tip.render(tip, cfg['empty_section3'])}",
-    ]
+    order = section_order(saved.get("section_order"), cfg)
+    items = report.section1_items
+    bodies = {
+        "unfit": section1_unfit.render_unfit(items, names, cfg["empty_section1"]),
+        "inspection": section1_unfit.render_inspection(items, names),
+        "law": section2_law.render(report.section2_items, reannounce),
+        "tip": section3_tip.render(tip),
+    }
+    suffix = {
+        "unfit": cfg["section1_period"].format(
+            start=_mmdd(ws.period_start), end=_mmdd(ws.period_end)
+        )
+    }
     checks = [
-        section1_unfit.check_lines(
-            report.section1_items, names, section1_unfit.pick_review(ws.items)
-        ),
+        section1_unfit.inspection_check_lines(items)
+        + section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
         section2_law.check_lines(report.section2_items, period, reannounce, _board_law(ws), names),
         section3_tip.check_lines(tip),
     ]
-    text = "\n\n".join(sections)
+    text = compose(bodies, order, cfg, suffix)
     check = _check_text(cfg, checks)
+    counts = {
+        "unfit": len(section1_unfit.body_unfit(items)),
+        "inspection": len(section1_unfit.body_inspection(items)),
+        "law": len(report.section2_items) + (1 if reannounce else 0),
+        "tip": 1,
+    }
+    present = {sid: n for sid, n in counts.items() if bodies.get(sid)}
     repo.save_report(
         run_id,
         {
             **report.model_dump(mode="json"),
             "tip": tip,
             "reannounce": reannounce,
+            **({"section_order": saved["section_order"]} if saved.get("section_order") else {}),
             "text": text,
             "check": check,
             **({"archive": archive} if archive else {}),
         },
     )
     out = ReportOut(
-        report=report, text=text, review_needed=review, customer_names=names, check=check
+        report=report,
+        text=text,
+        review_needed=review,
+        customer_names=names,
+        check=check,
+        section_order=order,
+        section_counts=present,
     )
     return out, ws
 
@@ -133,6 +190,21 @@ def get_reannounce(run_id: int) -> str | None:
     """저장해 둔 재안내 글 (화면이 다시 열려도 글상자에 채우려고 읽는다)."""
     text = (repo.get_report(run_id) or {}).get("reannounce")
     return str(text) if text else None
+
+
+def get_section_order(run_id: int) -> list[str]:
+    """저장해 둔 섹션 순서 (없으면 기본 순서). 화면 상자 순서."""
+    return section_order((repo.get_report(run_id) or {}).get("section_order"))
+
+
+def set_section_order(run_id: int, order: list[str]) -> list[str]:
+    """담당자가 끌어서 바꾼 섹션 순서를 저장한다 (부적합은 늘 맨 앞). 다시 조립하면 반영."""
+    clean = section_order(order)
+    saved = repo.get_report(run_id) or {}
+    saved["section_order"] = clean
+    _unconfirm(saved)
+    repo.save_report(run_id, saved)
+    return clean
 
 
 def set_reannounce(run_id: int, text: str | None) -> None:
