@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
 import { setLabel } from "../../../lib/api/b1/classify";
+import { saveLaw } from "../../../lib/api/b1/law";
 import type { AiSummary, ItemRow, OneClickData } from "../../../lib/types/b1";
 import { AiSummaryBox, plainText } from "./AiSummaryBox";
 import type { Label, LawChange, Run } from "../../../lib/types/core";
@@ -32,6 +33,12 @@ const TEXT = {
   lawOut: "기간 밖 · 보내지 않음",
   lawNone: "이번 보고 기간 법령 개정 없음",
   effective: "시행",
+  promulgated: "공포·고시",
+  edit: "✏️ 요지 고치기",
+  save: "저장",
+  cancel: "취소",
+  saving: "저장 중…",
+  editHint: "고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
   bulkRelevant: (n: number) => `△ ${n}건 모두 ✔ 관련으로`,
   bulkIrrelevant: (n: number) => `△ ${n}건 모두 ✖ 무관으로`,
@@ -130,7 +137,61 @@ function Section({
   );
 }
 
-function Laws({ laws, run, summaries, summarizing }: { laws: LawChange[]; run: Run; summaries: Summaries; summarizing: boolean }) {
+/** 법령 요지 고치기 (예전 /law 화면 LawDetail에서 옮김). final_summary로 저장, AI 값은 그대로 둔다. */
+function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: string; onChanged: () => Promise<void> }) {
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (text === null) {
+    return (
+      <button type="button" onClick={() => setText(current)} style={{ justifySelf: "start", fontSize: 12 }}>
+        {TEXT.edit}
+      </button>
+    );
+  }
+  const save = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await saveLaw(law.id, { final_summary: text.trim() });
+      await onChanged();
+      setText(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: "grid", gap: space.xs }}>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} style={{ width: "100%", boxSizing: "border-box" }} />
+      <small style={{ color: color.muted }}>{TEXT.editHint}</small>
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
+        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={save}>
+          {busy ? TEXT.saving : TEXT.save}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setText(null)}>
+          {TEXT.cancel}
+        </button>
+        {err && <small style={{ color: color.danger }}>{err}</small>}
+      </div>
+    </div>
+  );
+}
+
+function Laws({
+  laws,
+  run,
+  summaries,
+  summarizing,
+  onChanged,
+}: {
+  laws: LawChange[];
+  run: Run;
+  summaries: Summaries;
+  summarizing: boolean;
+  onChanged: () => Promise<void>;
+}) {
   return (
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
@@ -162,7 +223,8 @@ function Laws({ laws, run, summaries, summarizing }: { laws: LawChange[]; run: R
                   {l.law_name ?? TEXT.missing} {l.change_type ?? ""}
                 </strong>
                 <small style={{ color: color.muted }}>
-                  {TEXT.effective} {l.effective_at ?? TEXT.missing}
+                  {TEXT.promulgated} {l.promulgated_at ?? TEXT.missing} · {TEXT.effective} {l.effective_at ?? TEXT.missing}
+                  {l.crosscheck_note ? ` · ${l.crosscheck_note}` : ""}
                 </small>
                 <small style={{ fontWeight: 700, color: inside ? color.success : color.muted }}>{inside ? TEXT.lawIn : TEXT.lawOut}</small>
               </div>
@@ -173,11 +235,55 @@ function Laws({ laws, run, summaries, summarizing }: { laws: LawChange[]; run: R
                 original={[l.ai_summary, plainText(l.articles)].filter(Boolean).join("\n\n")}
                 url={l.source_url}
               />
+              <LawSummaryEdit
+                law={l}
+                current={l.final_summary ?? summaries[l.id]?.text ?? l.ai_summary ?? ""}
+                onChanged={onChanged}
+              />
             </div>
           );
         })}
       </div>
     </section>
+  );
+}
+
+/** 판정별 항목 묶음과 메일로 넘어갈 법령 수 (카드 요약도 씀) */
+export function reviewCounts(data: OneClickData, run: Run): { by: Record<Label, ItemRow[]>; lawsIn: number } {
+  const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
+  for (const r of data.items) {
+    const l = labelOf(r);
+    if (l) by[l].push(r);
+  }
+  return { by, lawsIn: data.laws.filter((l) => lawInPeriod(l, run)).length };
+}
+
+/** ③ 보고서·메일 만들기. 검토 필요가 남아 있으면 잠근다 (backend result.py도 409). */
+export function GoDrafts({ left }: { left: number }) {
+  if (left === 0) {
+    return (
+      <Link href="/drafts/" className="primary" style={{ marginLeft: "auto", fontWeight: 700 }}>
+        {TEXT.goDrafts}
+      </Link>
+    );
+  }
+  return (
+    <span
+      aria-disabled="true"
+      title={TEXT.blocked(left)}
+      style={{
+        marginLeft: "auto",
+        fontWeight: 700,
+        padding: "7px 16px",
+        borderRadius: 10,
+        border: `1px solid ${color.border}`,
+        color: color.muted,
+        background: color.surface,
+        cursor: "not-allowed",
+      }}
+    >
+      🔒 {TEXT.goDrafts}
+    </span>
   );
 }
 
@@ -187,34 +293,39 @@ export function ReviewBoard({
   onChanged,
   summaries,
   summarizing,
+  bare = false,
 }: {
   data: OneClickData;
   run: Run;
   onChanged: () => Promise<void>;
   summaries: Summaries;
   summarizing: boolean;
+  bare?: boolean; // 팝업 안: 제목은 팝업이 보이고 바깥 상자 없음
 }) {
   const more = { summaries, summarizing };
-  const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
-  for (const r of data.items) {
-    const l = labelOf(r);
-    if (l) by[l].push(r);
-  }
-  const lawsIn = data.laws.filter((l) => lawInPeriod(l, run)).length;
+  const { by, lawsIn } = reviewCounts(data, run);
   const left = by.review_needed.length;
 
   return (
     <div
-      style={{
-        marginTop: space.lg,
-        padding: space.lg,
-        background: color.background,
-        border: `1px solid ${color.border}`,
-        borderRadius: 16,
-      }}
+      style={
+        bare
+          ? undefined
+          : {
+              marginTop: space.lg,
+              padding: space.lg,
+              background: color.background,
+              border: `1px solid ${color.border}`,
+              borderRadius: 16,
+            }
+      }
     >
-      <small style={{ color: color.primary, fontWeight: 700 }}>{TEXT.step}</small>
-      <h2 style={{ margin: "2px 0 4px", fontSize: 20 }}>{TEXT.title}</h2>
+      {!bare && (
+        <>
+          <small style={{ color: color.primary, fontWeight: 700 }}>{TEXT.step}</small>
+          <h2 style={{ margin: "2px 0 4px", fontSize: 20 }}>{TEXT.title}</h2>
+        </>
+      )}
       <p style={{ margin: 0, color: color.muted }}>{TEXT.desc}</p>
 
       {/* 요약 줄: 무엇이 메일로 가는지, 남은 확인 */}
@@ -235,34 +346,12 @@ export function ReviewBoard({
         <small style={{ fontWeight: 700, color: left > 0 ? color.warning : color.success }}>
           {left > 0 ? `△ ${TEXT.left(left)}` : `✔ ${TEXT.allChecked}`}
         </small>
-        {left > 0 ? (
-          // 검토 필요가 남아 있으면 메일 탭으로 넘기지 않는다 (backend result.py도 409)
-          <span
-            aria-disabled="true"
-            title={TEXT.blocked(left)}
-            style={{
-              marginLeft: "auto",
-              fontWeight: 700,
-              padding: "7px 16px",
-              borderRadius: 10,
-              border: `1px solid ${color.border}`,
-              color: color.muted,
-              background: color.surface,
-              cursor: "not-allowed",
-            }}
-          >
-            🔒 {TEXT.goDrafts}
-          </span>
-        ) : (
-          <Link href="/drafts/" className="primary" style={{ marginLeft: "auto", fontWeight: 700 }}>
-            {TEXT.goDrafts}
-          </Link>
-        )}
+        <GoDrafts left={left} />
       </div>
 
       <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed={false} {...more} />
       <Section label="review_needed" rows={by.review_needed} data={data} onChanged={onChanged} collapsed={false} {...more} />
-      <Laws laws={data.laws} run={run} {...more} />
+      <Laws laws={data.laws} run={run} onChanged={onChanged} {...more} />
       <Section label="irrelevant" rows={by.irrelevant} data={data} onChanged={onChanged} collapsed {...more} />
     </div>
   );
