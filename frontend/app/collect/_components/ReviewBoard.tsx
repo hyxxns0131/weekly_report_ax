@@ -28,16 +28,19 @@ const TEXT = {
     irrelevant: { icon: "✖", title: "무관", hint: "보내지 않음 · 관련 고객사 없음 등. 펼쳐서 사유를 보고 바꿀 수 있습니다", empty: "없습니다." },
   } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string }>,
   laws: "📜 법령 개정",
-  lawHint: "보고 기간 안에 시행된 개정만 메일 탭으로 넘어갑니다",
-  lawIn: "메일로 보냄",
+  lawHint: "보고 기간 안에 시행된 개정 중 [✔ 확인] 또는 [✏️ 수정]·저장한 것만 메일 탭으로 넘어갑니다",
+  lawIn: "✔ 메일로 보냄",
+  lawWait: "확인 전 · 메일로 안 감",
   lawOut: "기간 밖 · 보내지 않음",
   lawNone: "이번 보고 기간 법령 개정 없음",
   effective: "시행",
   promulgated: "공포·고시",
-  edit: "✏️ 요지 고치기",
+  edit: "✏️ 수정",
   save: "저장",
   cancel: "취소",
   saving: "저장 중…",
+  confirm: "✔ 확인",
+  saved: "✔ 저장했어요 · 담당자 확인으로 바뀌었어요. 메일 탭에서 보고서 조립을 다시 누르면 반영돼요.",
   editHint: "고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
   bulkRelevant: (n: number) => `△ ${n}건 모두 ✔ 관련으로`,
@@ -55,6 +58,11 @@ function labelOf(r: ItemRow): Label | null {
 function lawInPeriod(law: LawChange, run: Run): boolean {
   const eff = law.effective_at;
   return eff === null || (run.period_start <= eff && eff <= run.period_end.slice(0, 10));
+}
+
+/** 메일 탭으로 가는 법령: 기간 안 + 담당자 확인(final_summary) (backend result.py와 같은 규칙, 12-03) */
+function lawToMail(law: LawChange, run: Run): boolean {
+  return lawInPeriod(law, run) && !!law.final_summary?.trim();
 }
 
 function Section({
@@ -142,32 +150,52 @@ function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: 
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  if (text === null) {
-    return (
-      <button type="button" onClick={() => setText(current)} style={{ justifySelf: "start", fontSize: 12 }}>
-        {TEXT.edit}
-      </button>
-    );
-  }
-  const save = async () => {
+  const [saved, setSaved] = useState(false); // 저장 뒤 안내 (12-03 KHW 피드백)
+  // 고친 요지 저장([저장]) 또는 지금 요지 그대로 확인([확인]). 둘 다 final_summary로 저장한다.
+  const store = async (value: string) => {
     setBusy(true);
     setErr("");
     try {
-      await saveLaw(law.id, { final_summary: text.trim() });
+      await saveLaw(law.id, { final_summary: value.trim() });
       await onChanged();
       setText(null);
+      setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  if (text === null) {
+    return (
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => {
+            setSaved(false);
+            setText(current);
+          }}
+          style={{ fontSize: 12 }}
+        >
+          {TEXT.edit}
+        </button>
+        {!law.final_summary && current.trim() && (
+          // 고치지 않고 지금 보이는 요지를 그대로 담당자 확인으로 저장 (12-03 KHW 요청)
+          <button type="button" className="primary" disabled={busy} onClick={() => void store(current)} style={{ fontSize: 12 }}>
+            {busy ? TEXT.saving : TEXT.confirm}
+          </button>
+        )}
+        {saved && <small style={{ color: color.success, fontWeight: 700 }}>{TEXT.saved}</small>}
+        {err && <small style={{ color: color.danger }}>{err}</small>}
+      </div>
+    );
+  }
   return (
     <div style={{ display: "grid", gap: space.xs }}>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} style={{ width: "100%", boxSizing: "border-box" }} />
       <small style={{ color: color.muted }}>{TEXT.editHint}</small>
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={save}>
+        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => void store(text)}>
           {busy ? TEXT.saving : TEXT.save}
         </button>
         <button type="button" disabled={busy} onClick={() => setText(null)}>
@@ -196,7 +224,7 @@ function Laws({
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
         <span style={{ fontSize: 17, fontWeight: 700 }}>
-          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건
+          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건 · {TEXT.lawIn} {laws.filter((l) => lawToMail(l, run)).length}건
         </span>
         <small style={{ color: color.muted }}>{TEXT.lawHint}</small>
       </div>
@@ -204,6 +232,7 @@ function Laws({
         {laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
         {laws.map((l) => {
           const inside = lawInPeriod(l, run);
+          const toMail = lawToMail(l, run);
           return (
             <div
               key={l.id}
@@ -213,7 +242,7 @@ function Laws({
                 padding: `${space.xs}px ${space.md}px`,
                 background: color.card,
                 border: `1px solid ${color.border}`,
-                borderLeft: `4px solid ${inside ? color.success : color.border}`,
+                borderLeft: `4px solid ${toMail ? color.success : inside ? color.warning : color.border}`,
                 borderRadius: 10,
                 opacity: inside ? 1 : 0.7,
               }}
@@ -226,7 +255,9 @@ function Laws({
                   {TEXT.promulgated} {l.promulgated_at ?? TEXT.missing} · {TEXT.effective} {l.effective_at ?? TEXT.missing}
                   {l.crosscheck_note ? ` · ${l.crosscheck_note}` : ""}
                 </small>
-                <small style={{ fontWeight: 700, color: inside ? color.success : color.muted }}>{inside ? TEXT.lawIn : TEXT.lawOut}</small>
+                <small style={{ fontWeight: 700, color: toMail ? color.success : inside ? color.warning : color.muted }}>
+                  {toMail ? TEXT.lawIn : inside ? TEXT.lawWait : TEXT.lawOut}
+                </small>
               </div>
               <AiSummaryBox
                 summary={summaries[l.id]}
@@ -255,7 +286,7 @@ export function reviewCounts(data: OneClickData, run: Run): { by: Record<Label, 
     const l = labelOf(r);
     if (l) by[l].push(r);
   }
-  return { by, lawsIn: data.laws.filter((l) => lawInPeriod(l, run)).length };
+  return { by, lawsIn: data.laws.filter((l) => lawToMail(l, run)).length };
 }
 
 /** ③ 보고서·메일 만들기. 검토 필요가 남아 있으면 잠근다 (backend result.py도 409). */

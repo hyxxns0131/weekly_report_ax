@@ -5,7 +5,9 @@
 - 항목: 최종 선별(final_label, 없으면 ai_label)이 "관련"인 것만. AI 관련 + 담당자가 무관·검토 필요를
   관련으로 고친 것. 검토 필요·무관은 선별 탭에만 남는다. 부적합·검사지시의 AI 라벨은 고객사
   판단으로 정한다(classify/by_customer.py).
-- 법령: 시행일이 보고 기간 안인 것만(시행일을 모르면 넣고 "확인 필요"로 둔다).
+- 법령: 시행일이 보고 기간 안이고(시행일을 모르면 넣고 "확인 필요"로 둔다) 담당자가 요지를
+  [확인]·[수정]해 final_summary가 있는 것만 (12-03 사용자 결정).
+  확인 전 법령은 선별 화면에만 남는다.
   조문 원문의 HTML 태그(<img> 등)와 법제처 화면 안내문("자세한 내용은 … 버튼을
   이용하십시오")은 지우고, 요지 발췌 끝에 남은 닫히지 않은 괄호 조각("[안 제2. 3. 5) (3) …")은
   뗀다. 저장된 원래 값은 그대로 둔다.
@@ -52,6 +54,11 @@ def in_period(law: LawChange, start: date | str, end: date | str) -> bool:
     return eff is None or _day(start) <= eff <= _day(end)
 
 
+def confirmed(law: LawChange) -> bool:
+    """담당자가 요지를 확인([확인] 또는 [수정] 후 저장)했는지. final_summary가 있으면 확인."""
+    return bool(law.final_summary and law.final_summary.strip())
+
+
 def build(run_id: int) -> WeeklySelection:
     run = local_db.get_run(run_id)
     if run is None:
@@ -84,7 +91,7 @@ def build(run_id: int) -> WeeklySelection:
                 }
             )
             for law in repo.list_law(run_id)
-            if in_period(law, run.period_start, run.period_end)
+            if in_period(law, run.period_start, run.period_end) and confirmed(law)
         ],
     )
 

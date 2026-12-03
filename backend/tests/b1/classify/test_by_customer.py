@@ -126,3 +126,16 @@ def test_rejudge_applies_new_rules_without_analyze(
     assert res["checked"] == 3 and res["changed"] == 2
     labels = {t.split()[-1]: v for t, v in _labels(client, h, run_id).items()}
     assert labels == {"위스키": "relevant", "쿠키": "review_needed", "카츠": "irrelevant"}
+
+
+def test_law_goes_to_mail_only_after_staff_confirm() -> None:
+    """법령은 담당자가 [확인]·[수정]해야 메일 탭으로 간다 (12-03 사용자 결정)."""
+    from app.b1_select.result import confirmed
+    from app.core.schema import LawChange
+
+    law = LawChange(id="law:2", law_name="가상 고시", ai_summary="AI 요지")
+    assert not confirmed(law)
+    law.final_summary = "  "
+    assert not confirmed(law)
+    law.final_summary = "AI 요지"
+    assert confirmed(law)

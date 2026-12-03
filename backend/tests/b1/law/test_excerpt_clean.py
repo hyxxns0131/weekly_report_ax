@@ -1,5 +1,7 @@
 """B1-13 법령 글 정리 (12-03 KHW 피드백): 법제처 화면 안내문, 발췌 끝의 닫히지 않은 괄호 조각."""
 
+import pytest
+
 from app.b1_select.law.summarize import EXCERPT_MARK, cut_excerpt, summarize, tidy_excerpt
 from app.b1_select.result import clean_articles
 
@@ -41,3 +43,15 @@ def test_tidy_old_excerpt() -> None:
 
 def test_short_reason_kept_whole() -> None:
     assert summarize("가상 고시를 개정함.") == "가상 고시를 개정함."
+
+
+def test_law_list_screen_cleans_articles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """/law 화면 목록도 조문 안내문을 지운다. 저장값은 그대로 (12-03 KHW 피드백)."""
+    from app.b1_select.law import router as law_router
+    from app.core.schema import LawChange
+
+    stored = LawChange(id="law:1", articles=f"제1조 개정\n{NOTICE}")
+    monkeypatch.setattr(law_router.repo, "list_law", lambda run_id: [stored])
+    out = law_router.list_law(1)
+    assert out[0].articles == "제1조 개정"
+    assert stored.articles is not None and "이용하십시오" in stored.articles
