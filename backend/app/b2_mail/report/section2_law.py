@@ -40,15 +40,29 @@ def summary_of(c: LawChange) -> str | None:
     return c.final_summary or c.ai_summary
 
 
+def _field(label: str, value: object) -> str:
+    """'     이름: 값' 한 칸. 값이 여러 줄이면 이름 아래에 한 단 더 들여 줄마다 쓴다.
+
+    담당자가 [확인]한 AI 요지("- …\\n- …")나 조문 원문은 여러 줄이라, 그대로 이으면 둘째 줄부터
+    맨 앞에 붙어 메일 모양이 깨진다(12/3 #91 연동 확인). 빈 줄은 뺀다.
+    """
+    rows = [r.strip() for r in _v(value).splitlines() if r.strip()]
+    if len(rows) <= 1:
+        return f"     {label}: {rows[0] if rows else MISSING}"
+    return "\n".join([f"     {label}:", *(f"       {r}" for r in rows)])
+
+
 def line(c: LawChange) -> str:
     foods = ", ".join(c.related_food_types) or MISSING
-    return (
-        f"   - 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)})\n"
-        f"     공포·고시 {_v(c.promulgated_at)} · 시행 {_v(c.effective_at)}\n"
-        f"     주요 개정 조항: {_v(c.articles)}\n"
-        f"     주요 내용: {_v(summary_of(c))}\n"
-        f"     관련 식품유형: {foods}\n"
-        f"     출처: {_v(c.source_url)}"
+    return "\n".join(
+        [
+            f"   - 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)})",
+            f"     공포·고시 {_v(c.promulgated_at)} · 시행 {_v(c.effective_at)}",
+            _field("주요 개정 조항", c.articles),
+            _field("주요 내용", summary_of(c)),
+            f"     관련 식품유형: {foods}",
+            f"     출처: {_v(c.source_url)}",
+        ]
     )
 
 
