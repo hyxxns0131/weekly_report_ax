@@ -11,13 +11,14 @@ import { ErrorState } from "../../components/ui/ErrorState";
 import { RunGate } from "../../components/ui/RunGate";
 import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
+import { getCustomers } from "../../lib/api/b1/settings";
 import { buildReport } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
 import { AiUseBadge } from "./_components/AiUseBadge";
 import { DraftEditor } from "./_components/DraftEditor";
-import { DraftList } from "./_components/DraftList";
+import { DraftList, draftName } from "./_components/DraftList";
 import { DraftView } from "./_components/DraftView";
 import { HistoryPanel } from "./_components/HistoryPanel";
 import { ReannouncePanel } from "./_components/ReannouncePanel";
@@ -38,6 +39,7 @@ const TEXT = {
   nextSend: "다음: ③ 승인·발송 →",
   nextEval: "다음: ④ 검증 →",
   prevDraft: "← 본문 고치기 (② 메일 초안)",
+  currentMail: "📧 지금 보는 메일:",
   unsaved: "글상자에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   confirmed: "보고서 확정 (드라이브 보관함)",
   reportLink: "보관한 보고서 열기",
@@ -48,6 +50,15 @@ const SEND_OFF: SendInfo = { mail_send_enabled: false, staff_to_count: 0, body_f
 
 type Step = "report" | "draft" | "send";
 const STEP_KEYS: Step[] = ["report", "draft", "send"];
+
+/** 오른쪽에 지금 어느 메일을 보고 있는지 (왼쪽 목록의 하늘색 칸과 같은 이름) */
+function CurrentMail({ name }: { name: string }) {
+  return (
+    <p style={{ margin: "0 0 8px", padding: "6px 10px", borderRadius: 8, background: color.primarySoft, color: color.primary, fontWeight: 700 }}>
+      {TEXT.currentMail} {name}
+    </p>
+  );
+}
 
 function NextLink({ href, label }: { href: string; label: string }) {
   return (
@@ -61,6 +72,14 @@ function NextLink({ href, label }: { href: string; label: string }) {
 
 function Body({ run, step }: { run: Run; step: Step }) {
   const [report, setReport] = useState<ReportOut | null>(null);
+  // 고객사 표시 이름 (가명 ID → 이름). 보고서를 조립하지 않은 채 탭을 옮기거나 새로 열어도
+  // 목록이 내부 ID(HB… 등)로 보이지 않게, 화면을 열 때 따로 받아 둔다. (b2 백엔드가 쓰는 것과 같은 b1 설정 API)
+  const [savedNames, setSavedNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    getCustomers()
+      .then((rows) => setSavedNames(Object.fromEntries(rows.map((r) => [r.customer_id, r.display_name]))))
+      .catch(() => setSavedNames({}));
+  }, []);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [sendInfo, setSendInfo] = useState<SendInfo>(SEND_OFF);
@@ -145,7 +164,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
     }
   }
 
-  const names = report?.customer_names ?? {};
+  const names = { ...savedNames, ...(report?.customer_names ?? {}) };
   const counts = { draft: 0, approved: 0, sent: 0 };
   drafts.forEach((d) => { counts[d.status] += 1; });
   const current = drafts.find((d) => d.id === selected) ?? null;
@@ -200,6 +219,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
               <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
               {current && (
                 <div style={{ flex: 1, minWidth: 0 }}>
+                  <CurrentMail name={draftName(current, names)} />
                   <DraftEditor draft={current} onSaved={load} onDirtyChange={setDirty} />
                   <WarningList warnings={current.warnings} />
                   <HistoryPanel draft={current} dirty={dirty} onRestored={load} />
@@ -220,6 +240,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
               <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
               {current && (
                 <div style={{ flex: 1 }}>
+                  <CurrentMail name={draftName(current, names)} />
                   <DraftView draft={current} />
                   <WarningList warnings={current.warnings} />
                   <SendPanel key={current.id} draft={current} info={sendInfo} onChanged={load}

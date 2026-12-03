@@ -31,14 +31,21 @@ export function DraftList({ drafts, names, selected, onSelect }: {
 }) {
   return (
     <nav style={{ width: 200, borderRight: `1px solid ${color.border}`, paddingRight: 8 }}>
-      {drafts.map((d) => (
-        <button key={d.id} type="button" onClick={() => onSelect(d.id)}
-          style={{ display: "block", width: "100%", textAlign: "left", padding: 8, marginBottom: 4, fontWeight: d.id === selected ? 700 : 400,
-            color: isDropped(d) ? color.muted : undefined, textDecoration: isDropped(d) ? "line-through" : undefined }}>
-          ▸ {draftName(d, names)}
-          <div><StatusOf d={d} /></div>
-        </button>
-      ))}
+      {drafts.map((d) => {
+        // 지금 오른쪽에 보이는 초안: 마우스를 올리지 않아도 하늘색 바탕 + 파란 테두리로 구분한다
+        const on = d.id === selected;
+        return (
+          <button key={d.id} type="button" onClick={() => onSelect(d.id)} aria-current={on ? "true" : undefined}
+            style={{ display: "block", width: "100%", textAlign: "left", padding: 8, marginBottom: 4, fontWeight: on ? 700 : 400,
+              background: on ? color.primarySoft : undefined,
+              border: on ? `2px solid ${color.primary}` : undefined,
+              color: isDropped(d) ? color.muted : on ? color.primary : undefined,
+              textDecoration: isDropped(d) ? "line-through" : undefined }}>
+            {on ? "▶" : "▸"} {draftName(d, names)}
+            <div><StatusOf d={d} /></div>
+          </button>
+        );
+      })}
     </nav>
   );
 }
