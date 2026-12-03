@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable
+from app.b2_mail.input import B1Unavailable, load_selection
 from app.b2_mail.report import service
 from app.core.auth.deps import current_token
 
@@ -19,7 +19,7 @@ def build_report(
     try:
         out, _ = service.build(run_id, token, source)
     except B1Unavailable as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     return out
 
 
@@ -54,3 +54,25 @@ def get_order(run_id: int) -> SectionOrderBody:
 def put_order(run_id: int, body: SectionOrderBody) -> SectionOrderBody:
     """섹션 순서 저장. 다시 조립하면 메일 본문 번호에 반영된다."""
     return SectionOrderBody(order=service.set_section_order(run_id, body.order))
+
+
+class ReadyOut(BaseModel):
+    blocked: bool  # True면 [보고서 조립]·[메일 초안 만들기]를 잠근다
+    message: str | None = None  # b1이 준 안내 문구 (검토 필요 N건 등)
+
+
+@router.get("/runs/{run_id}/report/ready", response_model=ReadyOut)
+def get_ready(
+    run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
+) -> ReadyOut:
+    """b1 결과를 지금 쓸 수 있는지만 본다 (보고서는 만들지 않는다).
+
+    잠그는 것은 '검토 필요가 남음'(409)뿐이다. b1이 꺼져 있는 등 다른 오류는 잠그지 않고,
+    [보고서 조립]을 눌렀을 때 오류 칸에 그대로 보여 준다.
+    """
+    try:
+        load_selection(run_id, token, source)
+    except B1Unavailable as e:
+        if e.status_code == 409:
+            return ReadyOut(blocked=True, message=str(e))
+    return ReadyOut(blocked=False)

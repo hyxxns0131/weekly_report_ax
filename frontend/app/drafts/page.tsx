@@ -12,7 +12,8 @@ import { RunGate } from "../../components/ui/RunGate";
 import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
-import { buildReport } from "../../lib/api/b2/report";
+import { ApiError } from "../../lib/api/client";
+import { buildReport, getReportReady } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
@@ -44,7 +45,27 @@ const TEXT = {
   unsaved: "글상자에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   confirmed: "보고서 확정 (드라이브 보관함)",
   reportLink: "보관한 보고서 열기",
+  // b1 결과가 409일 때 (자료 선별에 '검토 필요'가 남음, b1 #86). 문구 본문은 b1이 준 그대로 띄운다.
+  blockedTitle: "아직 보고서를 만들 수 없어요",
+  blockedLink: "① 자료 선별 화면으로 가기 →",
+  blockedRecheck: "다시 확인",
+  blockedHint: "자료 선별에서 모두 정한 뒤 [다시 확인]을 누르면 버튼이 다시 열려요.",
 };
+
+/** 자료 선별에 '검토 필요'가 남아 [보고서 조립]·[메일 초안 만들기]를 잠갔을 때 띄우는 안내 */
+function BlockedNotice({ message, busy, onRecheck }: { message: string; busy: boolean; onRecheck: () => void }) {
+  return (
+    <div style={{ margin: "0 0 12px", padding: "12px 14px", borderRadius: 10, border: `1px solid ${color.warning}`, background: "#fff7ed" }}>
+      <p style={{ margin: "0 0 4px", fontWeight: 700, color: color.warning }}>⚠ {TEXT.blockedTitle}</p>
+      <p style={{ margin: "0 0 8px" }}>{message}</p>
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <Link href="/collect/" style={{ fontWeight: 600 }}>{TEXT.blockedLink}</Link>
+        <button type="button" disabled={busy} onClick={onRecheck}>{TEXT.blockedRecheck}</button>
+        <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.blockedHint}</span>
+      </div>
+    </div>
+  );
+}
 
 // 발송 설정을 못 읽으면 발송을 막아 둔다
 const SEND_OFF: SendInfo = { mail_send_enabled: false, staff_to_count: 0, body_format: "html" };
@@ -89,6 +110,30 @@ function Body({ run, step }: { run: Run; step: Step }) {
   const [busy, setBusy] = useState(false);
   // B2-04: 글상자에 저장하지 않은 수정이 있는지 (DraftEditor가 알려 준다).
   const [dirty, setDirty] = useState(false);
+  // 자료 선별에 '검토 필요'가 남아 있으면 b1 문구 (있으면 보고서 조립·초안 만들기를 잠근다)
+  const [blocked, setBlocked] = useState<string | null>(null);
+
+  const checkReady = useCallback(async () => {
+    try {
+      const r = await getReportReady(run.id);
+      setBlocked(r.blocked ? r.message ?? "" : null);
+    } catch {
+      setBlocked(null); // 확인을 못 하면 잠그지 않는다 (조립할 때 오류 칸에 보여 준다)
+    }
+  }, [run.id]);
+
+  useEffect(() => {
+    void checkReady();
+  }, [checkReady]);
+
+  // 409(검토 필요 남음)면 오류 칸 대신 잠금 안내로 보여 준다. 아니면 오류 문구를 돌려준다.
+  function failMessage(e: unknown): string | null {
+    if (e instanceof ApiError && e.status === 409) {
+      setBlocked(e.message);
+      return null;
+    }
+    return e instanceof Error ? e.message : "실패";
+  }
 
   const load = useCallback(async () => {
     try {
@@ -144,7 +189,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "실패");
+      setError(failMessage(e));
     } finally {
       setBusy(false);
     }
@@ -156,9 +201,10 @@ function Body({ run, step }: { run: Run; step: Step }) {
     setError(null);
     try {
       setReport(await buildReport(run.id));
+      setBlocked(null);
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "실패");
+      setError(failMessage(e));
       return false;
     } finally {
       setBusy(false);
@@ -181,11 +227,15 @@ function Body({ run, step }: { run: Run; step: Step }) {
     <>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
         {step === "report" && (
-          <button type="button" className="primary" disabled={busy} onClick={() => act(async () => setReport(await buildReport(run.id)))}>{TEXT.report}</button>
+          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => act(async () => {
+            setReport(await buildReport(run.id));
+            setBlocked(null);
+          })}>{TEXT.report}</button>
         )}
         {step === "draft" && (
-          <button type="button" className="primary" disabled={busy} onClick={() => confirmLeave() && act(async () => {
+          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => confirmLeave() && act(async () => {
             setReport(await buildReport(run.id));
+            setBlocked(null);
             const d = await makeDrafts(run.id);
             setDrafts(d);
             setSelected(d[0]?.id ?? null);
@@ -197,6 +247,9 @@ function Body({ run, step }: { run: Run; step: Step }) {
           {archive?.report?.link && <> · <a href={archive.report.link} target="_blank" rel="noreferrer">{TEXT.reportLink}</a></>}
         </span>
       </div>
+      {blocked !== null && step !== "send" && (
+        <BlockedNotice message={blocked} busy={busy} onRecheck={() => void act(checkReady)} />
+      )}
       {error && <ErrorState message={error} />}
 
       {step === "report" && (

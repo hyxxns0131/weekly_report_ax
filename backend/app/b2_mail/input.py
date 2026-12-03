@@ -17,7 +17,22 @@ SAMPLE = REPO_ROOT / "samples" / "b1_output" / "sample_week.json"
 
 
 class B1Unavailable(Exception):
-    pass
+    """b1 결과를 못 읽음. status_code는 화면으로 넘길 HTTP 코드.
+
+    409 = 자료 선별에 '검토 필요'가 남아 있음 (b1 #86). 이때 메시지는 b1이 준 문구 그대로다.
+    """
+
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _detail(res: httpx.Response) -> str | None:
+    try:
+        detail = res.json().get("detail")
+    except (ValueError, AttributeError):
+        return None
+    return detail if isinstance(detail, str) and detail.strip() else None
 
 
 def _base() -> str:
@@ -31,6 +46,13 @@ def _get(path: str, token: str | None) -> Any:
         res = httpx.get(f"{_base()}{path}", headers=headers, timeout=30)
     except httpx.HTTPError as e:
         raise B1Unavailable(f"b1 결과를 읽지 못했습니다: {e}") from e
+    if res.status_code == 409:
+        # 검토 필요가 남음: b1 문구를 그대로 보여 준다 (숫자만 보이면 무엇을 할지 모른다)
+        msg = (
+            _detail(res)
+            or "자료 선별에 '검토 필요'가 남아 있습니다. 관련/무관으로 모두 정해 주세요."
+        )
+        raise B1Unavailable(msg, status_code=409)
     if res.status_code != 200:
         raise B1Unavailable(f"b1 결과를 읽지 못했습니다 ({res.status_code})")
     return res.json()
