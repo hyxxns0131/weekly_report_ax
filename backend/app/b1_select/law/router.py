@@ -4,6 +4,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select.law import ai_summary, service
+from app.b1_select.law.summarize import tidy_excerpt
+from app.b1_select.result import clean_articles
 from app.core.schema import LawChange
 from app.core.storage import repo
 
@@ -25,7 +27,17 @@ def fetch_law(run_id: int) -> service.LawFetchResult:
 
 @router.get("/runs/{run_id}/law", response_model=list[LawChange])
 def list_law(run_id: int) -> list[LawChange]:
-    return repo.list_law(run_id)
+    """화면용 목록. 조문의 HTML 태그·법제처 화면 안내문을 지우고 예전 발췌 끝을 정리해 보여 준다.
+    저장된 원래 값은 그대로 둔다 (메일 탭 result.py와 같은 정리, 12-03 KHW 피드백)."""
+    return [
+        law.model_copy(
+            update={
+                "articles": clean_articles(law.articles),
+                "ai_summary": tidy_excerpt(law.ai_summary),
+            }
+        )
+        for law in repo.list_law(run_id)
+    ]
 
 
 @router.patch("/law/{law_id}", response_model=LawChange)

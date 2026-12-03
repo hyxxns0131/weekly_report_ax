@@ -19,25 +19,36 @@ const TEXT = {
   desc: "AI가 고객사 기준으로 먼저 나눠 두었습니다. 카드에서 판정과 고객사를 고치면 바로 저장되고, ✔ 관련만 메일 탭으로 넘어갑니다.",
   toMail: (items: number, laws: number) => `메일 탭으로 넘어가는 것: 항목 ${items}건 · 법령 ${laws}건`,
   goDrafts: "③ 보고서·메일 만들기 →",
-  left: (n: number) => `확인할 항목 ${n}건 남음`,
+  left: (n: number, laws = 0) => [n ? `확인할 항목 ${n}건` : "", laws ? `법령 ${laws}건 확인 전` : ""].filter(Boolean).join(" · ") + " 남음",
   allChecked: "확인할 항목 없음 · 메일 탭으로 넘어갈 수 있습니다",
-  blocked: (n: number) => `검토 필요 ${n}건을 모두 ✔ 관련 또는 ✖ 무관으로 정하면 메일 탭으로 넘어갈 수 있습니다`,
+  blocked: (n: number, laws = 0) =>
+    [n ? `검토 필요 ${n}건을 ✔ 관련 또는 ✖ 무관으로 정하고` : "", laws ? `법령 ${laws}건을 [✔ 확인] 또는 [✏️ 수정]하면` : ""]
+      .filter(Boolean)
+      .join(", ") + " 메일 탭으로 넘어갈 수 있습니다",
   sections: {
     relevant: { icon: "✔", title: "메일로 보낼 항목", hint: "관련 · 메일 탭으로 넘어갑니다", empty: "아직 없습니다. 아래 항목을 [✔ 관련]으로 바꾸면 여기로 옵니다." },
     review_needed: { icon: "△", title: "확인이 필요한 항목", hint: "검토 필요 · 비슷하지만 확실하지 않음. 관련/무관으로 정해 주세요", empty: "모두 확인했습니다." },
     irrelevant: { icon: "✖", title: "무관", hint: "보내지 않음 · 관련 고객사 없음 등. 펼쳐서 사유를 보고 바꿀 수 있습니다", empty: "없습니다." },
   } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string }>,
   laws: "📜 법령 개정",
-  lawHint: "보고 기간 안에 시행된 개정만 메일 탭으로 넘어갑니다",
-  lawIn: "메일로 보냄",
+  lawHint: "보고 기간 안에 시행된 개정 중 [✔ 확인] 또는 [✏️ 수정]·저장한 것만 메일 탭으로 넘어갑니다",
+  lawIn: "✔ 메일로 보냄",
+  lawWait: "확인 전 · 메일로 안 감",
   lawOut: "기간 밖 · 보내지 않음",
   lawNone: "이번 보고 기간 법령 개정 없음",
   effective: "시행",
   promulgated: "공포·고시",
-  edit: "✏️ 요지 고치기",
+  edit: "✏️ 수정",
   save: "저장",
   cancel: "취소",
   saving: "저장 중…",
+  confirm: "✔ 확인",
+  confirmed: "✔ 확인함",
+  noSummary: "요지가 아직 없어요. [수정]에서 직접 써 주세요",
+  numbersConfirm: (ns: string[]) =>
+    `⚠ 이 요지에 원문에서 찾지 못한 숫자가 있어요: ${ns.join(", ")}
+원문과 대조하지 않고 이대로 확인할까요? (고치려면 [취소] 후 [✏️ 수정])`,
+  saved: "✔ 저장했어요 · 담당자 확인으로 바뀌었어요. 메일 탭에서 보고서 조립을 다시 누르면 반영돼요.",
   editHint: "고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
   bulkRelevant: (n: number) => `△ ${n}건 모두 ✔ 관련으로`,
@@ -55,6 +66,11 @@ function labelOf(r: ItemRow): Label | null {
 function lawInPeriod(law: LawChange, run: Run): boolean {
   const eff = law.effective_at;
   return eff === null || (run.period_start <= eff && eff <= run.period_end.slice(0, 10));
+}
+
+/** 메일 탭으로 가는 법령: 기간 안 + 담당자 확인(final_summary) (backend result.py와 같은 규칙, 12-03) */
+function lawToMail(law: LawChange, run: Run): boolean {
+  return lawInPeriod(law, run) && !!law.final_summary?.trim();
 }
 
 function Section({
@@ -138,36 +154,80 @@ function Section({
 }
 
 /** 법령 요지 고치기 (예전 /law 화면 LawDetail에서 옮김). final_summary로 저장, AI 값은 그대로 둔다. */
-function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: string; onChanged: () => Promise<void> }) {
+function LawSummaryEdit({
+  law,
+  current,
+  numbers,
+  onChanged,
+}: {
+  law: LawChange;
+  current: string;
+  numbers: string[]; // AI 요지에 있는데 원문에서 못 찾은 숫자 → [확인] 때 경고 (12-03 KHW 요청)
+  onChanged: () => Promise<void>;
+}) {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  if (text === null) {
-    return (
-      <button type="button" onClick={() => setText(current)} style={{ justifySelf: "start", fontSize: 12 }}>
-        {TEXT.edit}
-      </button>
-    );
-  }
-  const save = async () => {
+  const [saved, setSaved] = useState(false); // 저장 뒤 안내 (12-03 KHW 피드백)
+  // 고친 요지 저장([저장]) 또는 지금 요지 그대로 확인([확인]). 둘 다 final_summary로 저장한다.
+  const store = async (value: string) => {
     setBusy(true);
     setErr("");
     try {
-      await saveLaw(law.id, { final_summary: text.trim() });
+      await saveLaw(law.id, { final_summary: value.trim() });
       await onChanged();
       setText(null);
+      setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  if (text === null) {
+    return (
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => {
+            setSaved(false);
+            setText(current);
+          }}
+          style={{ fontSize: 12 }}
+        >
+          {TEXT.edit}
+        </button>
+        {/* [확인]은 늘 [수정] 옆에. 고치지 않고 지금 보이는 요지를 그대로 담당자 확인으로 저장 (12-03 KHW 요청) */}
+        {law.final_summary?.trim() ? (
+          <button type="button" disabled style={{ fontSize: 12 }}>
+            {TEXT.confirmed}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !current.trim()}
+            title={current.trim() ? undefined : TEXT.noSummary}
+            onClick={() => {
+              if (numbers.length > 0 && !window.confirm(TEXT.numbersConfirm(numbers))) return;
+              void store(current);
+            }}
+            style={{ fontSize: 12 }}
+          >
+            {busy ? TEXT.saving : TEXT.confirm}
+          </button>
+        )}
+        {saved && <small style={{ color: color.success, fontWeight: 700 }}>{TEXT.saved}</small>}
+        {err && <small style={{ color: color.danger }}>{err}</small>}
+      </div>
+    );
+  }
   return (
     <div style={{ display: "grid", gap: space.xs }}>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} style={{ width: "100%", boxSizing: "border-box" }} />
       <small style={{ color: color.muted }}>{TEXT.editHint}</small>
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={save}>
+        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => void store(text)}>
           {busy ? TEXT.saving : TEXT.save}
         </button>
         <button type="button" disabled={busy} onClick={() => setText(null)}>
@@ -196,7 +256,7 @@ function Laws({
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
         <span style={{ fontSize: 17, fontWeight: 700 }}>
-          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건
+          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건 · {TEXT.lawIn} {laws.filter((l) => lawToMail(l, run)).length}건
         </span>
         <small style={{ color: color.muted }}>{TEXT.lawHint}</small>
       </div>
@@ -204,6 +264,7 @@ function Laws({
         {laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
         {laws.map((l) => {
           const inside = lawInPeriod(l, run);
+          const toMail = lawToMail(l, run);
           return (
             <div
               key={l.id}
@@ -213,7 +274,7 @@ function Laws({
                 padding: `${space.xs}px ${space.md}px`,
                 background: color.card,
                 border: `1px solid ${color.border}`,
-                borderLeft: `4px solid ${inside ? color.success : color.border}`,
+                borderLeft: `4px solid ${toMail ? color.success : inside ? color.warning : color.border}`,
                 borderRadius: 10,
                 opacity: inside ? 1 : 0.7,
               }}
@@ -226,7 +287,9 @@ function Laws({
                   {TEXT.promulgated} {l.promulgated_at ?? TEXT.missing} · {TEXT.effective} {l.effective_at ?? TEXT.missing}
                   {l.crosscheck_note ? ` · ${l.crosscheck_note}` : ""}
                 </small>
-                <small style={{ fontWeight: 700, color: inside ? color.success : color.muted }}>{inside ? TEXT.lawIn : TEXT.lawOut}</small>
+                <small style={{ fontWeight: 700, color: toMail ? color.success : inside ? color.warning : color.muted }}>
+                  {toMail ? TEXT.lawIn : inside ? TEXT.lawWait : TEXT.lawOut}
+                </small>
               </div>
               <AiSummaryBox
                 summary={summaries[l.id]}
@@ -238,6 +301,7 @@ function Laws({
               <LawSummaryEdit
                 law={l}
                 current={l.final_summary ?? summaries[l.id]?.text ?? l.ai_summary ?? ""}
+                numbers={summaries[l.id]?.unverified_numbers ?? []}
                 onChanged={onChanged}
               />
             </div>
@@ -249,18 +313,26 @@ function Laws({
 }
 
 /** 판정별 항목 묶음과 메일로 넘어갈 법령 수 (카드 요약도 씀) */
-export function reviewCounts(data: OneClickData, run: Run): { by: Record<Label, ItemRow[]>; lawsIn: number } {
+export function reviewCounts(
+  data: OneClickData,
+  run: Run,
+): { by: Record<Label, ItemRow[]>; lawsIn: number; lawsWait: number } {
   const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
   for (const r of data.items) {
     const l = labelOf(r);
     if (l) by[l].push(r);
   }
-  return { by, lawsIn: data.laws.filter((l) => lawInPeriod(l, run)).length };
+  return {
+    by,
+    lawsIn: data.laws.filter((l) => lawToMail(l, run)).length,
+    // 기간 안인데 확인 전: 메일 탭에서 말없이 빠지지 않게 잠근다 (backend result.py laws_unconfirmed, 12-03 KHW 요청)
+    lawsWait: data.laws.filter((l) => lawInPeriod(l, run) && !lawToMail(l, run)).length,
+  };
 }
 
-/** ③ 보고서·메일 만들기. 검토 필요가 남아 있으면 잠근다 (backend result.py도 409). */
-export function GoDrafts({ left }: { left: number }) {
-  if (left === 0) {
+/** ③ 보고서·메일 만들기. 검토 필요나 기간 안 확인 전 법령이 남아 있으면 잠근다 (backend result.py도 409). */
+export function GoDrafts({ left, laws = 0 }: { left: number; laws?: number }) {
+  if (left === 0 && laws === 0) {
     return (
       <Link href="/drafts/" className="primary" style={{ marginLeft: "auto", fontWeight: 700 }}>
         {TEXT.goDrafts}
@@ -270,7 +342,7 @@ export function GoDrafts({ left }: { left: number }) {
   return (
     <span
       aria-disabled="true"
-      title={TEXT.blocked(left)}
+      title={TEXT.blocked(left, laws)}
       style={{
         marginLeft: "auto",
         fontWeight: 700,
@@ -303,7 +375,7 @@ export function ReviewBoard({
   bare?: boolean; // 팝업 안: 제목은 팝업이 보이고 바깥 상자 없음
 }) {
   const more = { summaries, summarizing };
-  const { by, lawsIn } = reviewCounts(data, run);
+  const { by, lawsIn, lawsWait } = reviewCounts(data, run);
   const left = by.review_needed.length;
 
   return (
@@ -342,11 +414,13 @@ export function ReviewBoard({
         }}
       >
         <strong>{TEXT.toMail(by.relevant.length, lawsIn)}</strong>
-        {left > 0 && <small style={{ color: color.muted, flexBasis: "100%", order: 9 }}>{TEXT.blocked(left)}</small>}
-        <small style={{ fontWeight: 700, color: left > 0 ? color.warning : color.success }}>
-          {left > 0 ? `△ ${TEXT.left(left)}` : `✔ ${TEXT.allChecked}`}
+        {(left > 0 || lawsWait > 0) && (
+          <small style={{ color: color.muted, flexBasis: "100%", order: 9 }}>{TEXT.blocked(left, lawsWait)}</small>
+        )}
+        <small style={{ fontWeight: 700, color: left + lawsWait > 0 ? color.warning : color.success }}>
+          {left + lawsWait > 0 ? `△ ${TEXT.left(left, lawsWait)}` : `✔ ${TEXT.allChecked}`}
         </small>
-        <GoDrafts left={left} />
+        <GoDrafts left={left} laws={lawsWait} />
       </div>
 
       <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed={false} {...more} />

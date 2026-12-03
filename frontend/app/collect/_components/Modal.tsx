@@ -47,14 +47,25 @@ export function Modal({
         style={{
           width: "min(1100px, 100%)",
           maxHeight: "calc(100vh - 80px)",
-          overflow: "auto",
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
           background: color.background,
           borderRadius: 16,
           boxShadow: color.shadow,
-          padding: space.lg,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginBottom: space.sm }}>
+        {/* 제목 줄은 고정, 아래 내용만 스크롤 → [닫기]가 늘 오른쪽 위에 보인다 (12-03) */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            padding: `${space.md}px ${space.lg}px`,
+            borderBottom: `1px solid ${color.border}`,
+            flexShrink: 0,
+          }}
+        >
           <h2 style={{ margin: 0, fontSize: 20 }}>{title}</h2>
           {help}
           <span style={{ flex: 1 }} />
@@ -62,7 +73,7 @@ export function Modal({
             {TEXT.close}
           </button>
         </div>
-        {children}
+        <div style={{ overflow: "auto", padding: space.lg }}>{children}</div>
       </div>
     </div>
   );
