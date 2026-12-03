@@ -109,7 +109,8 @@ function itemLines(items: ItemRow[], matches: MatchRow[]): { lines: Line[]; irre
         tip: `${TEXT.rules[m.rule]} · ${m.reason}`,
         guide: MATCH_RULE_GUIDE[m.rule] ?? "",
         rule: m.rule,
-        sure: m.confidence === "high" && !isReview,
+        // 담당자가 넣은(final_matched) 고객사는 확정, AI는 신뢰도 높음일 때만 확정
+        sure: m.final_matched === true || (m.final_matched === null && m.confidence === "high" && !isReview),
         reason: m.reason,
       })),
       reason: sel.ai_reason,

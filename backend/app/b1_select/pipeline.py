@@ -10,7 +10,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.classify.by_customer import relabel
+from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
 from app.b1_select.match.customers import load_customers
@@ -71,6 +71,45 @@ def after_selection(run_id: int, item_id: str) -> None:
 def after_extracted(run_id: int, item_id: str) -> None:
     match_item(item_id)
     relabel(item_id)
+
+
+class RejudgeResult(BaseModel):
+    checked: int
+    changed: int
+
+
+def rejudge(run_id: int) -> RejudgeResult:
+    """분류는 그대로 두고 부적합·검사지시의 고객사 판단과 AI 라벨만 지금 기준으로 다시 정한다.
+
+    화면(/collect)을 열 때 부른다. 담당자가 분석을 다시 누르지 않아도 고객사 설정·판단 규칙
+    변경이 바로 반영된다. LLM 분류는 다시 부르지 않고, 추출이 없을 때만 추출한다.
+    담당자가 무관으로 확정한 항목은 건드리지 않고, final_*는 덮어쓰지 않는다(AGENTS.md 0-5).
+    """
+    customers = load_customers()
+    checked = changed = 0
+    for raw in repo.list_raw(run_id):
+        sel = repo.get_selection(raw.id)
+        if sel is None or sel.ai_category not in TARGET:
+            continue
+        if MARK not in sel.ai_reason and sel.ai_label != Label.relevant:
+            continue  # 수집 규칙이 검토 필요·무관으로 본 항목
+        if sel.final_label == Label.irrelevant:
+            continue
+        before = sel.ai_label
+        if repo.get_extracted(raw.id) is None:
+            extract_item(raw)
+        match_item(raw.id, customers)
+        checked += 1
+        if relabel(raw.id) != before:
+            changed += 1
+    return RejudgeResult(checked=checked, changed=changed)
+
+
+@router.post("/runs/{run_id}/rejudge", response_model=RejudgeResult)
+def rejudge_endpoint(run_id: int) -> RejudgeResult:
+    if local_db.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.")
+    return rejudge(run_id)
 
 
 @router.post("/runs/{run_id}/analyze", response_model=AnalyzeResult)

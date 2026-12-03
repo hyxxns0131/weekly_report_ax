@@ -1,39 +1,39 @@
 "use client";
-// 수집·선별 (B1-01~11, LSH). 데모 보드:
-// 맨 위 넓은 상자 [고객사 선별하기] = 출처 수집 → 수입식품 선별 → 고객사 찾기를 한 번에.
-// 그 아래 고객사마다 카드 하나 = 그 고객사 관련 항목 + [메일 초안 만들기](KHW B2-03 API 호출).
-// DESIGN.md 4장 화면(업로드·출처 상태·분류 표·추출 패널)은 아래 "담당자용 자세히 보기" 접기 안에 그대로 둔다.
+// 수집·선별 (B1-01~11, LSH). 위에서 아래로 일하는 순서대로 둔다 (12-03 PR D):
+//   ① 수집·분석: 출처 수집 → 수입식품 선별 → 고객사 찾기를 한 번에
+//   ② 확인·수정: 항목 카드에서 판정(관련·검토 필요·무관)과 고객사(추가·제외)를 고친다 (ReviewBoard)
+//   ③ 보고서·메일(/drafts)로: ✔ 관련 항목과 기간 안 법령만 넘어간다
+//   고객사별 요약 카드(보기 전용) · 담당자용 도구(업로드·출처 상태·분류 표)는 그 아래.
 
-import { useCallback, useEffect, useState } from "react";
-import { EmptyState } from "../../components/ui/EmptyState";
+import Link from "next/link";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
 import { AiStatusBar } from "../../components/ui/AiStatusBar";
 import { color, space } from "../../components/ui/tokens";
-import { analyze } from "../../lib/api/b1/classify";
+import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
-import { fetchLaw, getLaw } from "../../lib/api/b1/law";
+import { buildSummaries, fetchLaw, getLaw, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
-import { getDrafts } from "../../lib/api/b2/drafts";
 import { createRun, getLatestRun } from "../../lib/api/core";
-import type { CustomerSetting, ItemRow, OneClickData, SourceStatus as SourceRow } from "../../lib/types/b1";
-import type { MailDraft, Run } from "../../lib/types/core";
+import type { AiSummary, CustomerSetting, OneClickData } from "../../lib/types/b1";
+import type { Run } from "../../lib/types/core";
 import { BoardCard, CARD_HEIGHT, CARD_WIDTH, InnerBox } from "./_components/BoardCard";
-import { ClassifyTable } from "./_components/ClassifyTable";
-import { CustomerCard, type DraftState } from "./_components/CustomerCard";
-import { ExtractPanel } from "./_components/ExtractPanel";
+import { CUSTOMER_PARAM, CustomerPopupGate } from "./_components/CustomerPopup";
+import { CustomerSummary } from "./_components/CustomerSummary";
 import { HelpTip } from "./_components/HelpTip";
-import { KeywordPopup } from "./_components/KeywordPopup";
-import { buildLines, OneClickResult } from "./_components/OneClickResult";
+import { buildLines } from "./_components/OneClickResult";
+import { ReviewBoard } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
 
 const TEXT = {
   title: "수집·선별",
+  customerKeywords: "🔑 고객사 키워드 등록",
   aiUsage: "선별(관련·무관·검토 필요)과 본문형 자료 정보 추출에 씁니다",
-  selectTag: "1단계 · 선별",
-  selectTitle: "고객사 선별하기",
+  selectTag: "① 수집·분석",
+  selectTitle: "이번 주 자료 모으기",
   selectDesc: "출처에서 이번 주 소식을 모으고, 수입식품 관련만 고른 뒤, 규칙대로 관련 고객사를 찾습니다.",
   selectHelp: [
     "① 출처 수집: 공식 Open API, API가 없는 정보마루·식약처·경인청 게시판은 화면 읽기. 못 받은 출처는 수동 업로드",
@@ -46,102 +46,49 @@ const TEXT = {
   aiNote: "AI 결과 · 담당자 확인 전",
   notRun: "아직 실행 전",
   failedSources: "수집 실패 출처",
-  noCustomers: "설정된 고객사가 없습니다. 설정 화면에서 고객사 키워드를 확인해 주세요.",
-  allResults: "전체 결과 목록 보기 (관련 고객사 없는 항목·무관 항목 포함)",
-  details: "담당자용 자세히 보기",
+  details: "담당자용 도구 (자료 올리기)",
+  analyzing: "분석하는 중…",
+  analyzed: (t: number, r: number, v: number, i: number) => `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}`,
   lawSource: "법제처",
   unknownError: "처리 중 오류가 났습니다",
-  collect: "자동 수집 (Supabase DB 포함)",
-  analyze: "분석 실행",
-  empty: "이번 주 자료가 없습니다. 위에서 자료를 올리거나 [자동 수집]을 눌러 주세요.",
-  filters: [
-    ["all", "전체"],
-    ["relevant", "관련"],
-    ["review_needed", "검토 필요"],
-    ["irrelevant", "무관"],
-  ] as const,
-  keywords: "🔑 고객사 키워드 추가",
 };
-const KEYWORD_PARAM = "keywords"; // /collect/?keywords=1 → 키워드 팝업 (사이드바 링크용)
 
-function CollectBody({ run }: { run: Run }) {
-  const [rows, setRows] = useState<ItemRow[] | null>(null);
-  const [sources, setSources] = useState<SourceRow[]>([]);
-  const [filter, setFilter] = useState<string>("all");
-  const [selected, setSelected] = useState<ItemRow | null>(null);
-  const [error, setError] = useState<string | null>(null);
+// 담당자용 도구: 자료 올리기만 남긴다(12-03). 올리면 바로 분석해서 위쪽 보드에 반영한다.
+function UploadTool({ run, onChanged }: { run: Run; onChanged: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  async function uploaded(m: string) {
+    setMsg(`${m.split(".")[0]}. ${TEXT.analyzing}`);
     try {
-      const [items, src] = await Promise.all([getItems(run.id, filter), getSourceStatus(run.id)]);
-      setRows(items);
-      setSources(src);
-      setSelected((s) => (s ? items.find((i) => i.raw.id === s.raw.id) ?? null : null));
-      setError(null);
+      const r = await analyze(run.id);
+      setMsg(TEXT.analyzed(r.total, r.relevant, r.review_needed, r.irrelevant));
+      onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "불러오지 못했습니다");
-    }
-  }, [run.id, filter]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function act(fn: () => Promise<string>) {
-    setBusy(true);
-    try {
-      setMsg(await fn());
-      await load();
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "실패");
-    } finally {
-      setBusy(false);
+      setMsg(e instanceof Error ? e.message : TEXT.unknownError);
     }
   }
 
   return (
     <>
-      <UploadPanel runId={run.id} onDone={(m) => { setMsg(m); void load(); }} />
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button type="button" disabled={busy} onClick={() => act(async () => {
-          const r = await collect(run.id);
-          return r.map((x) => `${x.source}: ${x.message || x.status}`).join(" · ");
-        })}>
-          {TEXT.collect}
-        </button>
-        <button type="button" className="primary" disabled={busy} onClick={() => act(async () => {
-          const r = await analyze(run.id);
-          return `분석 완료: 전체 ${r.total} · 관련 ${r.relevant} · 검토 필요 ${r.review_needed} · 무관 ${r.irrelevant} · 고객사 판단 ${r.matches}건`;
-        })}>
-          {TEXT.analyze}
-        </button>
-        <span style={{ marginLeft: "auto" }}>
-          필터:{" "}
-          {TEXT.filters.map(([v, l]) => (
-            <button key={v} type="button" onClick={() => setFilter(v)} className={filter === v ? "primary" : undefined}>
-              {l}
-            </button>
-          ))}
-        </span>
-      </div>
+      <UploadPanel runId={run.id} onDone={(m) => void uploaded(m)} />
       {msg && <p style={{ color: color.muted }}>{msg}</p>}
-      <SourceStatus rows={sources} />
-      {error && <ErrorState message={error} onRetry={load} />}
-      {!error && rows === null && <Loading />}
-      {!error && rows !== null && rows.length === 0 && <EmptyState message={TEXT.empty} />}
-      {!error && rows !== null && rows.length > 0 && (
-        <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <ClassifyTable rows={rows} onSelect={setSelected} selectedId={selected?.raw.id ?? null} />
-          </div>
-          {selected && <ExtractPanel row={selected} onChanged={load} />}
-        </div>
-      )}
     </>
   );
 }
+
+const GRID = {
+  display: "grid",
+  // 화면이 넓으면 카드가 넓어지고, 좁으면 한 줄에 하나 (글자가 잘리지 않게)
+  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_WIDTH}px), 1fr))`,
+  columnGap: 32,
+  rowGap: 32,
+  padding: space.lg,
+  background: color.background,
+  border: `1px solid ${color.border}`,
+  borderRadius: 16,
+  width: "100%",
+  boxSizing: "border-box",
+} as const;
 
 type View =
   | { kind: "idle" }
@@ -192,14 +139,6 @@ async function loadSaved(run: Run): Promise<OneClickData | null> {
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : TEXT.unknownError;
-}
-
-function draftsByCustomer(drafts: MailDraft[]): Record<string, DraftState> {
-  const out: Record<string, DraftState> = {};
-  for (const d of drafts) {
-    if (d.kind === "customer" && d.customer_id) out[d.customer_id] = { kind: "ok", draft: d };
-  }
-  return out;
 }
 
 // 맨 위 넓은 상자: 두 칸을 가로로 다 쓰고, 높이는 고객사 카드의 1.5배.
@@ -259,22 +198,22 @@ export default function CollectPage() {
   const [run, setRun] = useState<Run | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [customers, setCustomers] = useState<CustomerSetting[]>([]);
-  const [drafts, setDrafts] = useState<Record<string, DraftState>>({});
   const [detailsKey, setDetailsKey] = useState(0);
-  const [keywordOpen, setKeywordOpen] = useState(false);
+  const [summaries, setSummaries] = useState<Record<string, AiSummary>>({});
+  const [summarizing, setSummarizing] = useState(false);
 
-  // 주소 /collect/?keywords=1 로 들어오면 키워드 팝업을 연다 (사이드바 링크용)
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get(KEYWORD_PARAM)) setKeywordOpen(true);
-  }, []);
-  const closeKeywords = () => {
-    setKeywordOpen(false);
-    const url = new URL(window.location.href);
-    if (url.searchParams.has(KEYWORD_PARAM)) {
-      url.searchParams.delete(KEYWORD_PARAM);
-      window.history.replaceState(null, "", url.toString());
+  // 법령·공문 AI 요약: 저장된 것 먼저 보이고, 없는 것만 뒤에서 만든다(시간 걸림)
+  const loadSummaries = useCallback(async (runId: number) => {
+    setSummaries(await getSummaries(runId).catch(() => ({})));
+    setSummarizing(true);
+    try {
+      setSummaries(await buildSummaries(runId));
+    } catch {
+      // 요약 실패는 원문 보기로 대신한다
+    } finally {
+      setSummarizing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -284,18 +223,24 @@ export default function CollectPage() {
       setRun(r);
       setCustomers(cs);
       if (!r) return;
+      // 분석을 다시 누르지 않아도 지금 고객사 설정·판단 규칙으로 다시 판단 (LLM 분류는 다시 안 함)
+      setView({ kind: "loading" });
+      await rejudge(r.id).catch(() => undefined);
       const saved = await loadSaved(r);
-      if (!alive || !saved) return;
+      if (!alive) return;
+      if (!saved) {
+        setView({ kind: "idle" });
+        return;
+      }
       setView({ kind: "ok", data: saved });
-      const existing = await getDrafts(r.id).catch((): MailDraft[] => []);
-      if (alive) setDrafts(draftsByCustomer(existing));
+      void loadSummaries(r.id);
     })().catch((e: unknown) => {
       if (alive) setView({ kind: "error", message: errorText(e) });
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [loadSummaries]);
 
   async function onRun() {
     setView({ kind: "loading" });
@@ -305,69 +250,65 @@ export default function CollectPage() {
       setCustomers(res.data.customers);
       setView({ kind: "ok", data: res.data });
       setDetailsKey((k) => k + 1);
-      const existing = await getDrafts(res.run.id).catch((): MailDraft[] => []);
-      setDrafts(draftsByCustomer(existing));
+      void loadSummaries(res.run.id);
     } catch (e) {
       setView({ kind: "error", message: errorText(e) });
     }
   }
 
+  // 아래 "담당자용 자세히 보기"에서 고친 뒤 보드를 다시 불러온다
+  async function refreshBoard(): Promise<void> {
+    if (!run) return;
+    try {
+      const saved = await loadSaved(run);
+      if (saved) setView({ kind: "ok", data: saved });
+      void loadSummaries(run.id); // 무관 → 관련으로 바뀐 공문은 새로 요약
+    } catch (e) {
+      setView({ kind: "error", message: errorText(e) });
+    }
+  }
+
+  // 고객사 등록·키워드를 바꾸면: 고객사 목록 → 새 기준으로 다시 판단 → 보드 다시 읽기
+  async function customersChanged(): Promise<void> {
+    setCustomers(await getCustomers().catch(() => customers));
+    if (!run || view.kind !== "ok") return;
+    await rejudge(run.id).catch(() => undefined);
+    await refreshBoard();
+  }
+
   const ready = view.kind === "ok";
   const lines = view.kind === "ok" ? buildLines(view.data).lines : [];
+  const board = run && view.kind === "ok" && (
+    <ReviewBoard data={view.data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} />
+  );
 
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap", margin: `0 0 ${space.md}px` }}>
         <h1 style={{ margin: 0, fontSize: 22, flex: 1 }}>{TEXT.title}</h1>
-        <button type="button" onClick={() => setKeywordOpen(true)}>{TEXT.keywords}</button>
+        {/* 사이드바 "고객사 키워드 등록" 메뉴(KHS 요청)가 생기기 전까지 쓰는 버튼 */}
+        <Link href={`/collect/?${CUSTOMER_PARAM}=1`} scroll={false} className="button-link">
+          {TEXT.customerKeywords}
+        </Link>
       </div>
+      <Suspense fallback={null}>
+        <CustomerPopupGate onChanged={() => void customersChanged()} />
+      </Suspense>
       <AiStatusBar usage={TEXT.aiUsage} />
-      {keywordOpen && (
-        <KeywordPopup onClose={closeKeywords} onSaved={() => void getCustomers().then(setCustomers).catch(() => undefined)} />
-      )}
-      <div
-        style={{
-          display: "grid",
-          // 화면이 넓으면 카드가 넓어지고, 좁으면 한 줄에 하나 (글자가 잘리지 않게)
-          gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_WIDTH}px), 1fr))`,
-          columnGap: 32,
-          rowGap: 32,
-          padding: space.lg,
-          background: color.background,
-          border: `1px solid ${color.border}`,
-          borderRadius: 16,
-          width: "100%",
-          boxSizing: "border-box",
-        }}
-      >
+      <div style={GRID}>
         <SelectBox run={run} view={view} onRun={onRun} />
-        {customers.length === 0 && view.kind !== "error" && (
-          <div style={{ gridColumn: "1 / -1" }}>
-            <EmptyState message={TEXT.noCustomers} />
-          </div>
-        )}
-        {customers.map((c) => (
-          <CustomerCard
-            key={c.customer_id}
-            customer={c}
-            lines={lines.filter((l) => l.customers.some((x) => x.id === c.customer_id))}
-            ready={ready}
-            draft={drafts[c.customer_id] ?? { kind: "none" }}
-          />
-        ))}
       </div>
 
-      {view.kind === "ok" && (
-        <details style={{ marginTop: space.lg }}>
-          <summary>{TEXT.allResults}</summary>
-          <OneClickResult data={view.data} />
-        </details>
-      )}
+
+      <CustomerSummary customers={customers} lines={lines} ready={ready} />
+
+      {board}
+
       {run && (
-        <details style={{ marginTop: space.md }}>
+        <details style={{ marginTop: space.lg }}>
           <summary style={{ color: color.muted }}>{TEXT.details}</summary>
           <div style={{ marginTop: space.md }}>
-            <CollectBody key={detailsKey} run={run} />
+            <UploadTool key={detailsKey} run={run} onChanged={() => void refreshBoard()} />
           </div>
         </details>
       )}

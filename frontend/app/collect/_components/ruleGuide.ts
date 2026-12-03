@@ -13,8 +13,38 @@ export const MATCH_RULE_GUIDE: Record<string, string> = {
   hs_code: "HS 코드 일치 → 높음",
   origin_food_type: "원산지 + 식품유형이 고객사 키워드와 둘 다 맞음 → 높음",
   food_type_parent: "원산지만 맞고 식품유형은 상위 분류만 맞음 → 검토 필요",
-  food_type_only: "식품유형만 맞고 원산지는 다름 → 검토 필요",
+  food_type_only: "식품유형만 맞음 (원산지를 모르거나 다름) → 검토 필요",
 };
+
+// 고객사 판단 ? 말풍선 (② 확인·수정 카드). 근거 문장 형식은 backend match/reason.py·router.py.
+const MATCH_ORDER =
+  "판단 순서: 같은 제조사 → HS 코드 → 원산지+식품유형 → 상위 분류 → 식품유형만 → 담당자 키워드. 먼저 맞은 규칙 하나로 정합니다";
+const MATCH_LEVEL = "신뢰도 높음 = ✔ 관련, 중간 = △ 검토 필요. 담당자가 추가·제외하면 그 값이 우선입니다";
+
+type MatchLike = {
+  rule: string;
+  reason: string;
+  confidence: string;
+  ai_matched: boolean;
+  final_matched: boolean | null;
+};
+
+export function matchTipLines(m: MatchLike): string[] {
+  if (m.reason === "담당자가 직접 추가") {
+    return ["✋ 담당자가 [+ 고객사 추가]로 직접 넣은 고객사입니다. AI 판단 근거는 없습니다", MATCH_LEVEL];
+  }
+  let how = MATCH_RULE_GUIDE[m.rule] ?? "";
+  if (m.reason.startsWith("담당자 키워드 '")) {
+    how = "담당자 키워드: 고객사 등록에서 넣은 단어가 제품명·식품유형·본문에 나옴 → 검토 필요";
+  } else if (m.reason.includes("원산지 다름")) {
+    how = "식품유형은 같지만 원산지가 고객사 수입 이력(CI 통화로 추정)과 다름 → 검토 필요";
+  } else if (m.reason.includes("상위 품목")) {
+    how = "고객사 등록 품목의 상위 품목만 같음 → 검토 필요";
+  }
+  const lines = [`📐 ${how}`, `🧾 근거: ${m.reason}`];
+  if (m.final_matched === false) lines.push("담당자가 이 고객사를 제외했습니다");
+  return [...lines, MATCH_ORDER, MATCH_LEVEL];
+}
 
 /** ai_reason 앞의 "Qn"으로 규칙 설명을 찾는다. 없으면 빈 문자열 */
 export function selectRuleGuide(reason: string): string {

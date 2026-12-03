@@ -11,3 +11,7 @@ export const setLabel = (itemId: string, finalLabel: Label) =>
     method: "PATCH",
     body: JSON.stringify({ final_label: finalLabel }),
   });
+
+// 분류는 그대로 두고 부적합·검사지시의 고객사 판단·AI 라벨만 지금 기준으로 다시 (화면 열 때 자동)
+export const rejudge = (runId: number) =>
+  apiFetch<{ checked: number; changed: number }>(`/b1/runs/${runId}/rejudge`, { method: "POST" });

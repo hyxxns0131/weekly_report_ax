@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.law import service
+from app.b1_select.law import ai_summary, service
 from app.core.schema import LawChange
 from app.core.storage import repo
 
@@ -40,3 +40,15 @@ def patch_law(law_id: str, body: LawPatch) -> LawChange:
         law.related_food_types = body.related_food_types
     repo.save_law(run_id, law)
     return law
+
+
+@router.get("/runs/{run_id}/summaries", response_model=dict[str, ai_summary.Summary])
+def list_summaries(run_id: int) -> dict[str, ai_summary.Summary]:
+    """저장해 둔 법령·공문 요약 {law id 또는 원문 항목 id: 요약}. 새로 만들지 않는다."""
+    return ai_summary.cached(run_id)
+
+
+@router.post("/runs/{run_id}/summaries", response_model=dict[str, ai_summary.Summary])
+def build_summaries(run_id: int) -> dict[str, ai_summary.Summary]:
+    """없는 요약만 AI로 만든다(AI가 꺼져 있으면 원문 발췌)."""
+    return ai_summary.build(run_id)
