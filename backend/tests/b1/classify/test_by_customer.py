@@ -139,3 +139,37 @@ def test_law_goes_to_mail_only_after_staff_confirm() -> None:
     assert not confirmed(law)
     law.final_summary = "AI 요지"
     assert confirmed(law)
+
+
+def test_unconfirmed_law_in_period_blocks_mail(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """기간 안 확인 전 법령이 있으면 409 "법령 N건 확인 전", [확인] 뒤 넘어간다 (12-03 KHW 요청)."""
+    from datetime import date
+
+    from app.core.schema import LawChange
+    from app.core.storage import repo
+
+    h = auth_headers
+    run = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()
+    run_id = run["id"]
+    inside = LawChange(
+        id="law:t1",
+        law_name="가상 고시",
+        effective_at=date.fromisoformat(run["period_start"]),
+        ai_summary="요지",
+    )
+    outside = LawChange(
+        id="law:t2", law_name="가상 고시 2", effective_at=date(2020, 1, 1), ai_summary="요지"
+    )
+    repo.save_law(run_id, inside)
+    repo.save_law(run_id, outside)
+
+    blocked = client.get(f"/api/b1/runs/{run_id}/result", headers=h)
+    assert blocked.status_code == 409
+    assert "법령 1건 확인 전" in blocked.json()["detail"]  # 기간 밖 법령은 세지 않음
+
+    client.patch("/api/b1/law/law:t1", json={"final_summary": "요지"}, headers=h)
+    ok = client.get(f"/api/b1/runs/{run_id}/result", headers=h)
+    assert ok.status_code == 200
+    assert [c["id"] for c in ok.json()["law_changes"]] == ["law:t1"]

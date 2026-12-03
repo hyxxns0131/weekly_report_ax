@@ -106,21 +106,40 @@ def review_left(run_id: int) -> int:
     return n
 
 
-def review_left_message(n: int) -> str:
+def laws_unconfirmed(run_id: int) -> int:
+    """보고 기간 안인데 담당자가 아직 [확인]·[수정]하지 않은 법령 수 (12-03 KHW 변경 요청).
+    확인 전 법령은 메일 탭에서 빠지므로, 말없이 빠지지 않게 검토 필요처럼 막는다."""
+    run = local_db.get_run(run_id)
+    if run is None:
+        return 0
+    return sum(
+        1
+        for law in repo.list_law(run_id)
+        if in_period(law, run.period_start, run.period_end) and not confirmed(law)
+    )
+
+
+def review_left_message(n: int, laws: int = 0) -> str:
+    """b2 #89 잠금 안내가 detail을 그대로 보여 준다."""
+    parts = []
+    if n:
+        parts.append(f"자료 선별에 '검토 필요' {n}건")
+    if laws:
+        parts.append(f"법령 {laws}건 확인 전")
     return (
-        f"자료 선별에 '검토 필요' {n}건이 남아 있습니다. "
-        "담당자가 관련/무관으로 모두 정한 뒤에 메일 탭으로 넘어갑니다."
+        f"{' · '.join(parts)}이 남아 있습니다. "
+        "검토 필요는 관련/무관으로 정하고, 법령은 [확인] 또는 [수정]한 뒤에 메일 탭으로 넘어갑니다."
     )
 
 
 @router.get("/runs/{run_id}/result", response_model=WeeklySelection)
 def get_result(run_id: int) -> WeeklySelection:
-    """검토 필요가 남아 있으면 409. 담당자가 모두 관련/무관으로 정해야 b2가 읽을 수 있다."""
+    """검토 필요 항목이나 기간 안 확인 전 법령이 남아 있으면 409. 모두 정해야 b2가 읽을 수 있다."""
     try:
         result = build(run_id)
     except KeyError as e:
         raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.") from e
-    left = review_left(run_id)
-    if left:
-        raise HTTPException(status_code=409, detail=review_left_message(left))
+    left, laws = review_left(run_id), laws_unconfirmed(run_id)
+    if left or laws:
+        raise HTTPException(status_code=409, detail=review_left_message(left, laws))
     return result
