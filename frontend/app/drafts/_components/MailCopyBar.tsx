@@ -2,7 +2,7 @@
 // B2-04 [복사]·[메일 모양 보기] (KHW, 2차 미팅 12/2).
 // - [복사]: 메일 HTML(표·"출처" 글자 링크) + 일반 글을 함께 복사한다. Gmail 새 메일에 붙이면 표·링크가 그대로 들어간다.
 // - [메일 모양 보기]: 같은 HTML을 실제 메일처럼 아래에 보여 준다.
-// HTML은 서버(send/mail_html.py)가 만든다. 글상자에 있는 글을 그대로 보내므로 저장 전 고친 글도 반영된다.
+// HTML은 서버(send/mail_html.py)가 만든다. 본문에 있는 글을 그대로 보내므로 저장 전 고친 글도 반영된다.
 import { useEffect, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { getDraftHtml } from "../../../lib/api/b2/drafts";

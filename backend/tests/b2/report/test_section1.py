@@ -44,7 +44,7 @@ def test_staff_body_has_related_only_and_same_maker_first() -> None:
     ) in body
     assert "부적합일자 |" not in body  # 과거 메일처럼 칸 없음 (섹션 제목에 기간)
     assert (
-        "| 영국 | 가상 증류소 X | [위스키] 샘플 위스키 12년(Sample Whisky 12Y)"
+        "| 영국 | 가상 증류소 X | [위스키] 샘플 위스키 12년"
         " | 메탄올 기준 초과 (가상 값) | A사 【같은 제조사】 | https://example.com/sample/unfit/1 |"
     ) in body
     assert "수입 이력:" not in body and "키워드)" not in body  # 관련 화주는 이름만, 근거 문장 없음
@@ -181,7 +181,7 @@ def test_confirmed_and_pending_on_same_item() -> None:
     body, check = _both(items, names)
     wine_line = next(ln for ln in body.splitlines() if "샘플 레드와인" in ln)
     assert "| A사 |" in wine_line and "B사" not in wine_line
-    assert "샘플 레드와인(Sample Red Wine) / 확인 전 후보: B사 (가상 후보)" in check
+    assert "샘플 레드와인 / 확인 전 후보: B사 (가상 후보)" in check
 
 
 def test_empty_week() -> None:
@@ -202,3 +202,22 @@ def test_customer_mail_has_no_customer_names_or_check_block() -> None:
     assert "A사" not in text and "관련 화주" not in text
     assert s1.render_unfit([], names, "", show_customers=False) == ""  # 부적합 없으면 섹션 뺌
     assert s1.render_inspection(mine, names, show_customers=False) == ""
+
+
+def test_bracket_uses_product_class_like_past_mails() -> None:
+    """과거 메일(8·10번): 대괄호는 원문 '제품구분' — 재질(폴리프로필렌)·세부 식품유형이 아니다."""
+    items, _ = _sample()
+    item = s1.pick(items)[0]
+    body = "제품명: 가상 텀블러\n제품구분: 기구또는용기.포장\n식품유형/품목명: 폴리프로필렌\n"
+    tumbler = item.model_copy(update={"raw": item.raw.model_copy(update={"body": body})})
+    assert s1.product_class(tumbler) == "기구 또는 용기·포장"
+    assert s1._product(tumbler).startswith("[기구 또는 용기·포장] ")
+    assert "[폴리프로필렌]" not in s1._product(tumbler)
+    # 제품명은 한글만 (과거 메일: "[기구 또는 용기·포장] 에어프라이어")
+    assert "(" not in s1._product(tumbler).split("] ", 1)[1]
+    farm = item.model_copy(
+        update={"raw": item.raw.model_copy(update={"body": "제품구분: 농.임산물\n"})}
+    )
+    assert s1._product(farm).startswith("[농·임산물] ")
+    # 원문에 제품구분이 없으면(샘플·수동 업로드) 지금처럼 식품유형
+    assert s1.product_class(item) is None

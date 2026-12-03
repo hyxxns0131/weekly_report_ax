@@ -1,6 +1,6 @@
 """B2-05 본문 글 → HTML 변환 (표·이스케이프·링크)."""
 
-from app.b2_mail.send.mail_html import to_html
+from app.b2_mail.send.mail_html import to_html, to_plain
 
 BODY = """수신자 제위
 
@@ -59,3 +59,56 @@ def test_food_type_cell_breaks_line() -> None:
     out = to_html(body)
     assert "[가공식품]<br>샘플 과자</td>" in out
     assert "<th" in out and "[가공식품]<br>" not in out.split("<td")[0]  # 머리줄은 그대로
+
+
+def test_highlight_marks_become_yellow() -> None:
+    """형광펜 '==글자==' → 노란 바탕, 칸 전체면 칸 바탕 (과거 메일 1·4·8·10번, 12/3 KHW)."""
+    out = to_html(
+        "  이번 개정은 ==농/임/수산물 수입== 화주 참고\n"
+        "| 구분 | 대상 |\n|---|---|\n| ==추가국== | ==EU 4개국== |"
+    )
+    assert '<span style="background:#ffff00">농/임/수산물 수입</span>' in out
+    assert out.count('background:#ffff00">추가국</td>') == 1
+    assert "==" not in out
+
+
+def test_same_maker_row_is_highlighted() -> None:
+    """같은 제조사 표시가 든 행은 행 전체를 칠한다 (과거 메일 2번)."""
+    body = "| 제조국가 | 관련 화주 |\n|---|---|\n| 베트남 | A사 【같은 제조사】 |\n| 중국 | B사 |"
+    out = to_html(body)
+    same = out.split("<tr>")[2]
+    other = out.split("<tr>")[3]
+    assert same.count("background:#ffff00") == 2 and "background:#ffff00" not in other
+
+
+def test_plain_text_drops_highlight_marks() -> None:
+    assert to_plain("| ==a== | ==== |\n==글== 끝") == "| a |  |\n글 끝"
+
+
+def test_past_mail_layout_title_heading_and_labels() -> None:
+    """과거 메일 모양: 섹션 제목 12pt 굵게, '# 제목' 굵게, 검사지시 항목 이름 굵게."""
+    body = (
+        "1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/20)\n"
+        "   # 겨울철 수입수산물 검사강화\n"
+        "     1) 검사기간 : 별도 해제 시 까지\n"
+        "     1) 다른 번호 줄은 그대로"
+    )
+    out = to_html(body)
+    assert '<span style="font-size:12pt;font-weight:bold">1. 수입식품 부적합 내역' in out
+    assert "<b># 겨울철 수입수산물 검사강화</b>" in out
+    assert "<b>1) 검사기간 :</b> 별도 해제 시 까지" in out
+    assert "<b>1) 다른" not in out
+
+
+def test_bold_and_underline_marks() -> None:
+    out = to_html("  **2026년 12월 31일부터** 표시 __의무__ ==**요약**==")
+    assert "<b>2026년 12월 31일부터</b>" in out and "<u>의무</u>" in out
+    assert '<span style="background:#ffff00"><b>요약</b></span>' in out
+    assert to_plain("**굵게** __밑줄__ ==**둘 다**==") == "굵게 밑줄 둘 다"
+
+
+def test_same_maker_row_red_text_and_green_head() -> None:
+    body = "| 제조국가 | 관련 화주 |\n|---|---|\n| 베트남 | A사 【같은 제조사】 |"
+    out = to_html(body)
+    assert "background:#e2efda" in out.split("<tr>")[1]
+    assert "color:#c00000" in out.split("<tr>")[2]

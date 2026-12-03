@@ -5,7 +5,7 @@ import type { ReportOut, SectionId } from "../../types/b2";
 export const buildReport = (runId: number) =>
   apiFetch<ReportOut>(`/b2/runs/${runId}/report`, { method: "POST" });
 
-// 저장해 둔 재안내 글 (없으면 text=null). 화면이 다시 열려도 글상자에 채운다.
+// 저장해 둔 재안내 글 (없으면 text=null). 화면이 다시 열려도 본문에 채운다.
 export const getReannounce = (runId: number) =>
   apiFetch<{ text: string | null }>(`/b2/runs/${runId}/report/reannounce`);
 

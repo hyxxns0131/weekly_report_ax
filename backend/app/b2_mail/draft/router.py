@@ -73,4 +73,4 @@ def draft_html(draft_id: int, req: HtmlIn) -> HtmlOut:
     if d is None:
         raise HTTPException(status_code=404, detail=f"초안 {draft_id}이 없습니다")
     text = req.body if req.body is not None else (d.final_body or d.ai_body)
-    return HtmlOut(html=mail_html.to_html(text), text=text)
+    return HtmlOut(html=mail_html.to_html(text), text=mail_html.to_plain(text))

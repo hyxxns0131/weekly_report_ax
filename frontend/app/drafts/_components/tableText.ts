@@ -1,0 +1,203 @@
+// B2-04 메일 본문 글 속 표(`| 칸 | 칸 |` 줄) ↔ 칸 목록 바꾸기 (KHW).
+// 담당자가 세로줄(|)을 직접 세지 않고 표를 고칠 수 있게, [표 고치기] 창과 엑셀 붙여넣기가 쓴다.
+// 표 모양 규칙은 서버(report/section1_unfit.py → send/mail_html.py)와 같다:
+//   첫 줄 = 머리줄, 둘째 줄 = |---|---| 구분줄, 나머지 = 한 건 한 줄.
+import type { MailKind } from "../../../lib/types/core";
+
+export interface TableBlock {
+  start: number; // 본문에서 표가 시작하는 줄 번호 (0부터)
+  end: number; // 표가 끝난 다음 줄 번호
+  indent: string; // 표 줄 앞 칸 띄우기 (본문 모양 유지)
+  header: string[];
+  rows: string[][];
+  section: string | null; // 표가 들어 있는 섹션 제목 (예: "1. 수입식품 부적합 내역")
+}
+
+
+// [새 표 넣기]에서 고르는 머리줄 (서버 config/b2/report.json과 같은 칸).
+// 담당자용 메일에는 담당자용 표만, 고객사 메일에는 고객사용 표만 보인다 (고객사 메일에는 관련 화주 열이 없음).
+const UNFIT_STAFF = ["제조국가", "제조/수출회사", "식품유형/품목명", "위반 내역 (부적합 사유)", "관련 화주", "출처"];
+const UNFIT_CUSTOMER = ["제조국가", "제조/수출회사", "식품유형/품목명", "위반 내역 (부적합 사유)", "출처"];
+const INSPECTION = ["원산지", "대상식품", "검사항목"];
+// section: 본문에 커서를 두지 않았을 때 넣을 섹션 (제목에 이 글자가 든 섹션 끝)
+export const TABLE_PRESETS: { label: string; header: string[]; kinds: MailKind[]; section?: string }[] = [
+  { label: "부적합 표", header: UNFIT_STAFF, kinds: ["staff_summary"], section: "부적합" },
+  { label: "부적합 표", header: UNFIT_CUSTOMER, kinds: ["customer"], section: "부적합" },
+  { label: "검사지시 대상 표", header: INSPECTION, kinds: ["staff_summary", "customer"], section: "검사지시" },
+  { label: "빈 표 (3열)", header: ["열 1", "열 2", "열 3"], kinds: ["staff_summary", "customer"] },
+];
+
+// 부적합 표는 과거 메일에서 칸이 늘 같아 열을 넣거나 지우지 않는다 (12/3 KHW). 검사지시·빈 표는 메일마다 칸이 달라 그대로 둔다.
+export const isUnfitTable = (header: string[]) => header.some((h) => cleanCell(h) === UNFIT_STAFF[3]);
+
+export const presetsFor = (kind: MailKind) => TABLE_PRESETS.filter((p) => p.kinds.includes(kind));
+
+const SECTION = /^\d+\.\s/; // "1. 수입식품 부적합 내역" 같은 섹션 제목 줄
+
+/** start 줄 위로 올라가며 가장 가까운 섹션 제목. */
+function sectionAbove(lines: string[], start: number): string | null {
+  for (let k = start - 1; k >= 0; k -= 1) {
+    const t = lines[k].trim();
+    if (SECTION.test(t)) return t.replace(/\s*\(.*\)\s*$/, ""); // 뒤 "(부적합일자 : …)"는 뺀다
+  }
+  return null;
+}
+
+const SEP = /^\|(\s*:?-+:?\s*\|)+$/;
+
+const isTableLine = (line: string) => line.trimStart().startsWith("|");
+
+function splitCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+/** 칸 글 정리: 줄바꿈·연속 띄어쓰기는 한 칸 띄우기로, '|'는 '/'로 (표가 깨지지 않게). */
+export function cleanCell(text: string): string {
+  return text.replace(/\|/g, "/").split(/\s+/).filter(Boolean).join(" ");
+}
+
+/** 본문에 있는 표 목록. */
+export function findTables(body: string): TableBlock[] {
+  const lines = body.split("\n");
+  const out: TableBlock[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (!isTableLine(lines[i])) {
+      i += 1;
+      continue;
+    }
+    const start = i;
+    while (i < lines.length && isTableLine(lines[i])) i += 1;
+    const block = lines.slice(start, i).filter((l) => !SEP.test(l.trim().replace(/ /g, "")));
+    if (block.length === 0) continue;
+    const header = splitCells(block[0]);
+    const indent = lines[start].slice(0, lines[start].length - lines[start].trimStart().length);
+    out.push({ start, end: i, indent, header, rows: block.slice(1).map(splitCells), section: sectionAbove(lines, start) });
+  }
+  return out;
+}
+
+/** 표 → 본문 줄들. 칸 수가 모자라는 줄은 빈 칸으로 채우고, 넘치는 칸은 버린다. */
+export function tableToLines(t: Pick<TableBlock, "indent" | "header" | "rows">): string[] {
+  const n = t.header.length;
+  const fit = (r: string[]) => Array.from({ length: n }, (_, k) => cleanCell(r[k] ?? ""));
+  const line = (cells: string[]) => `${t.indent}| ${cells.join(" | ")} |`;
+  return [line(fit(t.header)), `${t.indent}|${"---|".repeat(n)}`, ...t.rows.map((r) => line(fit(r)))];
+}
+
+/** 본문의 표 하나를 새 내용으로 바꾼다. */
+export function replaceTable(body: string, old: TableBlock, next: Pick<TableBlock, "header" | "rows">): string {
+  const lines = body.split("\n");
+  lines.splice(old.start, old.end - old.start, ...tableToLines({ indent: old.indent, ...next }));
+  return lines.join("\n");
+}
+
+/** 글자 위치(커서)가 있는 줄 번호. */
+export function lineAt(body: string, pos: number): number {
+  return body.slice(0, Math.max(0, pos)).split("\n").length - 1;
+}
+
+/** 제목에 word가 든 섹션의 마지막 글 줄이 시작하는 글자 위치. 그런 섹션이 없으면 null. */
+export function sectionEndPos(body: string, word: string): number | null {
+  const lines = body.split("\n");
+  const k = lines.findIndex((l) => SECTION.test(l.trim()) && l.includes(word));
+  if (k < 0) return null;
+  let next = lines.findIndex((l, j) => j > k && SECTION.test(l.trim()));
+  if (next < 0) next = lines.length;
+  let last = next - 1;
+  // 끝의 빈 줄과 "* 검사기간 내에…" 같은 고정 끝 문장 위에 넣는다
+  while (last > k && (lines[last].trim() === "" || lines[last].trim().startsWith("*"))) last -= 1;
+  return lines.slice(0, last).reduce((n, l) => n + l.length + 1, 0);
+}
+
+/** pos가 들어 있는 섹션의 제목 줄 (섹션 밖이면 null). */
+export function sectionAt(body: string, pos: number): string | null {
+  return sectionAbove(body.split("\n"), lineAt(body, pos) + 1);
+}
+
+/** 커서가 들어 있는 줄 다음에 새 표를 넣는다. 결과: [새 본문, 새 표가 시작하는 줄]. */
+export function insertTableAt(body: string, pos: number, header: string[], rows: string[][]): [string, number] {
+  const lines = body.split("\n");
+  let at = lineAt(body, pos) + 1;
+  // 표 한가운데에 넣지 않도록 표 끝까지 내려간다
+  while (at < lines.length && isTableLine(lines[at])) at += 1;
+  const block = tableToLines({ indent: "   ", header, rows });
+  // 바로 위·아래가 다른 표면 빈 줄을 끼워 두 표가 하나로 붙지 않게 한다
+  const before = at > 0 && isTableLine(lines[at - 1]) ? [""] : [];
+  const after = at < lines.length && isTableLine(lines[at]) ? [""] : [];
+  lines.splice(at, 0, ...before, ...block, ...after);
+  return [lines.join("\n"), at + before.length];
+}
+
+const KNOWN_NAMES = [...UNFIT_STAFF, ...INSPECTION];
+const squash = (s: string) => s.replace(/\s|\(.*?\)/g, "");
+
+/** 이 행이 열 이름(머리행)처럼 보이는지: 절반 넘는 칸이 아는 열 이름(또는 표 머리행)과 비슷하면 그렇다. */
+export function looksLikeHeader(row: string[], names: string[] = KNOWN_NAMES): boolean {
+  const pool = names.map(squash).filter(Boolean);
+  const hits = row.filter((c) => {
+    const s = squash(c);
+    return s !== "" && pool.some((n) => n.startsWith(s) || s.startsWith(n));
+  }).length;
+  return hits * 2 > row.length;
+}
+
+/**
+ * 표 밖에 붙여 넣은 엑셀 칸 → 머리행 + 값 행.
+ * - 첫 행이 열 이름처럼 보이면 그 행을 머리행으로 쓴다.
+ * - 아니면 열 수가 같은 부적합 표 열 이름을 붙이고, 그것도 없으면 "열 1, 열 2…"를 붙인다.
+ */
+export function headerForPaste(rows: string[][]): { header: string[]; data: string[][]; guess: string | null } {
+  if (looksLikeHeader(rows[0])) return { header: rows[0], data: rows.slice(1), guess: null };
+  const n = Math.max(...rows.map((r) => r.length));
+  const unfit = [UNFIT_STAFF, UNFIT_CUSTOMER].find((h) => h.length === n);
+  if (unfit) return { header: unfit, data: rows, guess: "부적합 표" };
+  return { header: Array.from({ length: n }, (_, k) => `열 ${k + 1}`), data: rows, guess: "열 1, 열 2…" };
+}
+
+/**
+ * 엑셀에서 복사한 글(칸은 탭, 줄은 줄바꿈) → 칸 목록. 탭이 없으면 null(일반 글 붙여넣기).
+ * 엑셀은 칸 안에 줄바꿈이 있으면 "따옴표"로 감싸 준다 → 따옴표 안 줄바꿈은 같은 칸으로 본다.
+ */
+export function parseTsv(text: string): string[][] | null {
+  if (!text.includes("\t")) return null;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const src = text.replace(/\r\n?/g, "\n");
+  for (let k = 0; k < src.length; k += 1) {
+    const ch = src[k];
+    if (quoted) {
+      if (ch === '"' && src[k + 1] === '"') {
+        cell += '"';
+        k += 1;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"' && cell === "") {
+      quoted = true;
+    } else if (ch === "\t") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell !== "" || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  const cleaned = rows.map((r) => r.map(cleanCell)).filter((r) => r.some((c) => c !== ""));
+  return cleaned.length > 0 ? cleaned : null;
+}
