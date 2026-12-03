@@ -35,7 +35,17 @@ const TEXT = {
 };
 
 // 한 줄에 걸린 고객사. tip은 그 고객사 근거 한 줄 (? 말풍선용).
-export type LineCustomer = { id: string; name: string; strong: boolean; tip: string; guide: string };
+// rule·sure·reason은 고객사 카드의 근거 칸(WhyLine.tsx)이 쓴다. body = 법령 본문에 단어가 나옴.
+export type LineCustomer = {
+  id: string;
+  name: string;
+  strong: boolean;
+  tip: string;
+  guide: string;
+  rule: MatchRule | "body";
+  sure: boolean; // 확정 근거(high). false면 검토 필요
+  reason: string;
+};
 export type Line = {
   key: string;
   tag: string;
@@ -43,6 +53,8 @@ export type Line = {
   text: string;
   customers: LineCustomer[];
   reason: string; // 선별 이유 (ai_reason 또는 법령 안내)
+  item: ItemRow | null; // 원문·추출 정보 (법령 줄은 null)
+  url: string | null;
 };
 
 export function lineTips(l: Line, only?: string): string[] {
@@ -96,8 +108,13 @@ function itemLines(items: ItemRow[], matches: MatchRow[]): { lines: Line[]; irre
         strong: m.rule === "maker",
         tip: `${TEXT.rules[m.rule]} · ${m.reason}`,
         guide: MATCH_RULE_GUIDE[m.rule] ?? "",
+        rule: m.rule,
+        sure: m.confidence === "high" && !isReview,
+        reason: m.reason,
       })),
       reason: sel.ai_reason,
+      item: row,
+      url: row.raw.url,
     };
     if (isReview) review.push(line);
     else if (line.customers.length > 0) withCustomer.push(line);
@@ -123,8 +140,13 @@ function lawLines(laws: LawChange[], customers: CustomerSetting[]): Line[] {
         strong: false,
         tip: `${TEXT.rules.food_type_only} · 본문에 '${h.food}' 언급 (${h.c.display_name}) · 검토 필요`,
         guide: MATCH_RULE_GUIDE.food_type_only,
+        rule: "body" as const,
+        sure: false,
+        reason: `본문에 '${h.food}' 언급 (${h.c.display_name}) · 검토 필요`,
       })),
       reason: hits.length > 0 ? TEXT.lawReason : `${TEXT.lawReason} · ${TEXT.lawNoFoodType}`,
+      item: null,
+      url: law.source_url,
     };
   });
 }

@@ -27,6 +27,15 @@ from app.core.storage import drive
 
 TABLE_TYPES = {drive.SHEET, "text/csv"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+VIRTUAL_MARK = "가상"  # 파일 이름에 이 말이 있으면 시연용 가상 고객사 (화면에 "가상" 표시)
+
+
+def _mark(customers: list[Customer], f: drive.DriveFile) -> list[Customer]:
+    if VIRTUAL_MARK in f.name:
+        for c in customers:
+            c.virtual = True
+    return customers
+
 
 COLUMNS: dict[str, list[str]] = {
     "customer_id": ["고객사ID", "고객사아이디", "가명ID", "ID"],
@@ -124,6 +133,7 @@ def merge(customers: list[Customer]) -> list[Customer]:
         m.makers += [x for x in c.makers if x not in m.makers]
         m.hs_codes += [x for x in c.hs_codes if x not in m.hs_codes]
         m.persona = m.persona or c.persona
+        m.virtual = m.virtual or c.virtual
     return list(out.values())
 
 
@@ -149,19 +159,19 @@ def fetch(folder_id: str) -> DriveCustomers:
         text = _decode(drive.fetch_bytes(f))
         if is_json:
             try:
-                found.append(Customer.model_validate(json.loads(text)))
+                found += _mark([Customer.model_validate(json.loads(text))], f)
             except (ValueError, ValidationError):
                 result.errors.append(f"{f.path}: 고객사 JSON 형식 오류")
             continue
         rows, err = from_table(text, f.path)
-        found += rows
+        found += _mark(rows, f)
         if err:
             result.errors.append(err)
     ids = {c.display_name: c.customer_id for c in found}
     for f in workbooks:
         result.files += 1
         try:
-            found += history.from_workbook(read_xlsx(drive.fetch_bytes(f)), ids)
+            found += _mark(history.from_workbook(read_xlsx(drive.fetch_bytes(f)), ids), f)
         except (ValueError, KeyError):
             result.errors.append(f"{f.path}: 엑셀 형식을 읽지 못함")
     result.customers = merge(found)
