@@ -1,0 +1,288 @@
+"use client";
+// 항목 카드 하나 (LSH, /collect ② 확인·수정, B1-08·B1-11 · 12-03 PR D).
+// 한 카드 안에서 위→아래로: 판정 바꾸기 → 📢 공지 내용(원문) → 🏢 고객사 판단(추가·제외).
+// "공지 내용"(무슨 일이 있었나)과 "이 고객사 사유"(왜 우리 고객사와 관련 있나)를 칸으로 나눈다.
+// 바꾸면 백엔드가 아래 단계를 다시 실행하고(AGENTS.md 5-6), 보드를 다시 불러온다.
+import { useState } from "react";
+import { color, space } from "../../../components/ui/tokens";
+import { setLabel } from "../../../lib/api/b1/classify";
+import { setMatch } from "../../../lib/api/b1/match";
+import type { AiSummary, CustomerSetting, ItemRow, MatchRow } from "../../../lib/types/b1";
+import { AiSummaryBox } from "./AiSummaryBox";
+import { HelpTip } from "./HelpTip";
+import { matchTipLines } from "./ruleGuide";
+import { customerLabel, customerTags } from "./customerLabel";
+import type { Category, Label } from "../../../lib/types/core";
+
+const TEXT = {
+  tags: {
+    unfit: "부적합",
+    inspection_order: "검사지시",
+    law_change: "법령",
+    policy_news: "정책",
+    other: "기타",
+  } satisfies Record<Category, string>,
+  labels: [
+    ["relevant", "✔ 관련", "메일로 보냄"],
+    ["review_needed", "△ 검토 필요", "확인 뒤 정함"],
+    ["irrelevant", "✖ 무관", "보내지 않음"],
+  ] as const,
+  byAi: "AI 판단",
+  byStaff: (who: string | null) => `담당자 확정${who ? ` (${who})` : ""}`,
+  notice: "📢 공지 내용",
+  customers: "🏢 고객사 판단",
+  noCustomer: "연결된 고객사 없음",
+  add: "+ 고객사 추가",
+  addPick: "고객사 고르기",
+  exclude: "제외",
+  include: "다시 포함",
+  excluded: "담당자가 제외",
+  added: "담당자가 추가",
+  sure: "✔ 관련",
+  maybe: "△ 검토 필요",
+  open: "원문 보기 ↗",
+  saving: "저장 중…",
+  missing: "확인 필요",
+  fields: {
+    date: "일자",
+    country: "원산지",
+    food: "식품유형",
+    product: "제품",
+    maker: "제조사",
+    violation: "위반 내역",
+    office: "처리기관",
+  },
+};
+const MARK = " · 고객사 판단: "; // backend classify/by_customer.py MARK
+// 요약을 붙이는 공문·법령 소식 (backend law/ai_summary.py NOTICE_SOURCES·NOTICE_CATEGORIES)
+const NOTICE_SOURCES = new Set(["mfds_notice", "gmail_inbox", "impfood_law_policy"]);
+const NOTICE_CATEGORIES = new Set<Category>(["law_change", "policy_news"]);
+const TARGET = new Set<Category>(["unfit", "inspection_order"]);
+
+type MatchState = "sure" | "maybe" | "off";
+
+function stateOf(m: MatchRow): MatchState {
+  const on = m.final_matched ?? m.ai_matched;
+  if (!on) return "off";
+  if (m.final_matched === true || m.confidence === "high") return "sure";
+  return "maybe";
+}
+
+/** 선별 사유 "Q1 수입식품 목록 출처 · 고객사 판단: 관련 고객사 없음" → 사람이 읽는 한 줄 */
+function reasonText(aiReason: string): string {
+  const [base, byCustomer] = aiReason.split(MARK);
+  return byCustomer ? byCustomer : base;
+}
+
+function Fact({ label, value, wide }: { label: string; value: string | null; wide?: boolean }) {
+  return (
+    <div style={{ gridColumn: wide ? "1 / -1" : undefined, minWidth: 0 }}>
+      <small style={{ color: color.muted }}>{label}</small>
+      <div style={{ fontSize: 13, wordBreak: "break-word", color: value ? color.text : color.muted }}>{value ?? TEXT.missing}</div>
+    </div>
+  );
+}
+
+function LabelSwitch({ current, onPick, disabled }: { current: Label; onPick: (l: Label) => void; disabled: boolean }) {
+  const tone: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.muted };
+  return (
+    <div role="group" aria-label="판정" style={{ display: "inline-flex", border: `1px solid ${color.border}`, borderRadius: 8, overflow: "hidden" }}>
+      {TEXT.labels.map(([value, text, hint]) => {
+        const on = value === current;
+        return (
+          <button
+            key={value}
+            type="button"
+            title={hint}
+            aria-pressed={on}
+            disabled={disabled || on}
+            onClick={() => onPick(value)}
+            style={{
+              border: "none",
+              borderRadius: 0,
+              padding: "4px 10px",
+              fontWeight: on ? 700 : 400,
+              background: on ? `${tone[value]}1f` : color.surface,
+              color: on ? tone[value] : color.text,
+              cursor: on ? "default" : "pointer",
+              opacity: 1,
+            }}
+          >
+            {text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ReviewItem({
+  row,
+  matches,
+  customers,
+  onChanged,
+  compact = false,
+  summary,
+  summarizing = false,
+}: {
+  row: ItemRow;
+  matches: MatchRow[];
+  customers: CustomerSetting[];
+  onChanged: () => Promise<void>;
+  summary?: AiSummary;
+  summarizing?: boolean;
+  compact?: boolean; // 무관 묶음: 한 줄만 보이고 펼치면 자세히
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(!compact);
+  const sel = row.selection;
+  if (!sel) return null;
+  const label = sel.final_label ?? sel.ai_label;
+  const category = sel.final_category ?? sel.ai_category;
+  const e = row.extracted;
+  const title = e?.product_name_ko ?? e?.product_name_en ?? row.raw.title;
+  const toneOf: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.border };
+  const linked = new Set(matches.map((m) => m.customer_id));
+  const addable = customers.filter((c) => !linked.has(c.customer_id));
+  const notice = !TARGET.has(category) && (NOTICE_CATEGORIES.has(category) || NOTICE_SOURCES.has(row.raw.source));
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "저장하지 못했습니다");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <article
+      style={{
+        background: color.card,
+        border: `1px solid ${color.border}`,
+        borderLeft: `4px solid ${toneOf[label]}`,
+        borderRadius: 10,
+        padding: `${space.sm}px ${space.md}px`,
+        boxShadow: color.shadow,
+      }}
+    >
+      {/* 머리줄: 무엇인가 + 판정 */}
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: color.info, border: `1px solid ${color.info}`, borderRadius: 4, padding: "0 5px" }}>
+          {TEXT.tags[category]}
+        </span>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          style={{ all: "unset", cursor: "pointer", flex: 1, minWidth: 160, fontWeight: 700, wordBreak: "break-word" }}
+          aria-expanded={open}
+        >
+          {open ? "▾" : "▸"} {title}
+          {e?.origin_country && <span style={{ fontWeight: 400, color: color.muted }}> · {e.origin_country}</span>}
+        </button>
+        <LabelSwitch current={label} disabled={busy} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
+      </div>
+      <div style={{ marginTop: 2, display: "flex", gap: space.sm, flexWrap: "wrap", alignItems: "center" }}>
+        <small style={{ color: sel.final_label ? color.warning : color.info, fontWeight: 700 }}>
+          {sel.final_label ? TEXT.byStaff(sel.reviewed_by) : TEXT.byAi}
+        </small>
+        <small style={{ color: color.muted }}>{reasonText(sel.ai_reason)}</small>
+        {busy && <small style={{ color: color.muted }}>{TEXT.saving}</small>}
+        {error && <small role="alert" style={{ color: color.danger }}>✖ {error}</small>}
+      </div>
+
+      {open && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: space.md, marginTop: space.sm }}>
+          {/* 📢 공지 내용: 원문에 있는 값만 */}
+          <section style={{ background: color.frame, borderRadius: 8, padding: space.sm }}>
+            <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
+              <strong style={{ fontSize: 13, flex: 1 }}>{TEXT.notice}</strong>
+              {row.raw.url && (
+                <a href={row.raw.url} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
+                  {TEXT.open}
+                </a>
+              )}
+            </div>
+            {notice ? (
+              <AiSummaryBox summary={summary} making={summarizing} original={row.raw.body || row.raw.title} url={null} />
+            ) : e ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "4px 12px" }}>
+                <Fact label={TEXT.fields.date} value={row.raw.posted_at} />
+                <Fact label={TEXT.fields.country} value={e.origin_country} />
+                <Fact label={TEXT.fields.food} value={e.food_type_raw ?? e.food_type_std} />
+                <Fact label={TEXT.fields.maker} value={e.maker} />
+                <Fact label={TEXT.fields.product} value={[e.product_name_ko, e.product_name_en].filter(Boolean).join(" / ") || null} wide />
+                <Fact label={TEXT.fields.violation} value={e.violation} wide />
+                {e.office && <Fact label={TEXT.fields.office} value={e.office} />}
+              </div>
+            ) : (
+              <small style={{ whiteSpace: "pre-wrap", display: "block", maxHeight: 120, overflow: "auto" }}>{row.raw.body || row.raw.title}</small>
+            )}
+          </section>
+
+          {/* 🏢 고객사 판단: 이 고객사와 왜 관련 있나 + 추가·제외 */}
+          <section style={{ border: `1px solid ${color.border}`, borderRadius: 8, padding: space.sm }}>
+            <strong style={{ fontSize: 13, display: "block", marginBottom: 4 }}>{TEXT.customers}</strong>
+            {matches.length === 0 && <small style={{ color: color.muted }}>{TEXT.noCustomer}</small>}
+            {matches.map((m) => {
+              const st = stateOf(m);
+              const fg = st === "sure" ? color.success : st === "maybe" ? color.warning : color.muted;
+              return (
+                <div key={m.customer_id} style={{ display: "flex", alignItems: "flex-start", gap: space.sm, padding: "4px 0", borderTop: `1px dashed ${color.border}` }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13 }}>
+                      <strong style={{ textDecoration: st === "off" ? "line-through" : undefined, color: st === "off" ? color.muted : color.text }}>
+                        {[customerTags(customers.find((c) => c.customer_id === m.customer_id) ?? { virtual: false, manual: false }), m.customer_name]
+                          .filter(Boolean)
+                          .join(" ")}
+                      </strong>{" "}
+                      <HelpTip lines={matchTipLines(m)} />{" "}
+                      <small style={{ color: fg, fontWeight: 700 }}>
+                        {st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : TEXT.excluded}
+                      </small>
+                      {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}
+                    </div>
+                    <small style={{ color: color.muted, wordBreak: "break-word" }}>{m.reason}</small>
+                  </div>
+                  {st === "off" ? (
+                    <button type="button" disabled={busy} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
+                      {TEXT.include}
+                    </button>
+                  ) : (
+                    <button type="button" disabled={busy} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, false))}>
+                      {TEXT.exclude}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {addable.length > 0 && (
+              <select
+                aria-label={TEXT.add}
+                disabled={busy}
+                value=""
+                onChange={(ev) => {
+                  const id = ev.target.value;
+                  if (id) void run(() => setMatch(row.raw.id, id, true));
+                }}
+                style={{ marginTop: space.xs, maxWidth: "100%" }}
+              >
+                <option value="">{TEXT.add}</option>
+                {addable.map((c) => (
+                  <option key={c.customer_id} value={c.customer_id}>
+                    {customerLabel(c)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </section>
+        </div>
+      )}
+    </article>
+  );
+}

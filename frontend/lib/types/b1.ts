@@ -113,3 +113,12 @@ export interface OneClickData {
   failed: string[];
   sources: SourceStatus[]; // 출처별 수집 상태·업데이트 날짜
 }
+
+/** 법령·식약처 공문 요약 (backend b1_select/law/ai_summary.py Summary) */
+export interface AiSummary {
+  text: string;
+  by: "ai" | "excerpt";
+  prompt_version: string | null;
+  unverified_numbers: string[];
+  src: string;
+}
