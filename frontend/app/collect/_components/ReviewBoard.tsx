@@ -1,0 +1,269 @@
+"use client";
+// ② 확인·수정 보드 (LSH, /collect · 12-03 PR D). 항목을 판정별 세 묶음으로 나눈다.
+//   ✔ 메일로 보낼 항목(관련) → △ 확인이 필요한 항목(검토 필요) → ✖ 무관(접힘)  + 📜 법령 개정
+// 메일 탭(b2)은 최종 판정이 "관련"인 항목과 보고 기간 안에 시행된 법령만 받는다
+// (backend b1_select/result.py). 위쪽 숫자가 그 건수다.
+import Link from "next/link";
+import { useState } from "react";
+import { color, space } from "../../../components/ui/tokens";
+import { setLabel } from "../../../lib/api/b1/classify";
+import type { AiSummary, ItemRow, OneClickData } from "../../../lib/types/b1";
+import { AiSummaryBox, plainText } from "./AiSummaryBox";
+import type { Label, LawChange, Run } from "../../../lib/types/core";
+import { ReviewItem } from "./ReviewItem";
+
+const TEXT = {
+  step: "② 확인·수정",
+  title: "이번 주 항목 확인하기",
+  desc: "AI가 고객사 기준으로 먼저 나눠 두었습니다. 카드에서 판정과 고객사를 고치면 바로 저장되고, ✔ 관련만 메일 탭으로 넘어갑니다.",
+  toMail: (items: number, laws: number) => `메일 탭으로 넘어가는 것: 항목 ${items}건 · 법령 ${laws}건`,
+  goDrafts: "③ 보고서·메일 만들기 →",
+  left: (n: number) => `확인할 항목 ${n}건 남음`,
+  allChecked: "확인할 항목 없음 · 메일 탭으로 넘어갈 수 있습니다",
+  blocked: (n: number) => `검토 필요 ${n}건을 모두 ✔ 관련 또는 ✖ 무관으로 정하면 메일 탭으로 넘어갈 수 있습니다`,
+  sections: {
+    relevant: { icon: "✔", title: "메일로 보낼 항목", hint: "관련 · 메일 탭으로 넘어갑니다", empty: "아직 없습니다. 아래 항목을 [✔ 관련]으로 바꾸면 여기로 옵니다." },
+    review_needed: { icon: "△", title: "확인이 필요한 항목", hint: "검토 필요 · 비슷하지만 확실하지 않음. 관련/무관으로 정해 주세요", empty: "모두 확인했습니다." },
+    irrelevant: { icon: "✖", title: "무관", hint: "보내지 않음 · 관련 고객사 없음 등. 펼쳐서 사유를 보고 바꿀 수 있습니다", empty: "없습니다." },
+  } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string }>,
+  laws: "📜 법령 개정",
+  lawHint: "보고 기간 안에 시행된 개정만 메일 탭으로 넘어갑니다",
+  lawIn: "메일로 보냄",
+  lawOut: "기간 밖 · 보내지 않음",
+  lawNone: "이번 보고 기간 법령 개정 없음",
+  effective: "시행",
+  missing: "확인 필요",
+  bulkRelevant: (n: number) => `△ ${n}건 모두 ✔ 관련으로`,
+  bulkIrrelevant: (n: number) => `△ ${n}건 모두 ✖ 무관으로`,
+  bulkConfirm: (n: number, to: string) => `검토 필요 ${n}건을 모두 '${to}'(으)로 확정할까요? 카드에서 다시 바꿀 수 있습니다.`,
+  bulkBusy: (i: number, n: number) => `바꾸는 중 ${i}/${n}…`,
+};
+
+type Summaries = Record<string, AiSummary>;
+
+function labelOf(r: ItemRow): Label | null {
+  return r.selection ? (r.selection.final_label ?? r.selection.ai_label) : null;
+}
+
+function lawInPeriod(law: LawChange, run: Run): boolean {
+  const eff = law.effective_at;
+  return eff === null || (run.period_start <= eff && eff <= run.period_end.slice(0, 10));
+}
+
+function Section({
+  label,
+  rows,
+  data,
+  onChanged,
+  collapsed,
+  summaries,
+  summarizing,
+}: {
+  label: Label;
+  rows: ItemRow[];
+  data: OneClickData;
+  onChanged: () => Promise<void>;
+  collapsed: boolean;
+  summaries: Summaries;
+  summarizing: boolean;
+}) {
+  const [open, setOpen] = useState(!collapsed);
+  const [bulk, setBulk] = useState<string | null>(null);
+
+  // 검토 필요 묶음을 한 번에 정하기 (하나씩 누르지 않게)
+  async function bulkSet(to: Label, name: string) {
+    if (!window.confirm(TEXT.bulkConfirm(rows.length, name))) return;
+    try {
+      for (const [i, r] of rows.entries()) {
+        setBulk(TEXT.bulkBusy(i + 1, rows.length));
+        await setLabel(r.raw.id, to);
+      }
+    } finally {
+      setBulk(null);
+      await onChanged();
+    }
+  }
+  const s = TEXT.sections[label];
+  const fg = label === "relevant" ? color.success : label === "review_needed" ? color.warning : color.muted;
+  return (
+    <section style={{ marginTop: space.lg }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "baseline", gap: space.sm, width: "100%" }}
+      >
+        <span style={{ fontSize: 17, fontWeight: 700, color: fg }}>
+          {open ? "▾" : "▸"} {s.icon} {s.title} {rows.length}건
+        </span>
+        <small style={{ color: color.muted }}>{s.hint}</small>
+      </button>
+      {label === "review_needed" && rows.length > 0 && (
+        <div style={{ display: "flex", gap: space.sm, flexWrap: "wrap", alignItems: "center", marginTop: space.xs }}>
+          <button type="button" disabled={bulk !== null} onClick={() => void bulkSet("relevant", "관련")}>
+            {TEXT.bulkRelevant(rows.length)}
+          </button>
+          <button type="button" disabled={bulk !== null} onClick={() => void bulkSet("irrelevant", "무관")}>
+            {TEXT.bulkIrrelevant(rows.length)}
+          </button>
+          {bulk && <small style={{ color: color.muted }}>{bulk}</small>}
+        </div>
+      )}
+      {open && (
+        <div style={{ display: "grid", gap: space.sm, marginTop: space.sm }}>
+          {rows.length === 0 && <small style={{ color: color.muted }}>{s.empty}</small>}
+          {rows.map((r) => (
+            <ReviewItem
+              key={r.raw.id}
+              row={r}
+              matches={data.matches.filter((m) => m.item_id === r.raw.id)}
+              customers={data.customers}
+              onChanged={onChanged}
+              compact={label === "irrelevant"}
+              summary={summaries[r.raw.id]}
+              summarizing={summarizing}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Laws({ laws, run, summaries, summarizing }: { laws: LawChange[]; run: Run; summaries: Summaries; summarizing: boolean }) {
+  return (
+    <section style={{ marginTop: space.lg }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
+        <span style={{ fontSize: 17, fontWeight: 700 }}>
+          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건
+        </span>
+        <small style={{ color: color.muted }}>{TEXT.lawHint}</small>
+      </div>
+      <div style={{ display: "grid", gap: space.xs, marginTop: space.sm }}>
+        {laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
+        {laws.map((l) => {
+          const inside = lawInPeriod(l, run);
+          return (
+            <div
+              key={l.id}
+              style={{
+                display: "grid",
+                gap: space.xs,
+                padding: `${space.xs}px ${space.md}px`,
+                background: color.card,
+                border: `1px solid ${color.border}`,
+                borderLeft: `4px solid ${inside ? color.success : color.border}`,
+                borderRadius: 10,
+                opacity: inside ? 1 : 0.7,
+              }}
+            >
+              <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+                <strong style={{ flex: 1, minWidth: 200 }}>
+                  {l.law_name ?? TEXT.missing} {l.change_type ?? ""}
+                </strong>
+                <small style={{ color: color.muted }}>
+                  {TEXT.effective} {l.effective_at ?? TEXT.missing}
+                </small>
+                <small style={{ fontWeight: 700, color: inside ? color.success : color.muted }}>{inside ? TEXT.lawIn : TEXT.lawOut}</small>
+              </div>
+              <AiSummaryBox
+                summary={summaries[l.id]}
+                staffText={l.final_summary}
+                making={summarizing}
+                original={[l.ai_summary, plainText(l.articles)].filter(Boolean).join("\n\n")}
+                url={l.source_url}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function ReviewBoard({
+  data,
+  run,
+  onChanged,
+  summaries,
+  summarizing,
+}: {
+  data: OneClickData;
+  run: Run;
+  onChanged: () => Promise<void>;
+  summaries: Summaries;
+  summarizing: boolean;
+}) {
+  const more = { summaries, summarizing };
+  const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
+  for (const r of data.items) {
+    const l = labelOf(r);
+    if (l) by[l].push(r);
+  }
+  const lawsIn = data.laws.filter((l) => lawInPeriod(l, run)).length;
+  const left = by.review_needed.length;
+
+  return (
+    <div
+      style={{
+        marginTop: space.lg,
+        padding: space.lg,
+        background: color.background,
+        border: `1px solid ${color.border}`,
+        borderRadius: 16,
+      }}
+    >
+      <small style={{ color: color.primary, fontWeight: 700 }}>{TEXT.step}</small>
+      <h2 style={{ margin: "2px 0 4px", fontSize: 20 }}>{TEXT.title}</h2>
+      <p style={{ margin: 0, color: color.muted }}>{TEXT.desc}</p>
+
+      {/* 요약 줄: 무엇이 메일로 가는지, 남은 확인 */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.md,
+          flexWrap: "wrap",
+          marginTop: space.md,
+          padding: `${space.sm}px ${space.md}px`,
+          background: color.primarySoft,
+          borderRadius: 10,
+        }}
+      >
+        <strong>{TEXT.toMail(by.relevant.length, lawsIn)}</strong>
+        {left > 0 && <small style={{ color: color.muted, flexBasis: "100%", order: 9 }}>{TEXT.blocked(left)}</small>}
+        <small style={{ fontWeight: 700, color: left > 0 ? color.warning : color.success }}>
+          {left > 0 ? `△ ${TEXT.left(left)}` : `✔ ${TEXT.allChecked}`}
+        </small>
+        {left > 0 ? (
+          // 검토 필요가 남아 있으면 메일 탭으로 넘기지 않는다 (backend result.py도 409)
+          <span
+            aria-disabled="true"
+            title={TEXT.blocked(left)}
+            style={{
+              marginLeft: "auto",
+              fontWeight: 700,
+              padding: "7px 16px",
+              borderRadius: 10,
+              border: `1px solid ${color.border}`,
+              color: color.muted,
+              background: color.surface,
+              cursor: "not-allowed",
+            }}
+          >
+            🔒 {TEXT.goDrafts}
+          </span>
+        ) : (
+          <Link href="/drafts/" className="primary" style={{ marginLeft: "auto", fontWeight: 700 }}>
+            {TEXT.goDrafts}
+          </Link>
+        )}
+      </div>
+
+      <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed={false} {...more} />
+      <Section label="review_needed" rows={by.review_needed} data={data} onChanged={onChanged} collapsed={false} {...more} />
+      <Laws laws={data.laws} run={run} {...more} />
+      <Section label="irrelevant" rows={by.irrelevant} data={data} onChanged={onChanged} collapsed {...more} />
+    </div>
+  );
+}

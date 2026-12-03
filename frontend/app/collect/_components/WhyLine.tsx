@@ -29,7 +29,10 @@ const TEXT = {
   keywordHit: "담당자 키워드 일치",
   staffKeyword: "담당자 키워드",
   originDiff: "식품유형은 같고 원산지 다름",
+  staffAdded: "담당자가 직접 추가",
+  staffAddedTheirs: "AI 근거 없음 · 담당자 판단",
 };
+const STAFF_ADDED = "담당자가 직접 추가"; // backend match/router.py patch_match
 const KEYWORD_REASON = "담당자 키워드 '";
 const ORIGIN_DIFF = "검토 필요: 원산지 다름"; // backend match/reason.py ORIGIN_DIFF
 
@@ -59,6 +62,10 @@ export function whyOf(line: Line, lc: LineCustomer, c: CustomerSetting): Why {
   // 근거 문장이 원산지로 시작하면 값 위치가 한 칸 밀린다. '전 국가'(예전 문장)는 원산지 일치가 아니다.
   const quotesCountry = lc.reason.startsWith("원산지 '");
   const usesCountry = quotesCountry && q[0] !== "전 국가";
+  if (lc.reason === STAFF_ADDED) {
+    // 담당자가 [+ 고객사 추가]로 넣은 것: 규칙 칸은 자리값이라 규칙 근거로 보이지 않는다
+    return { icon: "✋", label: TEXT.staffAdded, ours: food, theirs: TEXT.staffAddedTheirs, field: null, country: false };
+  }
   switch (lc.rule) {
     case "maker": {
       const ours = e?.maker ?? null;

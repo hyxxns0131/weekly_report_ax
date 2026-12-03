@@ -89,9 +89,31 @@ def build(run_id: int) -> WeeklySelection:
     )
 
 
+def review_left(run_id: int) -> int:
+    """최종 판정이 아직 '검토 필요'인 항목 수. 0이 되어야 메일 탭으로 넘긴다 (12-03 사용자 결정)."""
+    n = 0
+    for raw in repo.list_raw(run_id):
+        sel = repo.get_selection(raw.id)
+        if sel is not None and (sel.final_label or sel.ai_label) == Label.review_needed:
+            n += 1
+    return n
+
+
+def review_left_message(n: int) -> str:
+    return (
+        f"자료 선별에 '검토 필요' {n}건이 남아 있습니다. "
+        "담당자가 관련/무관으로 모두 정한 뒤에 메일 탭으로 넘어갑니다."
+    )
+
+
 @router.get("/runs/{run_id}/result", response_model=WeeklySelection)
 def get_result(run_id: int) -> WeeklySelection:
+    """검토 필요가 남아 있으면 409. 담당자가 모두 관련/무관으로 정해야 b2가 읽을 수 있다."""
     try:
-        return build(run_id)
+        result = build(run_id)
     except KeyError as e:
         raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.") from e
+    left = review_left(run_id)
+    if left:
+        raise HTTPException(status_code=409, detail=review_left_message(left))
+    return result
