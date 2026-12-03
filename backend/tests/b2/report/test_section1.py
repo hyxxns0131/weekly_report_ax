@@ -39,11 +39,12 @@ def test_staff_body_has_related_only_and_same_maker_first() -> None:
     assert body.index("샘플 위스키") < body.index("샘플 레드와인")  # 같은 제조사 건이 먼저
     # 과거 메일처럼 표 모양: 머리줄 + 한 건 한 줄
     assert (
-        "| 부적합일자 | 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 (부적합 사유)"
+        "| 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 (부적합 사유)"
         " | 관련 화주 | 출처 |"
     ) in body
+    assert "부적합일자 |" not in body  # 과거 메일처럼 칸 없음 (섹션 제목에 기간)
     assert (
-        "| 2026-11-17 | 영국 | 가상 증류소 X | [위스키] 샘플 위스키 12년(Sample Whisky 12Y)"
+        "| 영국 | 가상 증류소 X | [위스키] 샘플 위스키 12년(Sample Whisky 12Y)"
         " | 메탄올 기준 초과 (가상 값) | A사 【같은 제조사】 | https://example.com/sample/unfit/1 |"
     ) in body
     assert "수입 이력:" not in body and "키워드)" not in body  # 관련 화주는 이름만, 근거 문장 없음

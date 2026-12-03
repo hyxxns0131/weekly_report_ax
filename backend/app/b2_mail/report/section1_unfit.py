@@ -158,7 +158,8 @@ def _unfit_table(
 ) -> list[str]:
     """부적합 표 (실제 메일: 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 | 관련 화주).
 
-    RULES.md 12장에 따라 부적합일자·출처 칸을 함께 둔다. 고객사 메일에는 관련 화주 칸이 없고,
+    출처 칸을 함께 둔다(HTML에서는 "출처" 글자 링크). 부적합일자 칸은 과거 메일처럼 두지 않는다
+    (섹션 제목에 부적합일자 기간이 있음, 12/3 KHW 결정). 고객사 메일에는 관련 화주 칸이 없고,
     그 고객사와 같은 제조사 건은 제조/수출회사 칸에 표시를 붙인다.
     """
     t = _text()
@@ -169,7 +170,6 @@ def _unfit_table(
     for i in items:
         e = i.extracted
         cells = [
-            _cell(i.raw.posted_at),
             _cell(e.origin_country if e else None),
             _cell(e.maker if e else None) + _own_mark(i, customer_id),
             _cell(_product(i)),

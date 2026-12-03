@@ -5,6 +5,7 @@ import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
 import type { MailDraft } from "../../../lib/types/core";
 import { lineDiff } from "./lineDiff";
+import { MailCopyBar } from "./MailCopyBar";
 
 // 고친 곳 표시 색 (글자색만으로 구분하지 않게 배경색 + 안내 문구를 함께 쓴다)
 const EDIT_MARK = "#fff1a8"; // 담당자가 새로 쓰거나 고친 줄 (노랑)
@@ -153,9 +154,10 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
         setBody(draft.ai_body);
         setMsg(TEXT.loadedAi);
       }}>AI 초안 불러오기</button>{" "}
-      <button type="button" onClick={async () => { await navigator.clipboard.writeText(body); setMsg("본문을 복사했습니다."); }}>복사</button>
       {dirty && <span style={{ color: color.warning, marginLeft: 8 }}>{TEXT.dirty}</span>}
       {msg && <span style={{ color: color.muted, marginLeft: 8 }}>{msg}</span>}
+      {/* [복사]·[메일 모양 보기]: 글상자에 있는 글 그대로(저장 전이어도) 메일 모양으로 */}
+      <MailCopyBar draftId={draft.id} body={body} />
     </div>
   );
 }
