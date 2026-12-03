@@ -55,7 +55,9 @@ def test_demo_labels(client: TestClient, auth_headers: dict[str, str]) -> None:
     ]
     client.post(f"/api/b1/runs/{run_id}/collect", json={"sources": DEMO_SOURCES}, headers=h)
     res = client.post(f"/api/b1/runs/{run_id}/analyze", headers=h).json()
-    assert res == {**res, "total": 14, "relevant": 10, "review_needed": 2, "irrelevant": 2}
+    # 부적합·검사지시는 고객사 판단으로 AI 라벨을 정한다(classify/by_customer.py): 가상 고객사와
+    # 맞지 않는 부적합 1건이 관련 → 무관 (12-03)
+    assert res == {**res, "total": 14, "relevant": 9, "review_needed": 2, "irrelevant": 3}
 
     items = client.get(f"/api/b1/runs/{run_id}/items", headers=h).json()
 
@@ -72,4 +74,8 @@ def test_demo_labels(client: TestClient, auth_headers: dict[str, str]) -> None:
     assert find("화장품")["ai_label"] == "irrelevant"
     assert find("자동차")["ai_label"] == "review_needed"
     assert find("의약품 허가")["ai_label"] == "irrelevant"
-    assert find("냉동연어")["ai_label"] == "relevant"  # '동물용의약품 잔류'는 제외하지 않는다
+    # '동물용의약품 잔류'는 제외하지 않는다: 보고 대상(Q2 제외 아님).
+    # 가상 고객사와 맞지 않아 AI 라벨은 무관
+    salmon = find("냉동연어")
+    assert not salmon["ai_reason"].startswith("Q2 제외")
+    assert "관련 고객사 없음" in salmon["ai_reason"]

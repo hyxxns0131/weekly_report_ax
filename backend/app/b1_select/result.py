@@ -1,14 +1,46 @@
 """b2용 WeeklySelection 내보내기: GET /api/b1/runs/{run_id}/result (AGENTS.md 5-6, LSH).
 
 선별·추출·고객사 판단 결과 + 법령 개정 목록. b2는 이 응답만 쓴다.
+메일 탭에 넘기는 기준 (12-03 사용자 결정):
+- 항목: 최종 선별(final_label, 없으면 ai_label)이 "관련"인 것만. AI 관련 + 담당자가 무관·검토 필요를
+  관련으로 고친 것. 검토 필요·무관은 선별 탭에만 남는다. 부적합·검사지시의 AI 라벨은 고객사
+  판단으로 정한다(classify/by_customer.py).
+- 법령: 시행일이 보고 기간 안인 것만(시행일을 모르면 넣고 "확인 필요"로 둔다).
+  조문 원문의 HTML 태그(<img> 등)는 지운다.
 """
+
+import re
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
-from app.core.schema import SelectedItem, WeeklySelection
+from app.core.schema import Label, LawChange, SelectedItem, Selection, WeeklySelection
 from app.core.storage import local_db, repo
 
 router = APIRouter()
+
+TAG = re.compile(r"<[^>]*>")
+BLANKS = re.compile(r"\n\s*\n+")
+
+
+def to_mail(sel: Selection) -> bool:
+    return (sel.final_label or sel.ai_label) == Label.relevant
+
+
+def clean_articles(text: str | None) -> str | None:
+    if not text:
+        return text
+    return BLANKS.sub("\n", TAG.sub("", text)).strip() or None
+
+
+def _day(v: date | str) -> date:
+    return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
+
+
+def in_period(law: LawChange, start: date | str, end: date | str) -> bool:
+    """실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
+    eff = law.effective_at
+    return eff is None or _day(start) <= eff <= _day(end)
 
 
 def build(run_id: int) -> WeeklySelection:
@@ -19,7 +51,7 @@ def build(run_id: int) -> WeeklySelection:
     items = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if sel is None:
+        if sel is None or not to_mail(sel):
             continue
         items.append(
             SelectedItem(
@@ -35,7 +67,11 @@ def build(run_id: int) -> WeeklySelection:
         period_end=run.period_end,
         week_label=run.week_label,
         items=items,
-        law_changes=repo.list_law(run_id),
+        law_changes=[
+            law.model_copy(update={"articles": clean_articles(law.articles)})
+            for law in repo.list_law(run_id)
+            if in_period(law, run.period_start, run.period_end)
+        ],
     )
 
 

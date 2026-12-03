@@ -1,6 +1,7 @@
 """분석 순서(분류 → 추출 → 고객사 판단)와 재실행 규칙 (AGENTS.md 5-6, LSH).
 
 - 분석 실행: 모든 원문을 분류하고, 관련·검토 필요만 추출·고객사 판단.
+  부적합·검사지시는 고객사 판단 뒤 AI 라벨을 고객사 기준으로 다시 정한다(classify/by_customer.py).
 - 선별을 바꾸면: 그 항목의 추출 → 고객사 판단을 다시. 무관이 되면 AI 판단을 지운다.
 - 추출 칸을 바꾸면: 그 항목의 고객사 판단만 다시.
 - final_*는 어떤 재실행에서도 덮어쓰지 않는다.
@@ -9,6 +10,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select.classify.by_customer import relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
 from app.b1_select.match.customers import load_customers
@@ -38,13 +40,13 @@ def analyze(run_id: int) -> AnalyzeResult:
     raws = repo.list_raw(run_id)
     for raw in raws:
         classify_item(raw.id, raw.title, raw.body)
-        label = _effective(raw.id) or Label.review_needed
-        counts[label] += 1
-        if label == Label.irrelevant:
+        if (_effective(raw.id) or Label.review_needed) == Label.irrelevant:
             clear_item(raw.id)
-            continue
-        extract_item(raw)
-        match_item(raw.id, customers)
+        else:
+            extract_item(raw)
+            match_item(raw.id, customers)
+            relabel(raw.id)
+        counts[_effective(raw.id) or Label.review_needed] += 1
     return AnalyzeResult(
         total=len(raws),
         relevant=counts[Label.relevant],
@@ -63,10 +65,12 @@ def after_selection(run_id: int, item_id: str) -> None:
         return
     extract_item(raw)
     match_item(item_id)
+    relabel(item_id)
 
 
 def after_extracted(run_id: int, item_id: str) -> None:
     match_item(item_id)
+    relabel(item_id)
 
 
 @router.post("/runs/{run_id}/analyze", response_model=AnalyzeResult)
