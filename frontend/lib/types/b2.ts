@@ -43,7 +43,12 @@ export interface ReportOut {
   review_needed: number;
   customer_names: Record<string, string>;
   check: string; // 화면 전용 확인 목록 (메일 초안에 넣지 않음). 없으면 ""
+  section_order: SectionId[]; // 이번 조립에 쓴 섹션 순서 (빠진 섹션 포함)
+  section_counts: Partial<Record<SectionId, number>>; // 메일에 들어간 섹션만 (값 = 건수)
 }
+
+// 보고서 섹션 상자 4개 (backend/config/b2/report.json section_names와 같게)
+export type SectionId = "unfit" | "inspection" | "law" | "tip";
 
 export interface DraftHistoryRow {
   edited_by: string;

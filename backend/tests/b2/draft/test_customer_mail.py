@@ -74,7 +74,8 @@ def test_each_customer_gets_own_mail(
     # C사는 같은 제조사 건(Ocean Foods)만 받는다
     c = mails["C003"]["ai_body"]
     assert "Ocean Foods" in c
-    assert c.index("1. 수입식품") < c.index("2. 주간 법령") < c.index("3. 주간 검역")
+    assert c.startswith("안녕하세요") and "\n\n1. 수입식품 부적합 내역\n" in c  # 부적합이 1번
+    assert c.index("1. 수입식품") < c.index(". 주간 법령")
 
 
 def test_same_maker_mark_only_for_own_match(
@@ -242,7 +243,8 @@ def test_reannounce_reaches_customer_mail(
     assert "가상 고시 재안내 문장" in _staff(drafts)["ai_body"]
     for d in _by_customer(drafts).values():
         assert "가상 고시 재안내 문장" in d["ai_body"]
-        assert "해당 없습니다" not in d["ai_body"].split("2. 주간 법령")[1].split("3. ")[0]
+        law = d["ai_body"].split("주간 법령 개정 소식")[1]
+        assert law.startswith("\n   이번 주는 새로 시행된")  # 재안내 글 앞 안내 문장
 
 
 def test_other_news_not_in_customer_mail(

@@ -18,8 +18,6 @@ from app.core.schema import (
     Source,
 )
 
-EMPTY = "이번 주 새로 시행된 관련 법령 개정 사항은 해당 없습니다."
-
 
 def _sample() -> tuple[list[LawChange], tuple[date, date]]:
     ws = load_selection(0, None, "sample")
@@ -32,7 +30,7 @@ def _check(changes: list[LawChange], period: tuple[date, date], re: str | None =
 
 def test_item_has_all_fields_from_input() -> None:
     changes, _ = _sample()
-    text = s2.render(changes, EMPTY)
+    text = s2.render(changes)
     assert "「[가상] 수입식품등 검사 관련 고시」 일부개정 (가상 제2026-00호)" in text
     assert "공포·고시 2026-11-10 · 시행 2026-11-17" in text
     assert "주요 개정 조항: [가상] 제0조(검사 방법)" in text
@@ -42,18 +40,18 @@ def test_item_has_all_fields_from_input() -> None:
 
 def test_final_summary_first_and_unconfirmed_listed() -> None:
     changes, period = _sample()
-    assert "주요 내용: [가상] 정밀검사 대상 품목을 넓히는 내용" in s2.render(changes, EMPTY)
+    assert "주요 내용: [가상] 정밀검사 대상 품목을 넓히는 내용" in s2.render(changes)
     assert "요약을 담당자가 아직 확인하지 않은 개정" in _check(changes, period)
 
     changes[0].final_summary = "담당자 수정 요약"
-    assert "주요 내용: 담당자 수정 요약" in s2.render(changes, EMPTY)
+    assert "주요 내용: 담당자 수정 요약" in s2.render(changes)
     assert s2.check_lines(changes, period, None) == []  # 확인할 것이 없으면 비어 있다
 
 
 def test_blank_fields_and_window_and_mismatch() -> None:
     _, period = _sample()
     c = LawChange(id="law:x", crosscheck=Crosscheck.api_only, final_summary="요약")
-    text = s2.render([c], EMPTY)
+    text = s2.render([c])
     assert "「확인 필요」 확인 필요 (확인 필요)" in text
     assert "공포·고시 확인 필요 · 시행 확인 필요" in text
     check = _check([c], period)
@@ -66,11 +64,11 @@ def test_blank_fields_and_window_and_mismatch() -> None:
 
 def test_empty_week_and_reannounce() -> None:
     _, period = _sample()
-    assert s2.render([], EMPTY) == f"   {EMPTY}"
+    assert s2.render([]) == ""  # 개정도 재안내도 없으면 섹션을 뺀다
     assert "재안내 글을 입력해 주세요" in _check([], period)
 
-    text = s2.render([], EMPTY, reannounce="「가상 고시」 재안내 내용\n출처: 링크")
-    assert EMPTY not in text
+    text = s2.render([], reannounce="「가상 고시」 재안내 내용\n출처: 링크")
+    assert text.startswith("   이번 주는 새로 시행된")
     assert "이전에 안내드린 개정 사항을 다시 안내드립니다." in text
     assert "   「가상 고시」 재안내 내용\n   출처: 링크" in text
     assert _check([], period, "재안내 글") == ""
@@ -79,13 +77,13 @@ def test_empty_week_and_reannounce() -> None:
 def test_reannounce_goes_below_new_changes() -> None:
     """새 개정이 있는 주에도 재안내 글을 넣을 수 있다. 개정 목록 아래에 후순위로 붙는다."""
     changes, _ = _sample()
-    text = s2.render(changes, EMPTY, reannounce="「가상 고시」 재안내 내용\n출처: 링크")
+    text = s2.render(changes, reannounce="「가상 고시」 재안내 내용\n출처: 링크")
     law_at = text.index(changes[0].law_name)
     again_at = text.index("   ■ 이전에 안내드린 개정 사항도 다시 안내드립니다.")
     assert law_at < again_at < text.index("   「가상 고시」 재안내 내용\n   출처: 링크")
     # 새 개정이 있으니 '개정이 없어' 안내 문장은 쓰지 않는다
     assert "새로 시행된 관련 법령 개정 사항이 없어" not in text
-    assert s2.render(changes, EMPTY) == s2.render(changes, EMPTY, None)  # 재안내 없으면 그대로
+    assert s2.render(changes) == s2.render(changes, None)  # 재안내 없으면 그대로
 
 
 def test_reannounce_saved_and_used_in_report(
@@ -148,7 +146,7 @@ def test_board_law_news_not_in_law_list_is_listed() -> None:
     assert "「가상 표시기준」 일부개정 안내 / 선별: 관련 / 관련 고객사 후보: 없음" in check
     assert "법령 이름 없는 정책 소식 / 선별: 검토 필요" in check
     assert "b2" not in check  # 같은 법령이 이미 법령 목록에 있다
-    assert "가상 표시기준" not in s2.render(changes, EMPTY)
+    assert "가상 표시기준" not in s2.render(changes)
 
 
 def test_board_law_news_in_report_check_only(

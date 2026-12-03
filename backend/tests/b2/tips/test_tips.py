@@ -16,8 +16,6 @@ from app.core import llm
 from app.core.config import get_settings
 from app.core.schema import WeeklySelection
 
-EMPTY = "이번 주 해당 없음."
-
 
 def _ws() -> WeeklySelection:
     return WeeklySelection.model_validate(json.loads(Path(SAMPLE).read_text(encoding="utf-8")))
@@ -246,7 +244,7 @@ def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str
     assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["tip"] == edited
 
     rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
-    section3 = rep["text"].split("3. 주간 검역 정보 안내")[-1]
+    section3 = rep["text"].split("4. 주간 검역 정보 안내")[-1]  # 부적합·검사지시·법령 다음
     assert "(가상 수정)" in section3
     assert "출처: 수입식품정보마루" in section3
 
@@ -312,12 +310,12 @@ def test_suggest_unfit_first_then_rotate_fixed() -> None:
     assert suggest(1, [], []) is None
 
 
-def test_no_tip_week_keeps_empty_text(client: TestClient, auth_headers: dict[str, str]) -> None:
+def test_no_tip_week_drops_tip_section(client: TestClient, auth_headers: dict[str, str]) -> None:
     h = auth_headers
     run_id = _run(client, h)
     rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
-    assert rep["text"].endswith(EMPTY)
-    assert "SAMC 확인 필요" in rep["check"]
+    assert "주간 검역 정보 안내" not in rep["text"]  # 팁이 없는 주는 섹션을 뺀다 (과거 메일 8번)
+    assert "검역 정보 섹션을 메일에서 뺐어요" in rep["check"]
 
 
 def test_prefill_draft_never_calls_ai(

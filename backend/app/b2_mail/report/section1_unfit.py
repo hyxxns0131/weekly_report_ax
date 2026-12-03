@@ -1,6 +1,8 @@
-"""섹션 1 부적합·통관단계 검사지시 (DESIGN.md 10-1, 실제 예시 11월 4주차 형식).
+"""부적합 섹션 + 통관단계 검사지시 섹션 (DESIGN.md 10-1, 과거 메일 10통 형식).
 
-- 본문: 고객사 관련 부적합 + 고객사 관련 통관단계 검사지시. 같은 제조사 건을 맨 위에 둔다.
+- 두 섹션은 따로 만든다(render_unfit, render_inspection). 과거 메일처럼 부적합은 늘 1번,
+  검사지시는 별도 섹션이며 넣을 건이 없으면 섹션을 통째로 뺀다(빈 글).
+- 본문: 고객사 관련 부적합 / 고객사 관련 통관단계 검사지시. 같은 제조사 건을 맨 위에 둔다.
   "관련 화주"에는 확정된 판단만 넣는다: 담당자가 b1에서 [유지]한 것(final_matched=True),
   또는 담당자 확인 전이라도 신뢰도 높음(같은 제조사·HS·원산지+식품유형).
   확인 전 + 신뢰도 중간(식품유형만 일치 등, RULES.md 11-2 "검토 필요")은 본문에 넣지 않는다.
@@ -180,37 +182,65 @@ def _unfit_table(
     return rows
 
 
-def _inspection_block(item: SelectedItem, names: dict[str, str], show_customers: bool) -> list[str]:
-    """통관단계 검사지시 한 건 (실제 메일 형식: # 제목 / 가. 나. 다.).
+def _insp_text() -> dict[str, Any]:
+    from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
-    담당자용: 가. 검사기간 / 나. 관련화주 / 다. 대상 품목 및 검사항목.
-    고객사 메일: 관련화주 줄이 없으므로 가. 검사기간 / 나. 대상 품목 및 검사항목.
-    """
-    t = _text()["inspection_labels"]
+    data: dict[str, Any] = config()["inspection"]
+    return data
+
+
+def open_period(item: SelectedItem) -> bool:
+    """원문에 검사기간 날짜가 없는 검사지시 ('별도 해제 시 까지'로 쓰고 확인을 부탁한다)."""
     e = item.extracted
-    start = _v(e.period_start if e else None)
-    end = _v(e.period_end if e else None)
-    lines = [f"   # {item.raw.title or MISSING}", f"     {t['period']} : {start} ~ {end}"]
+    return not (e and (e.period_start or e.period_end))
+
+
+def period_text(item: SelectedItem) -> str:
+    """검사기간 (과거 메일 표기). 날짜는 원문(추출) 값만 쓴다.
+
+    시작·끝 모두 → "시작 ~ 끝" / 시작만 → "시작 ~ 별도 해제 시까지"
+    / 끝만 → "확인 필요 ~ 끝" / 둘 다 없음 → "별도 해제 시 까지 (매 수입건 마다)".
+    """
+    t = _insp_text()
+    e = item.extracted
+    if e is None or open_period(item):
+        return str(t["period_open"])
+    if e.period_start and not e.period_end:
+        return str(t["period_until"]).format(start=e.period_start)
+    return f"{_v(e.period_start)} ~ {_v(e.period_end)}"
+
+
+def _insp_customers(item: SelectedItem, names: dict[str, str]) -> str:
+    found = _customers(item, names)
+    return _insp_text()["no_customer"] if found == "없음" else found
+
+
+def _inspection_block(item: SelectedItem, names: dict[str, str], show_customers: bool) -> list[str]:
+    """통관단계 검사지시 한 건 (과거 메일 형식: # 제목 / 1) 기간 / 2) 대상 표 / 3) 관련화주).
+
+    고객사 메일에는 3) 관련화주 줄이 없다.
+    """
+    t = _insp_text()
+    lab = t["labels"]
+    e = item.extracted
+    head: list[str] = list(t["target_columns"])
+    row = [
+        _cell(e.origin_country if e else None),
+        _cell((e.food_type_std or e.food_type_raw) if e else None),
+        _cell(e.violation if e else None),
+    ]
+    lines = [
+        f"   # {item.raw.title or MISSING}",
+        f"     {lab['period']} : {period_text(item)}",
+        f"     {lab['targets']}",
+        f"     | {' | '.join(head)} |",
+        f"     |{'---|' * len(head)}",
+        f"     | {' | '.join(row)} |",
+    ]
     if show_customers:
-        lines.append(f"     {t['customers']} : {_customers(item, names)}")
-    target = " / ".join(
-        [
-            _v(e.origin_country if e else None),
-            _v((e.food_type_std or e.food_type_raw) if e else None),
-            _v(e.violation if e else None),
-        ]
-    )
-    label = t["targets"] if show_customers else t["targets_customer_mail"]
-    lines.append(f"     {label} : {target}")
+        lines.append(f"     {lab['customers']} : {_insp_customers(item, names)}")
     lines.append(f"     출처: {_v(item.raw.url)}")
     return lines
-
-
-def _count_group(title: str, count: int, lines: list[str], empty: str | None) -> list[str]:
-    """■ 제목 (N건) + 줄들. N은 항목 수(표 머리줄·여러 줄 묶음과 상관없이)."""
-    if not count and empty is None:
-        return []
-    return [f"  ■ {title} ({count}건)", *(lines if count else [f"     {empty}"])]
 
 
 def line(
@@ -236,7 +266,7 @@ def line(
             _v(e.origin_country),
             _product(item),
             f"검사 항목: {_v(e.violation)}",
-            f"검사 기간: {_v(e.period_start)}~{_v(e.period_end)}",
+            f"검사 기간: {period_text(item)}",
         ]
     else:
         parts = [item.raw.title or MISSING]
@@ -281,46 +311,67 @@ def _split(items: list[SelectedItem]) -> tuple[list[SelectedItem], ...]:
     return unfit, insp, other
 
 
-def render(
+def body_unfit(items: list[SelectedItem]) -> list[SelectedItem]:
+    """담당자용 부적합 섹션에 들어갈 건: 고객사 판단이 확정된 부적합 (같은 제조사 먼저)."""
+    unfit, _, _ = _split(items)
+    return _sorted([i for i in unfit if confirmed_ids(i)])
+
+
+def body_inspection(items: list[SelectedItem]) -> list[SelectedItem]:
+    """담당자용 검사지시 섹션에 들어갈 건: 고객사 판단이 확정된 검사지시."""
+    _, insp, _ = _split(items)
+    return _sorted([i for i in insp if confirmed_ids(i)])
+
+
+def render_unfit(
     items: list[SelectedItem],
     names: dict[str, str],
     empty: str,
     show_customers: bool = True,
     customer_id: str | None = None,
 ) -> str:
-    """본문만 만든다. show_customers=True: 담당자용. False: 고객사 메일(그 고객사 항목만).
+    """부적합 섹션 본문. show_customers=True: 담당자용(소개 문장·출처·관련 화주 칸).
 
-    두 메일 모두 부적합·검사지시만 넣는다. 그 밖의 관련 소식은 check_lines()에만 나온다.
-
-    고객사 메일에 customer_id를 주면 그 고객사와 같은 제조사 건에 표시를 붙이고 맨 위에 둔다.
-    확인 목록은 check_lines()로 따로 받는다(화면 전용, 메일 글에 넣지 않음).
+    False: 고객사 메일 (그 고객사 항목만 받는다, 관련 화주 칸 없음). 고객사 메일에서
+    부적합이 없으면 빈 글("")을 돌려준다 — 섹션을 뺀다. 담당자용은 늘 남기고 empty를 쓴다.
+    그 밖의 관련 소식은 본문에 넣지 않는다(check_lines에만).
     """
     t = _text()
-    unfit, insp, _other = _split(items)  # 그 밖의 소식은 본문에 넣지 않는다 (mail_items)
-
-    def blocks(group: list[SelectedItem], show: bool) -> list[str]:
-        return [ln for i in group for ln in _inspection_block(i, names, show)]
-
     if not show_customers:
-        if not unfit and not insp:
-            return f"  {empty}"
-        out: list[str] = []
-        table = _unfit_table(_sorted(unfit, customer_id), names, False, customer_id)
-        out += _count_group(t["group_unfit"], len(unfit), table, None)
-        out += _count_group(t["group_inspection"], len(insp), blocks(insp, False), None)
-        return "\n".join(out)
-
-    related_unfit = _sorted([i for i in unfit if confirmed_ids(i)])
-    related_insp = _sorted([i for i in insp if confirmed_ids(i)])
-    # 매주 같은 틀: 본문 묶음은 비어도 남기고 "해당 없음"을 넣는다
-    out = [f"  {s}" for s in t["intro"]]
-    out.append(f"  {t['source_unfit']}")
-    out += _count_group(
-        t["group_related"], len(related_unfit), _unfit_table(related_unfit, names, True), empty
-    )
-    out.append(f"  {t['source_inspection']}")
-    out += _count_group(t["group_inspection"], len(related_insp), blocks(related_insp, True), empty)
+        unfit, _, _ = _split(items)
+        if not unfit:
+            return ""
+        return "\n".join(_unfit_table(_sorted(unfit, customer_id), names, False, customer_id))
+    related = body_unfit(items)
+    out = [*(f"  {s}" for s in t["intro"]), f"  {t['source_unfit']}"]
+    out += _unfit_table(related, names, True) if related else [f"   {empty}"]
     return "\n".join(out)
+
+
+def render_inspection(
+    items: list[SelectedItem], names: dict[str, str], show_customers: bool = True
+) -> str:
+    """검사지시 섹션 본문. 넣을 건이 없으면 빈 글("") — 섹션을 통째로 뺀다.
+
+    담당자용은 확정된 건만, 고객사 메일은 받은 항목(그 고객사 건) 중 검사지시만.
+    """
+    t = _insp_text()
+    _, insp, _ = _split(items)
+    group = body_inspection(items) if show_customers else _sorted(insp)
+    if not group:
+        return ""
+    out = [f"  {t['intro']}", f"  {t['source']}"]
+    for i in group:
+        out += ["", *_inspection_block(i, names, show_customers)]
+    out += ["", *(f"  {s}" for s in t["footer"])]
+    return "\n".join(out)
+
+
+def inspection_check_lines(items: list[SelectedItem]) -> list[str]:
+    """화면 전용: 본문에 넣은 검사지시 중 원문에 기간이 없어 '별도 해제 시 까지'로 쓴 건."""
+    group = [i for i in body_inspection(items) if open_period(i)]
+    lines = [f"   - {i.raw.title or MISSING}\n     출처: {_v(i.raw.url)}" for i in group]
+    return _group(_insp_text()["check_open_period"], lines, None)
 
 
 def check_lines(

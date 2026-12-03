@@ -1,13 +1,13 @@
-"""B2-01 조립: 섹션 이름·기간, 확인 목록은 check 칸에만(메일 글·메일 초안에 없음), 샘플."""
+"""B2-01 조립: 섹션 이름·기간·순서·빈 섹션 빼기, 확인 목록은 check 칸에만 (샘플)."""
 
 from fastapi.testclient import TestClient
 
 from app.b2_mail.draft import customer, staff
 from app.b2_mail.draft.service import mail_config
-from app.b2_mail.report.service import build
+from app.b2_mail.report.service import build, compose, section_order
 
 # 확인 목록에만 나오는 글자들. 메일로 나가는 글에 하나라도 있으면 안 된다.
-CHECK_WORDS = ("[1. 부적합·검사지시]", "[2. 법령 개정]", "[3. 검역 정보 안내]", "검토 필요 · 선별")
+CHECK_WORDS = ("[부적합·검사지시]", "[법령 개정]", "[검역 정보 안내]", "검토 필요 · 선별")
 
 
 def _report(client: TestClient, h: dict[str, str]) -> tuple[int, dict[str, str]]:
@@ -24,15 +24,54 @@ def test_text_is_mail_body_only_and_check_is_separate(
 ) -> None:
     _, rep = _report(client, auth_headers)
     text, check = rep["text"], rep["check"]
-    assert text.startswith("1. 수입식품 부적합·통관단계 검사지시 (부적합일자 : 11/16~11/22)\n")
-    assert text.index("2. 주간 법령 개정 소식\n") < text.index("3. 주간 검역 정보 안내\n")
+    assert text.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/22)\n")
+    assert text.index("\n2. 통관단계 검사지시 안내\n") < text.index("\n3. 주간 법령 개정 소식\n")
+    assert "주간 검역 정보 안내" not in text  # 팁이 없는 주는 섹션을 뺀다
+    assert "해당 없" not in text
     assert not any(w in text for w in CHECK_WORDS)  # 메일 글에는 확인 목록이 없다
     assert "담당자 확인용" not in text and "발송 전 삭제" not in text
     assert "샘플 쌀과자" not in text  # 검토 필요 항목은 메일 글에 없다
+    assert rep["section_order"] == ["unfit", "inspection", "law", "tip"]
+    # 화면 상자용: 메일에 들어간 섹션만 건수와 함께 (팁 없는 주라 tip은 없음)
+    counts = rep["section_counts"]
+    assert set(counts) == {"unfit", "inspection", "law"}
+    assert all(n >= 1 for n in counts.values())
 
-    assert " [1. 부적합·검사지시]" in check and "샘플 쌀과자" in check
-    assert " [2. 법령 개정]" in check and "요약을 담당자가 아직 확인하지 않은 개정" in check
-    assert " [3. 검역 정보 안내]" in check and "이번 주 팁이 없어요" in check
+    assert " [부적합·검사지시]" in check and "샘플 쌀과자" in check
+    assert " [법령 개정]" in check and "요약을 담당자가 아직 확인하지 않은 개정" in check
+    assert " [검역 정보 안내]" in check and "검역 정보 섹션을 메일에서 뺐어요" in check
+
+
+def test_section_order_is_saved_and_renumbers(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """담당자가 끌어서 바꾼 순서: 저장 → 다시 조립하면 번호가 그 순서로. 부적합은 늘 맨 앞."""
+    h = auth_headers
+    run_id, _ = _report(client, h)
+    assert client.get(f"/api/b2/runs/{run_id}/report/order", headers=h).json()["order"] == [
+        "unfit",
+        "inspection",
+        "law",
+        "tip",
+    ]
+    put = client.put(
+        f"/api/b2/runs/{run_id}/report/order", json={"order": ["law", "unfit", "x"]}, headers=h
+    )
+    assert put.json()["order"] == ["unfit", "law", "inspection", "tip"]  # 모르는 이름은 버림
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    assert rep["section_order"] == ["unfit", "law", "inspection", "tip"]
+    text = rep["text"]
+    assert "\n2. 주간 법령 개정 소식\n" in text and "\n3. 통관단계 검사지시 안내\n" in text
+    out, _ = build(run_id, None, "sample")  # 고객사 메일도 같은 순서
+    b = customer.body(out, "C002")
+    assert b.index("주간 법령 개정 소식") < b.index("통관단계 검사지시 안내")
+
+
+def test_compose_drops_empty_and_numbers() -> None:
+    order = section_order(["tip", "law"])
+    assert order == ["unfit", "tip", "law", "inspection"]
+    text = compose({"unfit": "  가", "inspection": "", "law": "  나", "tip": ""}, order)
+    assert text == "1. 수입식품 부적합 내역\n  가\n\n2. 주간 법령 개정 소식\n  나"
 
 
 def test_mail_drafts_have_no_check_list(client: TestClient, auth_headers: dict[str, str]) -> None:
@@ -42,5 +81,6 @@ def test_mail_drafts_have_no_check_list(client: TestClient, auth_headers: dict[s
     for body in (staff_body, customer.body(out, "C001"), customer.body(out, "C002")):
         assert not any(w in body for w in CHECK_WORDS)
         assert "샘플 쌀과자" not in body  # 검토 필요 항목은 어떤 메일에도 없다
-    a = customer.body(out, "C001")
+    a = customer.body(out, "C001")  # A사: 부적합만 → 검사지시 섹션 없음, 법령은 2번
     assert "B사" not in a and "2. 주간 법령 개정 소식" in a and "(부적합일자 :" not in a
+    assert "통관단계 검사지시" not in a

@@ -23,6 +23,7 @@ import { DraftView } from "./_components/DraftView";
 import { HistoryPanel } from "./_components/HistoryPanel";
 import { ReannouncePanel } from "./_components/ReannouncePanel";
 import { ReportPreview } from "./_components/ReportPreview";
+import { SectionOrderPanel } from "./_components/SectionOrderPanel";
 import { SendPanel } from "./_components/SendPanel";
 import { TipPanel } from "./_components/TipPanel";
 import { WarningList } from "./_components/WarningList";
@@ -200,7 +201,8 @@ function Body({ run, step }: { run: Run; step: Step }) {
 
       {step === "report" && (
         <>
-          {/* 보고서에 넣을 글: 섹션 순서대로 2(재안내) → 3(오늘의 팁) */}
+          {/* 메일 섹션 순서 (끌어서 바꾸기) → 보고서에 넣을 글: 법령 재안내 → 오늘의 팁 */}
+          <SectionOrderPanel runId={run.id} counts={report ? report.section_counts : null} onSaved={rebuild} />
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
             onSaved={rebuild} />
           <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />

@@ -1,6 +1,6 @@
 // B2-01 보고서 조립 API (KHW)
 import { apiFetch } from "../client";
-import type { ReportOut } from "../../types/b2";
+import type { ReportOut, SectionId } from "../../types/b2";
 
 export const buildReport = (runId: number) =>
   apiFetch<ReportOut>(`/b2/runs/${runId}/report`, { method: "POST" });
@@ -14,4 +14,14 @@ export const setReannounce = (runId: number, text: string | null) =>
   apiFetch<{ text: string | null }>(`/b2/runs/${runId}/report/reannounce`, {
     method: "PUT",
     body: JSON.stringify({ text }),
+  });
+
+// 섹션 순서 (부적합은 서버가 늘 맨 앞으로 둔다). 저장 후 보고서를 다시 조립해야 번호가 바뀐다.
+export const getSectionOrder = (runId: number) =>
+  apiFetch<{ order: SectionId[] }>(`/b2/runs/${runId}/report/order`);
+
+export const setSectionOrder = (runId: number, order: SectionId[]) =>
+  apiFetch<{ order: SectionId[] }>(`/b2/runs/${runId}/report/order`, {
+    method: "PUT",
+    body: JSON.stringify({ order }),
   });

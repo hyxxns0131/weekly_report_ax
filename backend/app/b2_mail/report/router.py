@@ -38,3 +38,19 @@ def put_reannounce(run_id: int, body: ReannounceBody) -> ReannounceBody:
     """새 개정이 없는 주에 섹션 2에 넣을 재안내 글 저장 (비우면 지움). 다시 조립하면 반영."""
     service.set_reannounce(run_id, body.text)
     return body
+
+
+class SectionOrderBody(BaseModel):
+    order: list[str]  # 섹션 이름: unfit, inspection, law, tip (부적합은 늘 맨 앞으로 고쳐 저장)
+
+
+@router.get("/runs/{run_id}/report/order", response_model=SectionOrderBody)
+def get_order(run_id: int) -> SectionOrderBody:
+    """저장해 둔 섹션 순서 (없으면 기본 순서)."""
+    return SectionOrderBody(order=service.get_section_order(run_id))
+
+
+@router.put("/runs/{run_id}/report/order", response_model=SectionOrderBody)
+def put_order(run_id: int, body: SectionOrderBody) -> SectionOrderBody:
+    """섹션 순서 저장. 다시 조립하면 메일 본문 번호에 반영된다."""
+    return SectionOrderBody(order=service.set_section_order(run_id, body.order))
