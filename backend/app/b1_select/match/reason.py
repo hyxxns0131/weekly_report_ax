@@ -47,9 +47,18 @@ def parent_reason(
     )
 
 
+ORIGIN_DIFF = "검토 필요: 원산지 다름"
+
+
 def food_type_only_reason(food_type: str, customer: str, origin_known: bool = True) -> str:
     origin = "원산지 다름" if origin_known else "원산지 정보 없음"
     return f"식품유형 '{food_type}'만 일치({origin}) ({customer}) · 검토 필요"
+
+
+def origin_diff_reason(food_type: str, country: str, theirs: list[str], customer: str) -> str:
+    """식품유형은 같고 원산지만 다름 (12-02 미팅). 화면은 첫 따옴표를 식품유형으로 읽는다."""
+    their = ", ".join(theirs)
+    return f"식품유형 '{food_type}' 일치 · {ORIGIN_DIFF}: 항목 '{country}' ↔ {customer} '{their}'"
 
 
 def keyword_reason(word: str, where: str, customer: str) -> str:
