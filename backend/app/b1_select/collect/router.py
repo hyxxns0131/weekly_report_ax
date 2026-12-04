@@ -6,10 +6,18 @@ from pydantic import BaseModel
 from app.b1_select.collect import carry_over, service
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import manual_upload, supabase_public
+from app.core.period import ReportPeriod, report_period
 from app.core.schema import ExtractedInfo, RawItem, Selection, Source
 from app.core.storage import local_db, repo
 
 router = APIRouter()
+
+
+@router.get("/collect/period/today", response_model=ReportPeriod)
+def today_period() -> ReportPeriod:
+    """오늘 수집하면 쓸 보고 기간 (규칙은 core/period.py 한 곳).
+    /collect [다시 수집·분석]이 최근 실행과 비교해, 주가 바뀌었으면 새 실행을 만든다 (12-04)."""
+    return report_period(local_db.now_kst().date())
 
 
 class UploadRequest(BaseModel):
