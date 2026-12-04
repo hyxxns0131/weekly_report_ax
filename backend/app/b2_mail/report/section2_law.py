@@ -157,7 +157,7 @@ def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines().
 
     - 새 개정이 있으면 개정 목록을 먼저 쓰고, 재안내 글이 있으면 그 아래에 후순위로 붙인다.
-    - 새 개정이 없으면 재안내 글만 (안내 문장과 함께).
+    - 새 개정이 없으면 재안내 글만 (안내 문장과 함께, intro()).
     - 둘 다 없으면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 9번).
     """
     t = _text()
@@ -167,7 +167,7 @@ def render(changes: list[LawChange], reannounce: str | None = None) -> str:
         if again:
             body += ["", f"   ■ {t['reannounce_extra_title']}", *again]
     elif again:
-        body = [f"   {t['reannounce_intro']}", *again]
+        body = [f"   {intro(reannounce or '')}", *again]
     else:
         return ""
     return "\n".join(body)
@@ -198,7 +198,8 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     # 요약 : 확인한 요지 (없으면 AI 발췌)
     출처: 링크
 
-    첫 안내 문장("이번 주는 … 다시 안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
+    첫 안내 문장("이번주는 … 재안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
+    # 요약 줄은 과거 메일 10번처럼 노란 형광펜(==…==)으로 둔다. 담당자가 형광펜 버튼으로 끌 수 있다.
     조문 원문(articles)은 공포문까지 든 긴 글이라 메일에 넣지 않는다
     (과거 메일에 원문 없음, 12/4 KHW).
     """
@@ -213,8 +214,8 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
         f"# 「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
         f"공포·고시 {_v(_s(raw, 'promulgated_at'))} · 시행 {_v(_s(raw, 'effective_at'))})",
         *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
-        f"{head} : {rows[0]}" if len(rows) == 1 else f"{head} :",
-        *(f"  {r}" for r in (rows if len(rows) > 1 else [])),
+        f"=={head} : {rows[0]}==" if len(rows) == 1 else f"=={head} :==",
+        *(f"  =={r}==" for r in (rows if len(rows) > 1 else [])),
         f"출처: {_v(_s(raw, 'source_url'))}",
     ]
     return ReannounceOption(
@@ -225,3 +226,22 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
         ai_used=summary is None and ai is not None,
         source_url=_s(raw, "source_url"),
     )
+
+
+def intro(reannounce: str) -> str:
+    """새 개정이 없는 주의 재안내 첫 문장 (과거 메일 문장 그대로, #98 리뷰).
+
+    - 고르기로 넣은 법령 글이 있으면 10번:
+      "…이전에 안내드린 「A」, 「B」의 개정사항에 대하여 재안내드립니다."
+    - 직접 쓴 글뿐이면 4번:
+      "이번 주는 관련 법령의 개정이 없어, 이전에 안내드린 중요한 내용을 재안내드립니다."
+    """
+    t = _text()
+    names: list[str] = []
+    for h in law_heads(reannounce):
+        m = LAW_NAME.search(h)
+        if m and f"「{m.group(1)}」" not in names:
+            names.append(f"「{m.group(1)}」")
+    if not names:
+        return str(t["reannounce_intro"])
+    return str(t["reannounce_intro_named"]).format(names=", ".join(names))

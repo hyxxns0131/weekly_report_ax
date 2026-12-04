@@ -241,7 +241,7 @@ def test_reannounce_reaches_customer_mail(
     for d in _by_customer(drafts).values():
         assert "가상 고시 재안내 문장" in d["ai_body"]
         law = d["ai_body"].split("주간 법령 개정 소식")[1]
-        assert law.startswith("\n   이번 주는 새로 시행된")  # 재안내 글 앞 안내 문장
+        assert law.startswith("\n   이번 주는 관련 법령의 개정이 없어")  # 재안내 글 앞 안내 문장
 
 
 def test_other_news_not_in_customer_mail(

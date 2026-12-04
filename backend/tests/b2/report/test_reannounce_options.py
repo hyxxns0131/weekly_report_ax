@@ -32,7 +32,7 @@ def test_form_follows_past_mail() -> None:
         "# 「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026-06-30 · 시행 2026-12-31)"
     )
     assert lines[1:3] == ["1. 대상 제품: 확인 필요", "2. 조건: 확인 필요"]
-    assert lines[3] == "# 요약 : 최종 제품에 유전자변형 DNA가 남아 있지 않아도 표시해야 한다."
+    assert lines[3] == "==# 요약 : 최종 제품에 유전자변형 DNA가 남아 있지 않아도 표시해야 한다.=="
     assert lines[4] == "출처: https://www.law.go.kr/x"
     assert not opt.ai_used
 
@@ -47,20 +47,31 @@ def test_articles_not_in_mail_text() -> None:
 def test_ai_summary_is_flagged() -> None:
     opt = reannounce_option({**RAW, "summary": None, "ai_summary": "- 첫째\n- 둘째"})
     assert opt.ai_used
-    assert "# 요약 :\n  - 첫째\n  - 둘째" in opt.text
+    assert "==# 요약 :==\n  ==- 첫째==\n  ==- 둘째==" in opt.text
 
 
 def test_missing_values_are_check_needed() -> None:
     opt = reannounce_option({"law_id": "law:2"})
-    assert "「확인 필요」" in opt.text and "# 요약 : 확인 필요" in opt.text
+    assert "「확인 필요」" in opt.text and "==# 요약 : 확인 필요==" in opt.text
     assert "출처: 확인 필요" in opt.text and not opt.ai_used
 
 
 def test_report_puts_intro_once() -> None:
     """보고서 안내 문장은 render()가 한 번만 붙이고, 고른 글은 그 아래에 들어간다."""
     body = render([], reannounce_option(RAW).text)
-    assert body.count("다시 안내드립니다") == 1
+    assert body.count("재안내드립니다") == 1
+    assert body.splitlines()[0] == (
+        "   이번주는 법령 행정예고/개정 사항이 없어, 이전에 안내드린 「식품등의 표시기준」의 "
+        "개정사항에 대하여 재안내드립니다."
+    )
     assert body.splitlines()[1].startswith("   # 「식품등의 표시기준」")
+
+
+def test_intro_names_every_picked_law() -> None:
+    """법령 두 개를 고르면 첫 문장에 두 이름을 모두 쓴다 (과거 메일 10번 문장)."""
+    other = reannounce_option({**RAW, "law_name": "가상 고시"}).text
+    first = render([], reannounce_option(RAW).text + "\n\n" + other).splitlines()[0]
+    assert "이전에 안내드린 「식품등의 표시기준」, 「가상 고시」의 개정사항에 대하여" in first
 
 
 def test_options_api(
