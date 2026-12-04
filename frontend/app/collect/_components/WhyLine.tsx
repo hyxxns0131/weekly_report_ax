@@ -19,7 +19,7 @@ const TEXT = {
   product: "입력한 품목에 속함",
   productGroup: "입력한 상위 품목만 같음",
   parent: "상위 분류만 같음",
-  foodOnly: "식품유형만 같음",
+  foodOnly: (kind: string) => `${kind}만 같음`,
   body: "본문에 키워드 언급",
   history: "수입 이력",
   keyword: (kind: string) => `${kind} 키워드`,
@@ -28,7 +28,7 @@ const TEXT = {
   open: "원문",
   keywordHit: "담당자 키워드 일치",
   staffKeyword: "담당자 키워드",
-  originDiff: "식품유형은 같고 원산지 다름",
+  originDiff: (kind: string) => `${kind}은 같고 원산지 다름`,
   staffAdded: "담당자가 직접 추가",
   staffAddedTheirs: "AI 근거 없음 · 담당자 판단",
 };
@@ -57,7 +57,8 @@ function isContainer(c: CustomerSetting): boolean {
 export function whyOf(line: Line, lc: LineCustomer, c: CustomerSetting): Why {
   const e = line.item?.extracted ?? null;
   const food = e?.food_type_std ?? e?.food_type_raw ?? null;
-  const kind = isContainer(c) ? "재질" : "식품유형";
+  // 근거 문장(backend reason.kind)이 "재질 '…'"/"식품유형 '…'"을 정해 주면 그것을, 없으면 고객사 종류로 (12-04)
+  const kind = /재질 '/.test(lc.reason) ? "재질" : /식품유형 '/.test(lc.reason) ? "식품유형" : isContainer(c) ? "재질" : "식품유형";
   const q = quoted(lc.reason);
   // 근거 문장이 원산지로 시작하면 값 위치가 한 칸 밀린다. '전 국가'(예전 문장)는 원산지 일치가 아니다.
   const quotesCountry = lc.reason.startsWith("원산지 '");
@@ -120,14 +121,14 @@ export function whyOf(line: Line, lc: LineCustomer, c: CustomerSetting): Why {
         // "식품유형 '카레' 일치 · 검토 필요: 원산지 다름: 항목 '중국' ↔ D기업 '일본'" (backend reason.origin_diff_reason)
         return {
           icon: "🌏",
-          label: `${TEXT.originDiff} (${q[1] ?? "?"} ↔ ${q[2] ?? "?"})`,
+          label: `${TEXT.originDiff(kind)} (${q[1] ?? "?"} ↔ ${q[2] ?? "?"})`,
           ours: q[0] ?? food,
           theirs: `${c.display_name} ${TEXT.keyword(kind)}`,
           field: "food",
           country: true, // 원산지 칩도 칠해서 "다른 원산지"를 보이게 (검토 필요라 주황)
         };
       }
-      return { icon: "≈", label: TEXT.foodOnly, ours: q[0] ?? food, theirs: `${c.display_name} ${TEXT.keyword(kind)}`, field: "food", country: false };
+      return { icon: "≈", label: TEXT.foodOnly(kind), ours: q[0] ?? food, theirs: `${c.display_name} ${TEXT.keyword(kind)}`, field: "food", country: false };
     case "body":
       return { icon: "📄", label: TEXT.body, ours: q[0] ?? null, theirs: `${c.display_name} ${TEXT.keyword(kind)}`, field: null, country: false };
   }
