@@ -30,6 +30,8 @@ import re
 LINK_WORD = "출처"
 UP = "^"  # 위 칸과 합치기
 LEFT = "<"  # 왼쪽 칸과 합치기
+# 칸에 기호 한 글자를 글자 그대로 쓰고 싶을 때: \^, \< (앞의 \는 메일에서 빠진다)
+LITERAL = {"\\^": UP, "\\<": LEFT}
 CELL_BR = " // "  # 칸 안 줄바꿈
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
@@ -198,7 +200,11 @@ Pos = tuple[int, int]
 
 
 def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos, list[int]]]:
-    """칸마다 주인 칸(합친 칸의 맨 위·맨 왼쪽)과, 주인 칸의 [rowspan, colspan]."""
+    """칸마다 주인 칸(합친 칸의 맨 위·맨 왼쪽)과, 주인 칸의 [rowspan, colspan].
+
+    합친 칸이 늘 네모가 되도록, 이미 옆으로 합친 칸에 `^`를 붙이거나 이미 위아래로 합친 칸에
+    `<`를 붙이면 합치지 않고 빈 칸으로 둔다 (칸이 사라져 표가 어긋나지 않게).
+    """
     owner: list[list[Pos]] = []
     span: dict[Pos, list[int]] = {}
     for i, row in enumerate(grid):
@@ -206,19 +212,23 @@ def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos,
         for j, c in enumerate(row):
             o: Pos | None = None
             if c == UP and 0 < i != head and j < len(owner[i - 1]):
-                o = owner[i - 1][j]
+                up = owner[i - 1][j]
+                if up[1] == j and span[up][1] == 1:  # 위 칸이 옆으로 합친 칸이 아닐 때만
+                    o = up
             elif c == LEFT and j > 0:
-                o = owner[i][j - 1]
+                left = owner[i][j - 1]
+                if left[0] == i:  # 왼쪽 칸이 위아래로 합친 칸이 아닐 때만
+                    o = left
             if o is None:
                 owner[i].append((i, j))
                 span[(i, j)] = [1, 1]
                 continue
             owner[i].append(o)
             oi, oj = o
-            if c == UP and j == oj:
-                span[o][0] = max(span[o][0], i - oi + 1)
-            if c == LEFT and i == oi:
-                span[o][1] = max(span[o][1], j - oj + 1)
+            if c == UP:
+                span[o][0] = i - oi + 1
+            else:
+                span[o][1] = j - oj + 1
     return owner, span
 
 
@@ -235,7 +245,7 @@ def _table(rows: list[str]) -> str:
         for j, c in enumerate(row):
             if owner[i][j] != (i, j):
                 continue  # 위·왼쪽 칸에 합쳐진 칸
-            c = "" if c in (UP, LEFT) else c  # 합칠 칸이 없는 기호는 빈 칸
+            c = "" if c in (UP, LEFT) else LITERAL.get(c, c)  # 합칠 칸이 없는 기호는 빈 칸
             rs, cs = span[(i, j)]
             cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs))
         parts.append(f"<tr>{''.join(cells)}</tr>")
@@ -297,7 +307,7 @@ def _plain_table(rows: list[str]) -> list[str]:
                 c = prev[j]
             elif c in (UP, LEFT):
                 c = ""
-            filled.append(c)
+            filled.append(LITERAL.get(c, c))
         prev = filled
         n += 1
         text = " | ".join(_plain(c).replace(CELL_BR, " / ") for c in filled)

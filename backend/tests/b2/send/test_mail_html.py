@@ -190,3 +190,25 @@ def test_merge_mark_without_target_is_empty_cell() -> None:
     rows = _rows(to_html("| < | 이름 |\n|---|---|\n| ^ | 값 |"))
     assert rows[0].count("<th") == 2 and "&lt;" not in rows[0]
     assert rows[1].count("<td") == 2 and "^" not in rows[1]
+
+
+def test_up_under_wide_cell_keeps_table_shape() -> None:
+    """옆으로 합친 칸 밑의 ^는 합치지 않고 빈 칸으로 둔다 (그 줄 칸이 사라지지 않게)."""
+    rows = _rows(to_html("| 가 | 나 | 다 |\n|---|---|---|\n| A | < | B |\n| ^ | ^ | C |"))
+    assert 'colspan="2">A</td>' in rows[1]
+    assert rows[2].count("<td") == 3 and "rowspan" not in "".join(rows)
+
+
+def test_left_beside_tall_cell_keeps_table_shape() -> None:
+    """위아래로 합친 칸 옆의 <는 합치지 않고 빈 칸으로 둔다."""
+    rows = _rows(to_html("| 가 | 나 |\n|---|---|\n| A | B |\n| ^ | < |"))
+    assert 'rowspan="2">A</td>' in rows[1]
+    assert rows[2].count("<td") == 1 and "colspan" not in "".join(rows)
+
+
+def test_escaped_mark_is_literal() -> None:
+    r"""칸에 \^ 나 \< 만 쓰면 합치지 않고 기호 글자 그대로 보인다."""
+    body = "| 가 | 나 |\n|---|---|\n| A | B |\n| \\^ | \\< |"
+    rows = _rows(to_html(body))
+    assert rows[2].count("<td") == 2 and ">^</td>" in rows[2] and ">&lt;</td>" in rows[2]
+    assert "| ^ | < |" in to_plain(body)

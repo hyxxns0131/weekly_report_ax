@@ -103,8 +103,17 @@ export function mergeOwners(grid: string[][], heads: number): Pos[][] {
     row.forEach((raw, j) => {
       const c = raw.trim();
       let o: Pos | null = null;
-      if (c === UP && i > 0 && i !== heads && j < owner[i - 1].length) o = owner[i - 1][j];
-      else if (c === LEFT && j > 0) o = owner[i][j - 1];
+      // 합친 칸이 늘 네모가 되게 (서버 mail_html._merge와 같은 규칙):
+      //  ^ 는 위 칸이 옆으로 합친 칸이 아닐 때만, < 는 왼쪽 칸이 위아래로 합친 칸이 아닐 때만 합친다
+      if (c === UP && i > 0 && i !== heads && j < owner[i - 1].length) {
+        const up = owner[i - 1][j];
+        const right = owner[i - 1][j + 1];
+        const wide = !!right && right[0] === up[0] && right[1] === up[1];
+        if (up[1] === j && !wide) o = up;
+      } else if (c === LEFT && j > 0) {
+        const left = owner[i][j - 1];
+        if (left[0] === i) o = left;
+      }
       owner[i].push(o ?? [i, j]);
     });
   });
