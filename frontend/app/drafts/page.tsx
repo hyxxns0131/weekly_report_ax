@@ -13,9 +13,9 @@ import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
-import { buildReport, getReportReady } from "../../lib/api/b2/report";
+import { buildReport, getReportReady, getSectionCounts } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
-import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
+import type { ArchiveState, ReportOut, SectionId, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
@@ -124,6 +124,14 @@ function Body({ run, step }: { run: Run; step: Step }) {
   useEffect(() => {
     void checkReady();
   }, [checkReady]);
+
+  // [보고서 조립] 전에도 섹션별 건수를 받아 순서 상자에 "빠짐"을 보여 준다 (12/4 KHW). 보고서는 저장하지 않는다.
+  // 조립하면 그 결과(report.section_counts)를 쓴다. 못 받으면 null(모름)로 둔다.
+  const [preCounts, setPreCounts] = useState<Partial<Record<SectionId, number>> | null>(null);
+  useEffect(() => {
+    if (step !== "report" || report !== null || blocked !== null) return;
+    getSectionCounts(run.id).then((r) => setPreCounts(r.counts)).catch(() => setPreCounts(null));
+  }, [run.id, step, report, blocked]);
 
   // 409(검토 필요 남음)면 오류 칸 대신 잠금 안내로 보여 준다. 아니면 오류 문구를 돌려준다.
   function failMessage(e: unknown): string | null {
@@ -254,7 +262,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
       {step === "report" && (
         <>
           {/* 메일 섹션 순서 (끌어서 바꾸기) → 보고서에 넣을 글: 법령 재안내 → 오늘의 팁 */}
-          <SectionOrderPanel runId={run.id} counts={report ? report.section_counts : null} onSaved={rebuild} />
+          <SectionOrderPanel runId={run.id} counts={report ? report.section_counts : preCounts} onSaved={rebuild} />
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
             onSaved={rebuild} />
           <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />

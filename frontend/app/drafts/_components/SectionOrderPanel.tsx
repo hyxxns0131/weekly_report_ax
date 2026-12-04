@@ -297,7 +297,10 @@ const chipStyle: CSSProperties = {
   fontSize: 12,
   padding: "2px 8px",
   borderRadius: 999,
-  border: `1px solid ${color.border}`,
+  // borderColor만 바꿔 쓰므로 border 한 줄로 쓰지 않고 나눠 둔다 (React 경고 방지)
+  borderWidth: 1,
+  borderStyle: "solid",
+  borderColor: color.border,
 };
 const slotStyle: CSSProperties = {
   border: `2px dashed ${color.primary}`,

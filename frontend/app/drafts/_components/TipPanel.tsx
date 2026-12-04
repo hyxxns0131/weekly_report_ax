@@ -1,6 +1,6 @@
 "use client";
-// B2-07 오늘의 팁 (KHW, P2). 주제 고르기 → 초안 → 담당자가 다듬어 저장 → 보고서·메일 섹션 3.
-// 근거 줄("근거:"/"출처:" + 링크)이 있어야 섹션 3에 들어간다. 초안은 저장한 뒤에만 쓰인다.
+// B2-07 오늘의 팁 (KHW, P2). 주제 고르기 → 초안 → 담당자가 다듬어 저장 → 보고서·메일 검역 정보 섹션.
+// 근거 줄("근거:"/"출처:" + 링크)이 있어야 검역 정보 섹션에 들어간다. 초안은 저장한 뒤에만 쓰인다.
 import { useEffect, useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
@@ -8,24 +8,24 @@ import { getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tip
 import type { TipDraft, TipTopic } from "../../../lib/types/b2";
 
 const TEXT = {
-  title: "오늘의 팁 (섹션 3)",
+  title: "오늘의 팁",
   pick: "주제 고르기",
   week: "이번 주 자료에서",
   fixed: "고정 주제",
   draft: "초안 만들기",
-  save: "섹션 3에 넣기",
+  save: "보고서에 넣기",
   remove: "빼기",
   basis: "근거 (그대로 붙음)",
   facts: "이번 주 원문 사실",
   ruleNote: "규칙 초안 · 담당자 확인 전",
-  // [섹션 3에 넣기]가 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
-  saved: "저장됨 · 보고서 섹션 3에 들어가 있어요",
+  // [보고서에 넣기]가 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
+  saved: "저장됨 · 보고서 '주간 검역 정보 안내'에 들어가 있어요",
   unsaved: "저장하지 않은 수정이 있습니다",
   overwrite: "입력한 팁 글이 새 초안으로 바뀝니다. 계속할까요?",
   leave: "오늘의 팁에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
-  placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 섹션 3에 들어갑니다.",
+  placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 보고서에 들어갑니다.",
   weekError: "이번 주 자료를 읽지 못해 고정 주제만 보여 줍니다",
-  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [섹션 3에 넣기]를 눌러야 들어갑니다.",
+  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [보고서에 넣기]를 눌러야 들어갑니다.",
 };
 
 export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => void }) {
@@ -40,7 +40,7 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
   const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
 
   // 저장한 팁이 없으면 추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)를 골라 초안을 채워 둔다.
-  // 저장은 하지 않는다: 담당자가 확인하고 [섹션 3에 넣기]를 눌러야 섹션 3에 들어간다.
+  // 저장은 하지 않는다: 담당자가 확인하고 [보고서에 넣기]를 눌러야 검역 정보 섹션에 들어간다.
   useEffect(() => {
     let alive = true;
     void (async () => {

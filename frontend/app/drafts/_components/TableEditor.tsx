@@ -58,7 +58,8 @@ const TEXT = {
   apply: "본문에 적용",
   applied: "표를 본문에 적용했어요. [저장]을 눌러야 초안에 반영돼요.",
   inserted: "새 표를 넣었어요. 칸을 채운 뒤 [본문에 적용]을 눌러 주세요.",
-  noSectionHere: (s: string) => `이 메일에 ${s} 섹션이 없어 커서 자리(없으면 맨 끝)에 넣었어요. 칸을 채운 뒤 [본문에 적용]을 눌러 주세요.`,
+  noPreset: "넣을 수 있는 표 없음",
+  noPresetTitle: "이 메일에는 부적합·검사지시 섹션이 없어요 (내용이 없어 빠진 섹션의 표는 넣을 수 없어요)",
   outOfSync: "본문이 바뀌었어요. 창에서 고친 내용은 아직 본문에 없어요. [본문에 적용]으로 넣거나 [본문 기준으로 다시 읽기]를 눌러 주세요.",
   reload: "본문 기준으로 다시 읽기",
   lost: "본문이 바뀌어 이 표를 찾지 못했어요. [표 고치기]를 다시 눌러 주세요.",
@@ -201,7 +202,8 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [body]);
 
-  const presets = presetsFor(kind);
+  // 이 메일에 있는 섹션의 표만 고를 수 있다 (예: 부적합이 없는 고객사 메일에는 부적합 표가 안 보임)
+  const presets = presetsFor(kind).filter((p) => !p.section || sectionEndPos(body, p.section) !== null);
 
   const fitWidth = (c: number) =>
     Math.min(MAX_FIT, Math.max(MIN_W, textWidth(header[c] ?? "", true), ...rows.map((r) => textWidth(r[c] ?? ""))));
@@ -254,16 +256,17 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     if (!p) return;
     // 넣는 자리:
     //  - 부적합·검사지시 표: 늘 제 섹션 안. 커서가 그 섹션 안이면 커서 줄 아래, 아니면 그 섹션 끝(고정 끝 문장 위)
-    //  - 그 섹션이 이 메일에 없거나 빈 표: 커서 줄 아래 (커서가 없거나 본문 맨 끝이면 맨 끝)
+    //  - 섹션이 없는 표: 커서 줄 아래 (커서가 없거나 본문 맨 끝이면 맨 끝)
+    //  - 섹션이 이 메일에 없는 표는 목록에서 이미 빠져 있다
     const cur = getCursor();
     const picked = cur !== null && cur < body.trimEnd().length ? cur : null;
     const sectionEnd = p.section ? sectionEndPos(body, p.section) : null;
     const inSection = picked !== null && !!p.section && !!sectionAt(body, picked)?.includes(p.section);
     const pos = (inSection ? picked : sectionEnd) ?? picked ?? body.length;
-    const [next, startLine] = insertTableAt(body, pos, p.header, [p.header.map(() => "")]);
+    const [next, startLine] = insertTableAt(body, pos, p.header, [...(p.subHeads ?? []), p.header.map(() => "")], 1 + (p.subHeads?.length ?? 0));
     const after = findTables(next);
     const k = Math.max(0, after.findIndex((t) => t.start === startLine));
-    onChange(next, p.section && sectionEnd === null ? TEXT.noSectionHere(p.section) : TEXT.inserted);
+    onChange(next, TEXT.inserted);
     load(k, after);
     setOpen(true);
   }
@@ -582,8 +585,9 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
       <button type="button" disabled={disabled} onClick={toggle} aria-pressed={open}
         style={open ? { background: BAND, borderColor: color.border, fontWeight: 700 } : undefined}>{TEXT.edit}</button>{" "}
       {/* 고르면 바로 커서 아래에 넣는다. 이 메일 종류에 맞는 표만 보인다 */}
-      <select value="" disabled={disabled} aria-label={TEXT.insert} onChange={(e) => insert(Number(e.target.value))}>
-        <option value="" disabled>{TEXT.insert}</option>
+      <select value="" disabled={disabled || presets.length === 0} aria-label={TEXT.insert}
+        title={presets.length === 0 ? TEXT.noPresetTitle : undefined} onChange={(e) => insert(Number(e.target.value))}>
+        <option value="" disabled>{presets.length === 0 ? TEXT.noPreset : TEXT.insert}</option>
         {presets.map((p, k) => <option key={`${p.label}-${k}`} value={k}>{p.label}</option>)}
       </select>
       {tools}

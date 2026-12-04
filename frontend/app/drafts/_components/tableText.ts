@@ -23,10 +23,25 @@ const UNFIT_STAFF = ["제조국가", "제조/수출회사", "식품유형/품목
 const UNFIT_CUSTOMER = ["제조국가", "제조/수출회사", "식품유형/품목명", "위반 내역 (부적합 사유)", "출처"];
 const INSPECTION = ["원산지", "대상식품", "검사항목"];
 // section: 본문에 커서를 두지 않았을 때 넣을 섹션 (제목에 이 글자가 든 섹션 끝)
-export const TABLE_PRESETS: { label: string; header: string[]; kinds: MailKind[]; section?: string }[] = [
+// subHeads: 둘째 머리줄부터 (칸 합치기 ^ < 포함). 과거 메일 2번 "검사 대상"이 "분류 | 품목명" 위에 걸친 모양 (12/4 KHW)
+export const TABLE_PRESETS: { label: string; header: string[]; subHeads?: string[][]; kinds: MailKind[]; section?: string }[] = [
   { label: "부적합 표", header: UNFIT_STAFF, kinds: ["staff_summary"], section: "부적합" },
   { label: "부적합 표", header: UNFIT_CUSTOMER, kinds: ["customer"], section: "부적합" },
   { label: "검사지시 대상 표", header: INSPECTION, kinds: ["staff_summary", "customer"], section: "검사지시" },
+  {
+    label: "검사지시 표 (분류별)",
+    header: ["검사 대상", "<", "검사 항목", "관련 화주"],
+    subHeads: [["분류", "품목명", "^", "^"]],
+    kinds: ["staff_summary"],
+    section: "검사지시",
+  },
+  {
+    label: "검사지시 표 (분류별)",
+    header: ["검사 대상", "<", "검사 항목"], // 고객사 메일에는 관련 화주 칸이 없다
+    subHeads: [["분류", "품목명", "^"]],
+    kinds: ["customer"],
+    section: "검사지시",
+  },
   { label: "빈 표 (3열)", header: ["열 1", "열 2", "열 3"], kinds: ["staff_summary", "customer"] },
 ];
 
@@ -176,12 +191,12 @@ export function sectionAt(body: string, pos: number): string | null {
 }
 
 /** 커서가 들어 있는 줄 다음에 새 표를 넣는다. 결과: [새 본문, 새 표가 시작하는 줄]. */
-export function insertTableAt(body: string, pos: number, header: string[], rows: string[][]): [string, number] {
+export function insertTableAt(body: string, pos: number, header: string[], rows: string[][], heads = 1): [string, number] {
   const lines = body.split("\n");
   let at = lineAt(body, pos) + 1;
   // 표 한가운데에 넣지 않도록 표 끝까지 내려간다
   while (at < lines.length && isTableLine(lines[at])) at += 1;
-  const block = tableToLines({ indent: "   ", header, rows });
+  const block = tableToLines({ indent: "   ", header, rows, heads });
   // 바로 위·아래가 다른 표면 빈 줄을 끼워 두 표가 하나로 붙지 않게 한다
   const before = at > 0 && isTableLine(lines[at - 1]) ? [""] : [];
   const after = at < lines.length && isTableLine(lines[at]) ? [""] : [];
