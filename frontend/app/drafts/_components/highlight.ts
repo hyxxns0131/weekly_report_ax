@@ -17,12 +17,15 @@ export const unmarkCell = (text: string, m: Deco = "==") => text.trim().replace(
 const isTableLine = (line: string) => line.trimStart().startsWith("|");
 const isSepLine = (line: string) => /^\|(\s*:?-+:?\s*\|)+$/.test(line.trim().replace(/\s/g, ""));
 const cellsOf = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|");
+// 합친 칸 기호 "^"(위와)·"<"(왼쪽과)는 꾸미지 않는다 (==^==가 되면 합침이 깨진다, 12/4)
+const isMergeMark = (c: string) => c.trim() === "^" || c.trim() === "<";
 
 /** 표 한 줄의 모든 칸을 꾸미거나(on) 지운다. 구분 줄은 그대로. 빈 칸은 형광펜만 칠한다. */
 function tableRow(line: string, on: boolean, m: Deco): string {
   if (isSepLine(line)) return line;
   const indent = line.slice(0, line.length - line.trimStart().length);
   const next = cellsOf(line).map((c) => {
+    if (isMergeMark(c)) return c.trim();
     if (!on) return unmarkCell(c, m);
     return !c.trim() && m !== "==" ? c.trim() : markCell(c, m);
   });
@@ -73,7 +76,7 @@ export function toggleDeco(body: string, start: number, end: number, m: Deco = "
   const content = lines.filter((l) => l.trim() && !isSepLine(l));
   // 모두 꾸며져 있으면 지우고, 하나라도 아니면 모두 꾸민다
   const allOn = content.length > 0 && content.every((l) =>
-    isTableLine(l) ? cellsOf(l).every((c) => isMarked(c, m) || (m !== "==" && !c.trim())) : isMarked(l, m));
+    isTableLine(l) ? cellsOf(l).every((c) => isMergeMark(c) || isMarked(c, m) || (m !== "==" && !c.trim())) : isMarked(l, m));
   const next = lines.map((l) => (isTableLine(l) ? tableRow(l, !allOn, m) : textLine(l, !allOn, m))).join("\n");
   return [body.slice(0, from) + next + body.slice(to), from, from + next.length];
 }

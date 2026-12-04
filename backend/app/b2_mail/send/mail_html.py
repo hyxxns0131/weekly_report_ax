@@ -12,6 +12,11 @@
   같은 제조사 표시(【…같은 제조사】)가 든 표 행은 행 전체를 칠한다(과거 메일 2번).
   일반 글(text)에서는 `==` 표시를 지운다.
 - 굵게 `**글자**`, 밑줄 `__글자__` (화면에서 Ctrl+B·Ctrl+U, 12/3 KHW).
+- 칸 합치기(12/4 KHW, 과거 메일 2·8번): 칸에 `^`만 있으면 위 칸과, `<`만 있으면 왼쪽 칸과 합친다
+  (rowspan·colspan). `|---|` 줄 위는 모두 머리줄(머리줄 2줄 가능).
+  머리줄과 본문 행 사이는 합치지 않는다.
+  위·왼쪽에 합칠 칸이 없으면 빈 칸으로 그린다. 합친 칸 색·글씨는 맨 위(맨 왼쪽) 칸을 따른다.
+- 칸 안 줄바꿈(12/4 KHW, 과거 메일 8번): 칸 글자 속 ` // ` → 줄바꿈.
 - 과거 메일 모양(12/3 KHW, 캡처 10통): 본문 10pt, 섹션 제목("1. 수입식품 부적합 내역")은 12pt 굵게,
   "# 제목" 줄과 검사지시 항목 이름("1) 검사기간" 등)은 굵게. 표는 머리줄 연한 초록·가운데 정렬,
   같은 제조사 행은 노란 바탕 + 빨간 글씨.
@@ -23,6 +28,9 @@ import html
 import re
 
 LINK_WORD = "출처"
+UP = "^"  # 위 칸과 합치기
+LEFT = "<"  # 왼쪽 칸과 합치기
+CELL_BR = " // "  # 칸 안 줄바꿈
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
 _SEP = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
@@ -136,7 +144,11 @@ def _source_line(text: str) -> str | None:
     return f"{html.escape(word)}: {_link(url, _plain(name))}"
 
 
-def _td(cell: str, row_hl: bool, same_maker: bool = False) -> str:
+def _span(rs: int, cs: int) -> str:
+    return (f' rowspan="{rs}"' if rs > 1 else "") + (f' colspan="{cs}"' if cs > 1 else "")
+
+
+def _td(cell: str, row_hl: bool, same_maker: bool = False, rs: int = 1, cs: int = 1) -> str:
     """표 칸 하나. 칸 전체 형광펜이거나 행 전체 형광펜이면 칸 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
     if m:
@@ -144,17 +156,23 @@ def _td(cell: str, row_hl: bool, same_maker: bool = False) -> str:
     style = CELL_STYLE + (f";background:{HIGHLIGHT}" if m or row_hl else "")
     if same_maker:
         style += f";color:{SAME_MAKER_TEXT}"
-    return f'<td style="{style}">{_cell_html(cell)}</td>'
+    return f'<td style="{style}"{_span(rs, cs)}>{_cell_html(cell)}</td>'
 
 
-def _th(cell: str) -> str:
+def _th(cell: str, rs: int = 1, cs: int = 1) -> str:
     """머리줄 칸. 칸 전체 형광펜이면 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
     style = HEAD_STYLE + (f";background:{HIGHLIGHT}" if m else "")
-    return f'<th style="{style}">{html.escape(m.group(1).strip() if m else _plain(cell))}</th>'
+    text = m.group(1).strip() if m else cell
+    inner = "<br>".join(html.escape(_plain(p)) for p in text.split(CELL_BR))
+    return f'<th style="{style}"{_span(rs, cs)}>{inner}</th>'
 
 
 def _cell_html(cell: str) -> str:
+    return "<br>".join(_cell_part(p) for p in cell.split(CELL_BR))
+
+
+def _cell_part(cell: str) -> str:
     m = _TYPE_CELL.match(cell)
     if m:
         return f"{html.escape(m.group(1))}<br>{_inline(m.group(2))}"
@@ -165,18 +183,62 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
+def _is_sep(line: str) -> bool:
+    return bool(_SEP.match(line.strip().replace(" ", "")))
+
+
+def _split_table(rows: list[str]) -> tuple[list[str], int]:
+    """(구분 줄을 뺀 표 줄들, 머리줄 수). `|---|` 줄 위는 모두 머리줄, 없으면 첫 줄만."""
+    seps = [i for i, r in enumerate(rows) if _is_sep(r)]
+    head = seps[0] if seps and seps[0] > 0 else 1
+    return [r for r in rows if not _is_sep(r)], head
+
+
+Pos = tuple[int, int]
+
+
+def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos, list[int]]]:
+    """칸마다 주인 칸(합친 칸의 맨 위·맨 왼쪽)과, 주인 칸의 [rowspan, colspan]."""
+    owner: list[list[Pos]] = []
+    span: dict[Pos, list[int]] = {}
+    for i, row in enumerate(grid):
+        owner.append([])
+        for j, c in enumerate(row):
+            o: Pos | None = None
+            if c == UP and 0 < i != head and j < len(owner[i - 1]):
+                o = owner[i - 1][j]
+            elif c == LEFT and j > 0:
+                o = owner[i][j - 1]
+            if o is None:
+                owner[i].append((i, j))
+                span[(i, j)] = [1, 1]
+                continue
+            owner[i].append(o)
+            oi, oj = o
+            if c == UP and j == oj:
+                span[o][0] = max(span[o][0], i - oi + 1)
+            if c == LEFT and i == oi:
+                span[o][1] = max(span[o][1], j - oj + 1)
+    return owner, span
+
+
 def _table(rows: list[str]) -> str:
-    body = [r for r in rows if not _SEP.match(r.strip().replace(" ", ""))]
+    body, head = _split_table(rows)
     if not body:
         return ""
+    grid = [_cells(r) for r in body]
+    owner, span = _merge(grid, head)
     parts = [f'<table style="{TABLE_STYLE}">']
-    for i, row in enumerate(body):
-        if i == 0:
-            cells = "".join(_th(c) for c in _cells(row))
-        else:
-            same = bool(_SAME_MAKER.search(row))
-            cells = "".join(_td(c, same, same) for c in _cells(row))
-        parts.append(f"<tr>{cells}</tr>")
+    for i, row in enumerate(grid):
+        same = i >= head and bool(_SAME_MAKER.search(body[i]))
+        cells: list[str] = []
+        for j, c in enumerate(row):
+            if owner[i][j] != (i, j):
+                continue  # 위·왼쪽 칸에 합쳐진 칸
+            c = "" if c in (UP, LEFT) else c  # 합칠 칸이 없는 기호는 빈 칸
+            rs, cs = span[(i, j)]
+            cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs))
+        parts.append(f"<tr>{''.join(cells)}</tr>")
     parts.append("</table>")
     return "".join(parts)
 
@@ -216,9 +278,48 @@ def _plain(text: str) -> str:
     return _unmask(text.replace("====", ""), urls)
 
 
+def _plain_table(rows: list[str]) -> list[str]:
+    """복사용 일반 글의 표: `^` 칸은 위 칸 글자로 채우고 `<` 칸은 비운다. 칸 안 줄바꿈은 " / "."""
+    seps = [i for i, r in enumerate(rows) if _is_sep(r)]
+    head = seps[0] if seps and seps[0] > 0 else 1
+    out: list[str] = []
+    prev: list[str] = []
+    n = 0  # 구분 줄을 뺀 행 번호
+    for r in rows:
+        if _is_sep(r):
+            out.append(r)
+            continue
+        indent = r[: len(r) - len(r.lstrip())]
+        cells = _cells(r)
+        filled: list[str] = []
+        for j, c in enumerate(cells):
+            if c == UP and n != head and j < len(prev):
+                c = prev[j]
+            elif c in (UP, LEFT):
+                c = ""
+            filled.append(c)
+        prev = filled
+        n += 1
+        text = " | ".join(_plain(c).replace(CELL_BR, " / ") for c in filled)
+        out.append(f"{indent}| {text} |")
+    return out
+
+
 def to_plain(body: str) -> str:
-    """일반 글 본문(복사용 text): 형광펜 표시만 지운다."""
-    return "\n".join(_plain(line) for line in body.replace("\r\n", "\n").split("\n"))
+    """일반 글 본문(복사용 text): 꾸밈 표시를 지우고, 합친 칸·칸 안 줄바꿈을 글로 푼다."""
+    out: list[str] = []
+    table: list[str] = []
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if line.strip().startswith("|"):
+            table.append(line)
+            continue
+        if table:
+            out.extend(_plain_table(table))
+            table = []
+        out.append(_plain(line))
+    if table:
+        out.extend(_plain_table(table))
+    return "\n".join(out)
 
 
 def to_html(body: str) -> str:

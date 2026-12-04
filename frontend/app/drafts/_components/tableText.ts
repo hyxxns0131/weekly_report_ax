@@ -2,14 +2,17 @@
 // 담당자가 세로줄(|)을 직접 세지 않고 표를 고칠 수 있게, [표 고치기] 창과 엑셀 붙여넣기가 쓴다.
 // 표 모양 규칙은 서버(report/section1_unfit.py → send/mail_html.py)와 같다:
 //   첫 줄 = 머리줄, 둘째 줄 = |---|---| 구분줄, 나머지 = 한 건 한 줄.
+//   칸 합치기(12/4 KHW, 과거 메일 2·8번): 칸에 "^"만 = 위 칸과, "<"만 = 왼쪽 칸과 합침.
+//   구분줄 위는 모두 머리줄(머리줄 2줄 가능). 칸 안 줄바꿈은 " // ".
 import type { MailKind } from "../../../lib/types/core";
 
 export interface TableBlock {
   start: number; // 본문에서 표가 시작하는 줄 번호 (0부터)
   end: number; // 표가 끝난 다음 줄 번호
   indent: string; // 표 줄 앞 칸 띄우기 (본문 모양 유지)
-  header: string[];
-  rows: string[][];
+  header: string[]; // 첫 머리줄
+  rows: string[][]; // 나머지 줄 (앞 heads-1 줄은 둘째·셋째 머리줄)
+  heads: number; // 머리줄 수 (1 이상)
   section: string | null; // 표가 들어 있는 섹션 제목 (예: "1. 수입식품 부적합 내역")
 }
 
@@ -54,9 +57,53 @@ function splitCells(line: string): string[] {
   return s.split("|").map((c) => c.trim());
 }
 
-/** 칸 글 정리: 줄바꿈·연속 띄어쓰기는 한 칸 띄우기로, '|'는 '/'로 (표가 깨지지 않게). */
+/** 칸 안 줄바꿈 표시 (메일에서 줄이 바뀐다). */
+export const CELL_BR = " // ";
+
+/** 칸 글 정리: 칸 안 줄바꿈은 " // "로, 연속 띄어쓰기는 한 칸으로, '|'는 '/'로 (표가 깨지지 않게). */
 export function cleanCell(text: string): string {
-  return text.replace(/\|/g, "/").split(/\s+/).filter(Boolean).join(" ");
+  return text
+    .replace(/\|/g, "/")
+    .split(/\r?\n/)
+    .map((part) => part.split(/\s+/).filter(Boolean).join(" "))
+    .filter(Boolean)
+    .join(CELL_BR);
+}
+
+// ---- 칸 합치기 (서버 send/mail_html.py의 _merge와 같은 규칙) ----
+export const UP = "^"; // 위 칸과 합치기
+export const LEFT = "<"; // 왼쪽 칸과 합치기
+export const isMergeMark = (c: string) => c.trim() === UP || c.trim() === LEFT;
+
+export type Pos = [number, number];
+
+/**
+ * 칸마다 주인 칸(합친 덩어리의 맨 위·맨 왼쪽) 위치. grid는 머리줄부터 모든 줄, heads는 머리줄 수.
+ * 머리줄과 본문 첫 줄 사이는 합치지 않는다. 합칠 칸이 없는 기호 칸은 스스로 주인(= 빈 칸으로 보임).
+ */
+export function mergeOwners(grid: string[][], heads: number): Pos[][] {
+  const owner: Pos[][] = [];
+  grid.forEach((row, i) => {
+    owner.push([]);
+    row.forEach((raw, j) => {
+      const c = raw.trim();
+      let o: Pos | null = null;
+      if (c === UP && i > 0 && i !== heads && j < owner[i - 1].length) o = owner[i - 1][j];
+      else if (c === LEFT && j > 0) o = owner[i][j - 1];
+      owner[i].push(o ?? [i, j]);
+    });
+  });
+  return owner;
+}
+
+/** 합친 칸 기호를 주인 칸 글자로 바꾼 표 (합침 풀기·행 옮기기에 쓴다). */
+export function resolveMerges(grid: string[][], heads: number): string[][] {
+  const owner = mergeOwners(grid, heads);
+  return grid.map((row, i) => row.map((c, j) => {
+    const [oi, oj] = owner[i][j];
+    if (oi === i && oj === j) return isMergeMark(c) ? "" : c;
+    return grid[oi][oj];
+  }));
 }
 
 /** 본문에 있는 표 목록. */
@@ -71,27 +118,37 @@ export function findTables(body: string): TableBlock[] {
     }
     const start = i;
     while (i < lines.length && isTableLine(lines[i])) i += 1;
-    const block = lines.slice(start, i).filter((l) => !SEP.test(l.trim().replace(/ /g, "")));
+    const raw = lines.slice(start, i);
+    const isSep = (l: string) => SEP.test(l.trim().replace(/ /g, ""));
+    const block = raw.filter((l) => !isSep(l));
     if (block.length === 0) continue;
+    const sep = raw.findIndex(isSep);
+    const heads = sep > 0 ? Math.min(sep, block.length) : 1; // 구분줄 위는 모두 머리줄
     const header = splitCells(block[0]);
     const indent = lines[start].slice(0, lines[start].length - lines[start].trimStart().length);
-    out.push({ start, end: i, indent, header, rows: block.slice(1).map(splitCells), section: sectionAbove(lines, start) });
+    out.push({ start, end: i, indent, header, rows: block.slice(1).map(splitCells), heads, section: sectionAbove(lines, start) });
   }
   return out;
 }
 
 /** 표 → 본문 줄들. 칸 수가 모자라는 줄은 빈 칸으로 채우고, 넘치는 칸은 버린다. */
-export function tableToLines(t: Pick<TableBlock, "indent" | "header" | "rows">): string[] {
+export function tableToLines(t: Pick<TableBlock, "indent" | "header" | "rows"> & { heads?: number }): string[] {
   const n = t.header.length;
   const fit = (r: string[]) => Array.from({ length: n }, (_, k) => cleanCell(r[k] ?? ""));
   const line = (cells: string[]) => `${t.indent}| ${cells.join(" | ")} |`;
-  return [line(fit(t.header)), `${t.indent}|${"---|".repeat(n)}`, ...t.rows.map((r) => line(fit(r)))];
+  const sub = Math.max(0, Math.min((t.heads ?? 1) - 1, t.rows.length)); // 둘째 머리줄부터
+  return [
+    line(fit(t.header)),
+    ...t.rows.slice(0, sub).map((r) => line(fit(r))),
+    `${t.indent}|${"---|".repeat(n)}`,
+    ...t.rows.slice(sub).map((r) => line(fit(r))),
+  ];
 }
 
 /** 본문의 표 하나를 새 내용으로 바꾼다. */
-export function replaceTable(body: string, old: TableBlock, next: Pick<TableBlock, "header" | "rows">): string {
+export function replaceTable(body: string, old: TableBlock, next: Pick<TableBlock, "header" | "rows"> & { heads?: number }): string {
   const lines = body.split("\n");
-  lines.splice(old.start, old.end - old.start, ...tableToLines({ indent: old.indent, ...next }));
+  lines.splice(old.start, old.end - old.start, ...tableToLines({ indent: old.indent, heads: old.heads, ...next }));
   return lines.join("\n");
 }
 

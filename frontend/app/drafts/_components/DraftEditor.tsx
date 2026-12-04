@@ -61,6 +61,15 @@ function pasteExcel(body: string, pos: number, text: string): [string, string] |
   return [next, guess ? TEXT.pastedGuess(guess) : TEXT.pastedTable];
 }
 
+// 메일에는 안 나가는 표시 기호: == ** __ (꾸밈), 표 칸 전체 ^ < (합친 칸), " // " (칸 안 줄바꿈).
+// 글상자 글자색은 바꿀 수 없어서, 뒤 색 층에서 기호 뒤에 연한 회색을 깔아 "표시 기호"임을 보여 준다 (12/4 KHW).
+const SIGN_MARK = "#e4e7ec";
+const SIGNS = /(==|\*\*|__| \/\/ |(?<=\|\s*)[\^<](?=\s*\|))/g;
+const HAS_SIGN = /==.+?==|\*\*.+?\*\*|__.+?__| \/\/ |\|\s*[\^<]\s*\|/;
+const withSigns = (text: string) =>
+  text.split(SIGNS).map((part, k) =>
+    k % 2 === 1 ? <span key={k} style={{ background: SIGN_MARK, borderRadius: 2 }}>{part}</span> : part);
+
 /** 글자는 안 보이게 하고 고친 줄에만 배경색을 칠한 같은 글. 본문 뒤에 깔거나 AI 칸에 쓴다. */
 function Marked({ text, marks, bg, showText, focus }: {
   text: string;
@@ -74,7 +83,7 @@ function Marked({ text, marks, bg, showText, focus }: {
   // "==글자==" 형광펜 부분은 메일처럼 노랗게 (줄 색 위에 겹쳐 칠한다)
   const withHl = (line: string) =>
     line.split(/(==.+?==)/g).map((part, k) =>
-      k % 2 === 1 ? <span key={k} style={{ background: HL_COLOR }}>{part}</span> : part);
+      k % 2 === 1 ? <span key={k} style={{ background: HL_COLOR }}>{withSigns(part)}</span> : <span key={k}>{withSigns(part)}</span>);
   return (
     <>
       {lines.map((line, i) => (
@@ -129,7 +138,7 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   const cursorSet = useRef(false);
   const markCursor = () => { cursorSet.current = true; };
 
-  const hasHl = /==.+?==/.test(body); // 본문에 형광펜이 있으면 뒤 색 층을 깔아 노랗게 보인다
+  const hasHl = HAS_SIGN.test(body); // 본문에 형광펜·표시 기호가 있으면 뒤 색 층을 깔아 노랑·회색으로 보인다
 
   /** 고른 글자 꾸미기: 형광펜 버튼, Ctrl+B 굵게, Ctrl+U 밑줄 (메일 모양은 서버 mail_html.py). */
   function decorate(m: Deco) {

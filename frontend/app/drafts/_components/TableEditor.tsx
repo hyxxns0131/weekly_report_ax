@@ -7,8 +7,12 @@
 import { type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { HL_COLOR, isMarked, markCell, unmarkCell } from "./highlight";
+import { HelpTip } from "./HelpTip";
 import type { MailKind } from "../../../lib/types/core";
-import { type TableBlock, findTables, insertTableAt, isUnfitTable, lineAt, parseTsv, presetsFor, replaceTable, sectionAt, sectionEndPos } from "./tableText";
+import { CELL_BR, LEFT, type TableBlock, UP, findTables, insertTableAt, isMergeMark, isUnfitTable, lineAt, mergeOwners, parseTsv, presetsFor, replaceTable, resolveMerges, sectionAt, sectionEndPos } from "./tableText";
+// 칸 합치기(12/4 KHW, 과거 메일 2·8번): 칸을 고르고(Shift+클릭으로 여러 칸) [위와 합치기]·[왼쪽과 합치기].
+// 본문에는 "^"(위 칸과)·"<"(왼쪽 칸과)로 적히고, 창에서는 회색 "합침" 칸으로 보인다. 진짜 모양은 [메일 모양 보기].
+// 행을 끌어 옮기면 그 행의 합침은 풀리고 값이 채워진다. 합친 덩어리의 맨 위 행을 지우면 다음 행이 값을 물려받는다.
 
 const TEXT = {
   edit: "표 고치기",
@@ -16,7 +20,29 @@ const TEXT = {
   closeTitle: "표 고치기 닫기",
   closeDirty: "본문에 적용하지 않은 수정이 있어요. 닫으면 없어져요. 닫을까요?",
   insert: "+ 새 표 넣기…",
-  hint: "칸을 눌러 바로 고쳐요. 엑셀에서 복사한 칸은 표의 칸이나 본문에 그대로 붙여 넣을 수 있어요.",
+  groupRows: "행·열",
+  groupMerge: "칸 합치기",
+  blankAsk: "엑셀에서 합친 칸은 빈 칸으로 붙어요. 빈 칸을 위 칸과 합칠 열을 골라 주세요:",
+  blankCol: (col: string, name: string) => `${col}열 ${name}`,
+  blankNo: "그대로 두기",
+  mergeUp: "⬆ 위와",
+  mergeUpTitle: "고른 칸을 바로 위 칸과 합쳐요. Shift+클릭으로 같은 열 여러 칸을 고르면 맨 위 칸 하나로 합쳐요.",
+  mergeLeft: "⬅ 왼쪽과",
+  mergeLeftTitle: "고른 칸을 바로 왼쪽 칸과 합쳐요. Shift+클릭으로 같은 행 여러 칸을 고르면 맨 왼쪽 칸 하나로 합쳐요.",
+  unmerge: "풀기",
+  unmergeTitle: "고른 칸이 들어 있는 합친 칸을 풀어요 (합쳐졌던 칸은 빈 칸이 돼요)",
+  addHead: "+ 머리줄 한 줄",
+  addHeadTitle: "열 이름 행을 한 줄 더 만들어요 (예: '검사 대상' 아래 '분류 | 품목명')",
+  mergedUp: "↑ 위와 합침",
+  mergedLeft: "← 왼쪽과 합침",
+  noTarget: "합칠 칸 없음",
+  cantUp: "맨 위 행·본문 첫 행은 위와 합칠 수 없어요 (머리줄과 본문은 합치지 않아요).",
+  cantLeft: "맨 왼쪽 열은 왼쪽과 합칠 수 없어요.",
+  merged: "칸을 합쳤어요. [본문에 적용] 뒤 [메일 모양 보기]로 확인해 주세요.",
+  unmerged: "합침을 풀었어요.",
+  filled: (n: number) => `빈 칸 ${n}개를 위 칸과 합쳤어요.`,
+  headRowN: (n: number) => `열 이름 ${n}`,
+  range: (n: number) => ` (Shift+클릭으로 ${n}칸 고름)`,
   noTable: "본문에 표가 없어요. [새 표 넣기]로 표를 만들어 주세요.",
   pick: "이 메일의 표",
   noSection: "섹션 밖",
@@ -62,7 +88,14 @@ const colName = (c: number) => {
 
 // 이 메일 안 표 이름: "표 1 · 1. 수입식품 부적합 내역 (3건)"
 const label = (t: TableBlock, k: number) =>
-  `표 ${k + 1} · ${t.section ?? TEXT.noSection} (${TEXT.rows(t.rows.length)})`;
+  `표 ${k + 1} · ${t.section ?? TEXT.noSection} (${TEXT.rows(t.rows.length - (t.heads - 1))})`;
+const MERGED_BG = "#eef0f3"; // 다른 칸에 합쳐진 칸
+const RANGE_BG = "#e6f4ea"; // Shift+클릭으로 고른 칸들
+const MAX_HEADS = 3;
+// 버튼 줄 묶음 (12/4 KHW: 버튼이 섞여 헷갈리지 않게)
+const GROUP: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, paddingRight: 8, borderRight: "1px solid #d0d7de" };
+const GROUP_LABEL: CSSProperties = { fontSize: 12, color: "#6b7a90", marginRight: 2 };
+const SMALL: CSSProperties = { fontSize: 12, padding: "2px 8px" };
 
 const BAND_CELL: CSSProperties = {
   background: BAND,
@@ -75,7 +108,7 @@ const BAND_CELL: CSSProperties = {
   userSelect: "none",
 };
 
-type Sel = { r: number; c: number } | null; // r = -1 이면 열 이름 행
+type Sel = { r: number; c: number; to?: { r: number; c: number } } | null; // r = -1 이면 열 이름 행, to = Shift+클릭 끝 칸
 
 // 열 너비 (엑셀처럼 열 머리 오른쪽 끝을 끌어 조절, 두 번 누르면 글 길이에 맞춤)
 const MIN_W = 70;
@@ -89,11 +122,11 @@ function textWidth(text: string, bold = false): number {
 }
 
 /** 표 → 고치기 창에서 쓰는 모양 (행마다 열 수를 머리행에 맞춤). */
-function snapshot(t: TableBlock | undefined): { header: string[]; rows: string[][] } {
-  if (!t) return { header: [], rows: [] };
-  return { header: [...t.header], rows: t.rows.map((r) => Array.from({ length: t.header.length }, (_, c) => r[c] ?? "")) };
+function snapshot(t: TableBlock | undefined): { header: string[]; rows: string[][]; heads: number } {
+  if (!t) return { header: [], rows: [], heads: 1 };
+  return { header: [...t.header], rows: t.rows.map((r) => Array.from({ length: t.header.length }, (_, c) => r[c] ?? "")), heads: t.heads };
 }
-const keyOf = (header: string[], rows: string[][]) => JSON.stringify([header, rows]);
+const keyOf = (header: string[], rows: string[][], heads: number) => JSON.stringify([header, rows, heads]);
 
 export function TableEditor({ kind, body, getCursor, onChange, onReveal, disabled, tools }: {
   kind: MailKind; // 담당자용·고객사 메일에 따라 [새 표 넣기] 종류가 다르다
@@ -108,6 +141,9 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
   const [idx, setIdx] = useState(0);
   const [header, setHeader] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
+  const [heads, setHeads] = useState(1); // 머리줄 수. rows의 앞 heads-1 줄은 둘째·셋째 머리줄
+  // 엑셀에서 붙여 넣은 줄(grid 번호 from~to) 중 빈 칸이 있는 열 → 표 아래에 "위 칸과 합칠까요?" 안내
+  const [blanks, setBlanks] = useState<{ from: number; to: number; cols: number[] } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>(null);
   const [widths, setWidths] = useState<(number | null)[]>([]); // null = 아직 안 고침(글 길이로 정함)
@@ -116,7 +152,24 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
   // 마지막으로 본문과 맞춘 표 모양. 창에서 고친 게 없으면(= 이것과 같으면) 본문이 바뀔 때 창도 따라 바꾼다.
   const syncedRef = useRef("");
   const fixedCols = isUnfitTable(header);
-  const dirty = keyOf(header, rows) !== syncedRef.current;
+  const dirty = keyOf(header, rows, heads) !== syncedRef.current;
+
+  // 머리줄부터 모든 줄 (grid[0] = 첫 머리줄). 창의 행 번호 r(열 이름 첫 줄 = -1) → grid 번호 g(r)
+  const grid = [header, ...rows];
+  const g = (r: number) => r + 1;
+  const owners = mergeOwners(grid, heads);
+  const isHeadRow = (r: number) => g(r) < heads;
+  /** 다른 칸에 합쳐진 칸인지 (창에서 회색으로 보인다) */
+  const covered = (r: number, c: number) => {
+    const o = owners[g(r)]?.[c];
+    return !!o && (o[0] !== g(r) || o[1] !== c);
+  };
+  const rowNo = (r: number) => r - (heads - 1) + 1; // 본문 행 번호 (1부터)
+  function setGrid(next: string[][], nextHeads = heads) {
+    setHeader(next[0]);
+    setRows(next.slice(1));
+    setHeads(Math.max(1, Math.min(nextHeads, next.length)));
+  }
 
   function load(k: number, from: TableBlock[] = tables, reveal = true) {
     const t = from[k];
@@ -124,8 +177,10 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     setIdx(Math.max(0, k));
     setHeader(snap.header);
     setRows(snap.rows);
-    syncedRef.current = keyOf(snap.header, snap.rows);
+    setHeads(snap.heads);
+    syncedRef.current = keyOf(snap.header, snap.rows, snap.heads);
     setNote(null);
+    setBlanks(null);
     if (reveal) {
       setSel(null);
       setWidths([]);
@@ -139,7 +194,7 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     if (!open) return;
     const k = Math.min(idx, tables.length - 1);
     const snap = snapshot(tables[k]);
-    if (keyOf(snap.header, snap.rows) === syncedRef.current) return;
+    if (keyOf(snap.header, snap.rows, snap.heads) === syncedRef.current) return;
     if (dirty) setNote(TEXT.outOfSync);
     else load(k, tables, false);
     // 본문이 바뀔 때만 확인한다
@@ -219,13 +274,14 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
       setNote(TEXT.lost);
       return;
     }
-    const next = replaceTable(body, t, { header, rows });
+    const next = replaceTable(body, t, { header, rows, heads });
     const now = findTables(next)[idx];
     // 본문에 들어간 모양(칸 정리 뒤)으로 창도 맞춘다
     const snap = snapshot(now);
     setHeader(snap.header);
     setRows(snap.rows);
-    syncedRef.current = keyOf(snap.header, snap.rows);
+    setHeads(snap.heads);
+    syncedRef.current = keyOf(snap.header, snap.rows, snap.heads);
     onChange(next, TEXT.applied);
     setNote(TEXT.applied);
     onReveal(now ? [now.start, now.end] : null);
@@ -246,7 +302,7 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
 
   function addRow() {
     // 고른 칸이 있으면 그 행 바로 아래, 없으면 맨 아래에 넣는다
-    const at = sel && sel.r >= 0 ? sel.r + 1 : rows.length;
+    const at = Math.max(heads - 1, sel && sel.r >= 0 ? sel.r + 1 : rows.length); // 머리줄 사이에는 넣지 않는다
     setRows((old) => [...old.slice(0, at), header.map(() => ""), ...old.slice(at)]);
     setSel({ r: at, c: sel?.c ?? 0 });
     focusCell(at, sel?.c ?? 0);
@@ -262,7 +318,13 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
   }
   function delRow() {
     if (!sel || sel.r < 0) return;
-    setRows((old) => old.filter((_, i) => i !== sel.r));
+    const G = grid.map((row) => [...row]);
+    const res = resolveMerges(grid, heads);
+    const d = g(sel.r);
+    // 합친 덩어리의 맨 위 행을 지우면 바로 아래 행이 그 값을 물려받는다
+    if (d + 1 < G.length) G[d + 1] = G[d + 1].map((v, j) => (v.trim() === UP && (G[d][j] ?? "").trim() !== UP ? res[d + 1][j] : v));
+    G.splice(d, 1);
+    setGrid(G, d < heads ? heads - 1 : heads);
     setSel(null);
   }
   function delCol() {
@@ -277,25 +339,105 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     if (!sel || sel.r < 0) return;
     setRows((old) => old.map((row, r) => {
       if (r !== sel.r) return row;
-      const on = !row.every((c) => isMarked(c));
-      return row.map((c) => (on ? markCell(c) : unmarkCell(c)));
+      // 합친 칸 기호(^ <)는 칠하지 않는다 (==^==가 되면 합침이 깨진다)
+      const on = !row.filter((c) => !isMergeMark(c)).every((c) => isMarked(c));
+      return row.map((c) => (isMergeMark(c) ? c : on ? markCell(c) : unmarkCell(c)));
     }));
   }
 
-  /** from 행을 빼서 to 자리(옮긴 뒤 번호)에 넣는다. 고른 칸도 따라간다. */
+  /**
+   * from 행을 빼서 to 자리(옮긴 뒤 번호)에 넣는다. 고른 칸도 따라간다. 머리줄은 옮기지 않는다.
+   * 합친 칸이 몰래 다른 행과 붙지 않게: 옮긴 행·빠진 자리 아래 행·들어간 자리 아래 행의 "^"는 값으로 바꾼다.
+   */
   function moveRowTo(from: number, to: number) {
-    if (from < 0 || from >= rows.length) return;
-    const dest = Math.max(0, Math.min(rows.length - 1, to));
+    const first = heads - 1; // 본문 첫 행 (rows 번호)
+    if (from < first || from >= rows.length) return;
+    const dest = Math.max(first, Math.min(rows.length - 1, to));
     if (dest === from) return;
-    setRows((old) => {
-      const next = [...old];
-      const [row] = next.splice(from, 1);
-      next.splice(dest, 0, row);
-      return next;
-    });
+    const res = resolveMerges(grid, heads);
+    const fill = (i: number, only?: (j: number) => boolean) =>
+      grid[i].map((v, j) => (v.trim() === UP && (!only || only(j)) ? res[i][j] : v));
+    const f = g(from);
+    const items = grid.map((row, i) => ({ row, i }));
+    // 빠진 자리 아래 행: 옮긴 행이 덩어리 맨 위였던 칸만 값을 물려받는다
+    if (f + 1 < grid.length) items[f + 1] = { row: fill(f + 1, (j) => (grid[f][j] ?? "").trim() !== UP), i: f + 1 };
+    const [moved] = items.splice(f, 1);
+    items.splice(g(dest), 0, { row: fill(moved.i), i: moved.i });
+    // 들어간 자리 아래 행의 "^"가 옮긴 행과 합쳐지지 않게
+    const below = g(dest) + 1;
+    if (below < items.length) items[below] = { row: fill(items[below].i), i: items[below].i };
+    setGrid(items.map((x) => x.row));
     const c = sel?.c ?? 0;
     setSel({ r: dest, c });
     focusCell(dest, c);
+  }
+
+  // ---- 칸 합치기 ----
+  /** 고른 칸들의 범위 (Shift+클릭 없으면 칸 하나). */
+  function range(): { r1: number; r2: number; c1: number; c2: number } | null {
+    if (!sel) return null;
+    const to = sel.to ?? sel;
+    return { r1: Math.min(sel.r, to.r), r2: Math.max(sel.r, to.r), c1: Math.min(sel.c, to.c), c2: Math.max(sel.c, to.c) };
+  }
+  function mergeUp() {
+    const x = range();
+    if (!x) return;
+    const top = x.r1 === x.r2 ? x.r1 : x.r1 + 1; // 여러 행이면 맨 위 칸은 남긴다
+    // 열 이름 첫 줄, 본문 첫 행(머리줄과 본문 사이)은 위와 합칠 수 없다
+    if (g(top) === 0 || (g(x.r1) < heads && g(x.r2) >= heads) || g(top) === heads) {
+      setNote(TEXT.cantUp);
+      return;
+    }
+    const G = grid.map((row) => [...row]);
+    for (let r = top; r <= x.r2; r += 1) for (let c = x.c1; c <= x.c2; c += 1) G[g(r)][c] = UP;
+    setGrid(G);
+    setNote(TEXT.merged);
+  }
+  function mergeLeft() {
+    const x = range();
+    if (!x) return;
+    const left = x.c1 === x.c2 ? x.c1 : x.c1 + 1;
+    if (left === 0) {
+      setNote(TEXT.cantLeft);
+      return;
+    }
+    const G = grid.map((row) => [...row]);
+    for (let r = x.r1; r <= x.r2; r += 1) for (let c = left; c <= x.c2; c += 1) G[g(r)][c] = LEFT;
+    setGrid(G);
+    setNote(TEXT.merged);
+  }
+  /** 고른 칸이 들어 있는 합친 칸을 모두 푼다: 주인 칸만 남기고 합쳐졌던 칸은 빈 칸. */
+  function unmerge() {
+    const x = range();
+    if (!x) return;
+    const picked = new Set<string>();
+    for (let r = x.r1; r <= x.r2; r += 1) for (let c = x.c1; c <= x.c2; c += 1) picked.add(String(owners[g(r)]?.[c]));
+    const G = grid.map((row, i) => row.map((v, j) => (isMergeMark(v) && picked.has(String(owners[i][j])) ? "" : v)));
+    setGrid(G);
+    setNote(TEXT.unmerged);
+  }
+  /** 엑셀에서 붙여 넣은 줄들(grid 번호 from~to) 중 col 열의 빈 칸을 모두 위 칸과 합친다. */
+  function fillBlanks(col: number) {
+    if (!blanks) return;
+    let n = 0;
+    const G = grid.map((row, i) => row.map((v, j) => {
+      if (j !== col || i <= blanks.from || i > blanks.to || i <= heads || v.trim() !== "") return v;
+      n += 1;
+      return UP;
+    }));
+    setGrid(G);
+    const left = blanks.cols.filter((c) => c !== col);
+    setBlanks(left.length ? { ...blanks, cols: left } : null);
+    setNote(TEXT.filled(n));
+  }
+  /** 머리줄 아래에 빈 머리줄 한 줄. */
+  function addHead() {
+    if (heads >= MAX_HEADS) return;
+    const G = grid.map((row) => [...row]);
+    G.splice(heads, 0, header.map(() => ""));
+    setGrid(G, heads + 1);
+    setSel({ r: heads - 1, c: 0 });
+    focusCell(heads - 1, 0);
   }
 
   // 행 번호를 끌어 옮기기: 끄는 동안 놓을 자리(행 사이)에 초록 선을 보여 준다
@@ -305,7 +447,7 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     if (dragFrom === null) return;
     e.preventDefault();
     const box = e.currentTarget.getBoundingClientRect();
-    setDropGap(e.clientY < box.top + box.height / 2 ? r : r + 1);
+    setDropGap(Math.max(heads - 1, e.clientY < box.top + box.height / 2 ? r : r + 1)); // 머리줄 위로는 못 놓는다
   }
   function onDropRow(e: DragEvent<HTMLTableRowElement>) {
     e.preventDefault();
@@ -315,6 +457,17 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>, r: number, c: number) {
+    // Alt+Enter: 칸 안 줄바꿈 (엑셀과 같음). 본문에는 " // "로 들어가고 메일에서 줄이 바뀐다
+    if (e.altKey && e.key === "Enter") {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const v = covered(r, c) ? "" : el.value;
+      const a = el.selectionStart ?? v.length;
+      const b = el.selectionEnd ?? a;
+      setCell(r, c, v.slice(0, a) + CELL_BR + v.slice(b));
+      setTimeout(() => el.setSelectionRange(a + CELL_BR.length, a + CELL_BR.length), 0);
+      return;
+    }
     // Alt+↑/↓: 이 행을 한 칸 위·아래로
     if (e.altKey && r >= 0 && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
@@ -353,6 +506,13 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     });
     setHeader(all[0]);
     setRows(all.slice(1));
+    // 엑셀의 합친 칸은 맨 위 칸에만 글자가 오고 나머지는 빈 칸으로 붙는다 → 빈 칸이 있는 열을 알려 주고 고르게 한다
+    const to = start + block.length - 1;
+    const cols: number[] = [];
+    for (let j = c; j < Math.min(h.length, c + Math.max(...block.map((b) => b.length))); j += 1) {
+      if (all.some((row, i) => i > start && i <= to && i > heads && (row[j] ?? "").trim() === "")) cols.push(j);
+    }
+    setBlanks(cols.length ? { from: start, to, cols } : null);
   }
 
   // 끌어 옮길 때 놓을 자리: 그 행 위(맨 아래면 마지막 행 밑)에 초록 선
@@ -363,17 +523,34 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     return undefined;
   };
 
+  const box = range();
+  const inRange = (r: number, c: number) =>
+    !!box && !!sel?.to && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2;
+
   const cell = (r: number, c: number, value: string, head: boolean) => {
     const picked = sel?.r === r && sel?.c === c;
+    const mark = value.trim();
+    const isCovered = covered(r, c);
+    const lone = !isCovered && isMergeMark(mark); // 합칠 칸이 없는 기호 (메일에서는 빈 칸)
+    const bg = inRange(r, c) ? RANGE_BG : isCovered ? MERGED_BG : head ? HEAD_BG : isMarked(value) ? HL_COLOR : "#fff";
+    const hint = isCovered ? (mark === UP ? TEXT.mergedUp : TEXT.mergedLeft) : lone ? TEXT.noTarget
+      : !head && header[c] === "식품유형/품목명" ? TEXT.foodHint : "";
     return (
-      <td key={c} style={{ border: `1px solid ${GRID}`, padding: 0, background: head ? HEAD_BG : isMarked(value) ? HL_COLOR : "#fff", outline: picked ? `2px solid ${PICK}` : "none", outlineOffset: -2, boxShadow: dropLine(r) }}>
+      <td key={c} style={{ border: `1px solid ${GRID}`, padding: 0, background: bg, outline: picked ? `2px solid ${PICK}` : "none", outlineOffset: -2, boxShadow: dropLine(r) }}>
         <input
-          title={value}
+          title={isCovered || lone ? hint : value}
           data-r={r}
           data-c={c}
-          aria-label={head ? `${TEXT.headRow} ${colName(c)}` : `${r + 1}행 ${colName(c)}열`}
-          value={value}
-          placeholder={!head && header[c] === "식품유형/품목명" ? TEXT.foodHint : ""}
+          aria-label={head ? `${TEXT.headRow} ${colName(c)}` : `${rowNo(r)}행 ${colName(c)}열`}
+          // 합친 칸은 비어 보이고 "↑ 위와 합침"이 흐리게 보인다. 글자를 치면 합침이 풀린다
+          value={isCovered || lone ? "" : value}
+          placeholder={hint}
+          onMouseDown={(e) => {
+            // Shift+클릭: 고른 칸부터 여기까지 여러 칸 고르기
+            if (!e.shiftKey || !sel) return;
+            e.preventDefault();
+            setSel({ r: sel.r, c: sel.c, to: { r, c } });
+          }}
           onFocus={() => setSel({ r, c })}
           onChange={(e) => setCell(r, c, e.target.value)}
           onKeyDown={(e) => onKeyDown(e, r, c)}
@@ -394,7 +571,9 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
     );
   };
 
-  const selText = sel ? TEXT.selected(sel.r < 0 ? TEXT.headRow : `${sel.r + 1}행`, colName(sel.c)) : TEXT.noSelect;
+  const rowName = (r: number) => (r < 0 ? TEXT.headRow : isHeadRow(r) ? TEXT.headRowN(g(r) + 1) : `${rowNo(r)}행`);
+  const picks = box && sel?.to ? (box.r2 - box.r1 + 1) * (box.c2 - box.c1 + 1) : 1;
+  const selText = sel ? TEXT.selected(rowName(sel.r), colName(sel.c)) + (picks > 1 ? TEXT.range(picks) : "") : TEXT.noSelect;
   const rowPicked = !!sel && sel.r >= 0;
 
   return (
@@ -408,7 +587,7 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
         {presets.map((p, k) => <option key={`${p.label}-${k}`} value={k}>{p.label}</option>)}
       </select>
       {tools}
-      <span style={{ marginLeft: 8, fontSize: 13, color: color.muted }}>{TEXT.hint}</span>
+      <HelpTip />
 
       {open && (
         <div style={{ marginTop: 8, padding: 10, border: `1px solid ${color.border}`, borderRadius: 10, background: color.surface }}>
@@ -429,13 +608,28 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
 
               {/* 엑셀 리본처럼: 고른 칸 기준으로 행·열을 넣고 지운다 */}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "8px 0", padding: "6px 8px", background: BAND, border: `1px solid ${GRID}`, borderRadius: 6 }}>
-                <button type="button" onClick={addRow}>{TEXT.addRow}</button>
-                {!fixedCols && <button type="button" onClick={addCol}>{TEXT.addCol}</button>}
-                <span style={{ width: 1, height: 20, background: GRID }} />
-                <button type="button" disabled={!rowPicked} onClick={delRow}>{TEXT.delRow}</button>
-                {!fixedCols && <button type="button" disabled={!sel || header.length <= 1} onClick={delCol}>{TEXT.delCol}</button>}
-                <button type="button" disabled={!rowPicked} onClick={rowHighlight} title={TEXT.rowHighlightTitle}
-                  style={{ background: "#fffbcc" }}>{TEXT.rowHighlight}</button>
+                {/* 묶음: 행·열 | 행 형광펜 | 합치기 | 머리줄 */}
+                <span style={GROUP}>
+                  <span style={GROUP_LABEL}>{TEXT.groupRows}</span>
+                  <button type="button" onClick={addRow}>{TEXT.addRow}</button>
+                  <button type="button" disabled={!rowPicked} onClick={delRow}>{TEXT.delRow}</button>
+                  {!fixedCols && <button type="button" onClick={addCol}>{TEXT.addCol}</button>}
+                  {!fixedCols && <button type="button" disabled={!sel || header.length <= 1} onClick={delCol}>{TEXT.delCol}</button>}
+                </span>
+                <span style={GROUP}>
+                  <button type="button" disabled={!rowPicked} onClick={rowHighlight} title={TEXT.rowHighlightTitle}
+                    style={{ background: "#fffbcc" }}>{TEXT.rowHighlight}</button>
+                </span>
+                {/* 칸 합치기 (과거 메일 2·8번처럼 분류·관련 화주 칸을 여러 행에 걸치기) */}
+                <span style={GROUP}>
+                  <span style={GROUP_LABEL}>{TEXT.groupMerge}</span>
+                  <button type="button" disabled={!sel} onClick={mergeUp} title={TEXT.mergeUpTitle} style={SMALL}>{TEXT.mergeUp}</button>
+                  <button type="button" disabled={!sel} onClick={mergeLeft} title={TEXT.mergeLeftTitle} style={SMALL}>{TEXT.mergeLeft}</button>
+                  <button type="button" disabled={!sel} onClick={unmerge} title={TEXT.unmergeTitle} style={SMALL}>{TEXT.unmerge}</button>
+                </span>
+                <span style={{ ...GROUP, borderRight: "none" }}>
+                  <button type="button" disabled={heads >= MAX_HEADS} onClick={addHead} title={TEXT.addHeadTitle} style={SMALL}>{TEXT.addHead}</button>
+                </span>
                 <span style={{ fontSize: 12, color: color.muted, marginLeft: 4 }}>{selText}</span>
                 <span style={{ flex: 1 }} />
                 <button type="button" onClick={apply} style={{ fontWeight: 700 }}>{TEXT.apply}</button>
@@ -466,19 +660,37 @@ export function TableEditor({ kind, body, getCursor, onChange, onReveal, disable
                       <th style={{ ...BAND_CELL, background: HEAD_BG, fontWeight: 700, color: "#1a3d7c" }}>{TEXT.headRow}</th>
                       {header.map((h, c) => cell(-1, c, h, true))}
                     </tr>
-                    {rows.map((row, r) => (
+                    {rows.map((row, r) => isHeadRow(r) ? (
+                      // 둘째·셋째 머리줄: 끌어 옮기지 않는다
+                      <tr key={r}>
+                        <th style={{ ...BAND_CELL, background: HEAD_BG, fontWeight: 700, color: "#1a3d7c" }}>{TEXT.headRowN(g(r) + 1)}</th>
+                        {row.map((v, c) => cell(r, c, v, true))}
+                      </tr>
+                    ) : (
                       <tr key={r} onDragOver={(e) => onDragOverRow(e, r)} onDrop={onDropRow}
                         style={{ opacity: dragFrom === r ? 0.45 : 1 }}>
                         <th draggable title={TEXT.drag}
                           onDragStart={(e) => { setDragFrom(r); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(r)); }}
                           onDragEnd={() => { setDragFrom(null); setDropGap(null); }}
-                          style={{ ...BAND_CELL, cursor: "grab", boxShadow: dropLine(r), background: sel?.r === r ? "#dfe3e8" : BAND }}>⋮⋮ {r + 1}</th>
+                          style={{ ...BAND_CELL, cursor: "grab", boxShadow: dropLine(r), background: sel?.r === r ? "#dfe3e8" : BAND }}>⋮⋮ {rowNo(r)}</th>
                         {row.map((v, c) => cell(r, c, v, false))}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {blanks && (
+                // 엑셀 붙여넣기 뒤에만 보인다: 빈 칸이 있는 열을 골라 위 칸과 합친다 (진짜 빈 칸일 수 있어 자동으로 하지 않음)
+                <p style={{ margin: "6px 0 0", padding: "6px 8px", fontSize: 13, background: color.primarySoft, borderRadius: 6 }}>
+                  {TEXT.blankAsk}{" "}
+                  {blanks.cols.map((j) => (
+                    <button key={j} type="button" onClick={() => fillBlanks(j)} style={{ ...SMALL, marginRight: 4 }}>
+                      {TEXT.blankCol(colName(j), header[j] ?? "")}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setBlanks(null)} style={SMALL}>{TEXT.blankNo}</button>
+                </p>
+              )}
               {note && (
                 <p style={{ margin: "6px 0 0", fontSize: 13, color: note === TEXT.lost || note === TEXT.outOfSync ? color.danger : color.muted }}>
                   {note}
