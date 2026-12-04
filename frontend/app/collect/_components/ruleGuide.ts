@@ -17,9 +17,19 @@ export const MATCH_RULE_GUIDE: Record<string, string> = {
 };
 
 // 고객사 판단 ? 말풍선 (② 확인·수정 카드). 근거 문장 형식은 backend match/reason.py·router.py.
-const MATCH_ORDER =
-  "판단 순서: 같은 제조사 → HS 코드 → 원산지+식품유형 → 상위 분류 → 식품유형만 → 담당자 키워드. 먼저 맞은 규칙 하나로 정합니다";
-const MATCH_LEVEL = "신뢰도 높음 = ✔ 관련, 중간 = △ 검토 필요. 담당자가 추가·제외하면 그 값이 우선입니다";
+// 12-04: 고객사 줄 아래 회색 근거 줄을 없애고 말풍선에 [근거 문장, 📐 짧은 판단 근거]만 둔다.
+const TIP = {
+  manual: "✋ 담당자가 [+ 고객사 추가]로 넣음",
+  excluded: "✖ 담당자가 제외함",
+  keyword: "📐 담당자가 등록한 단어가 나옴 → 검토 필요",
+  originDiff: "📐 식품유형은 같고 원산지가 다름 → 검토 필요",
+  parent: "📐 상위 품목만 같음 → 검토 필요",
+  maker: "📐 제조사가 같음 → 관련",
+  hs: "📐 HS 코드가 같음 → 관련",
+  both: (kind: string) => `📐 원산지와 ${kind}이 둘 다 고객사 키워드와 맞음 → 관련`,
+  parentRule: "📐 원산지는 맞고 식품유형은 상위 분류만 맞음 → 검토 필요",
+  only: (kind: string) => `📐 ${kind}만 맞음 (원산지 모름·구분 없음) → 검토 필요`,
+};
 
 type MatchLike = {
   rule: string;
@@ -30,20 +40,20 @@ type MatchLike = {
 };
 
 export function matchTipLines(m: MatchLike): string[] {
-  if (m.reason === "담당자가 직접 추가") {
-    return ["✋ 담당자가 [+ 고객사 추가]로 직접 넣은 고객사입니다. AI 판단 근거는 없습니다", MATCH_LEVEL];
-  }
-  let how = MATCH_RULE_GUIDE[m.rule] ?? "";
-  if (m.reason.startsWith("담당자 키워드 '")) {
-    how = "담당자 키워드: 고객사 등록에서 넣은 단어가 제품명·식품유형·본문에 나옴 → 검토 필요";
-  } else if (m.reason.includes("원산지 다름")) {
-    how = "식품유형은 같지만 원산지가 고객사 수입 이력(CI 통화로 추정)과 다름 → 검토 필요";
-  } else if (m.reason.includes("상위 품목")) {
-    how = "고객사 등록 품목의 상위 품목만 같음 → 검토 필요";
-  }
-  const lines = [`📐 ${how}`, `🧾 근거: ${m.reason}`];
-  if (m.final_matched === false) lines.push("담당자가 이 고객사를 제외했습니다");
-  return [...lines, MATCH_ORDER, MATCH_LEVEL];
+  if (m.reason === "담당자가 직접 추가") return [TIP.manual];
+  const kind = m.reason.includes("재질 '") ? "재질" : "식품유형";
+  let how: string;
+  if (m.reason.startsWith("담당자 키워드 '")) how = TIP.keyword;
+  else if (m.reason.includes("원산지 다름")) how = TIP.originDiff;
+  else if (m.reason.includes("상위 품목")) how = TIP.parent;
+  else if (m.rule === "maker") how = TIP.maker;
+  else if (m.rule === "hs_code") how = TIP.hs;
+  else if (m.rule === "origin_food_type") how = TIP.both(kind);
+  else if (m.rule === "food_type_parent") how = TIP.parentRule;
+  else how = TIP.only(kind);
+  const lines = [m.reason, how];
+  if (m.final_matched === false) lines.push(TIP.excluded);
+  return lines;
 }
 
 /** ai_reason 앞의 "Qn"으로 규칙 설명을 찾는다. 없으면 빈 문자열 */

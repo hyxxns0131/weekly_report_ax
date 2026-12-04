@@ -238,7 +238,6 @@ export function ReviewItem({
                       </small>
                       {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}
                     </div>
-                    <small style={{ color: color.muted, wordBreak: "break-word" }}>{m.reason}</small>
                   </div>
                   {st === "off" ? (
                     <button type="button" disabled={busy} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
