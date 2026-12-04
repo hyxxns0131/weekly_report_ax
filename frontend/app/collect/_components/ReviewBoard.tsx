@@ -53,6 +53,7 @@ const TEXT = {
   lawIn: "✔ 메일로 보냄",
   lawWait: "확인 전 · 메일로 안 감",
   lawOut: "기간 밖 · 보내지 않음",
+  lawAllowed: "재안내 허용", // 제목 줄: 기간 밖 법령 중 [재안내 허용하기]한 수 (메일 탭에서 고를 수 있게 열어 둔 것)
   allow: "재안내 허용하기",
   allowOff: "허용 취소",
   allowed: "✔ 허용됨 · 메일 탭 재안내에서 고를 수 있어요",
@@ -265,7 +266,8 @@ function Laws({
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
         <span style={{ fontSize: 17, fontWeight: 700 }}>
-          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건 · {TEXT.lawIn} {laws.filter((l) => lawToMail(l, run)).length}건
+          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건 · {TEXT.lawIn} {laws.filter((l) => lawToMail(l, run)).length}건 ·{" "}
+          {TEXT.lawAllowed} {laws.filter((l) => !lawInPeriod(l, run) && allowedIds.includes(l.id)).length}건
         </span>
         <small style={{ color: color.muted }}>{TEXT.lawHint}</small>
       </div>

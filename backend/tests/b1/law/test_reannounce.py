@@ -50,6 +50,12 @@ def test_allowed_out_of_period_law_appears_for_reannounce(
     assert "# 요약 : 지난주에 확인한 요지" in item["text"]  # 예전 회차에서 확인한 요지
     assert "(확인 필요, 공포·고시 확인 필요, 시행 2026-11-27)" in item["text"]  # 없는 값
     assert "출처: https://example.com/law" in item["text"]
+    assert "주요 개정 조항: 확인 필요" in item["text"]  # 조문이 없으면 확인 필요
+    # 메일 탭이 자기 양식으로 다시 쓸 수 있게 칸 값도 내려 준다 (없는 값은 None)
+    assert item["law_name"] == "가상 고시" and item["change_type"] == "일부개정"
+    assert item["number"] is None and item["promulgated_at"] is None and item["articles"] is None
+    assert item["effective_at"] == "2026-11-27"
+    assert item["summary"] == "지난주에 확인한 요지" and item["ai_summary"] == "AI 발췌"
 
     client.put(f"{base}/law:t1/reannounce", json={"allowed": False}, headers=h)
     assert client.get(f"{base}/reannounce", headers=h).json() == []
