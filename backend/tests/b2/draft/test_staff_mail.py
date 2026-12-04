@@ -29,10 +29,11 @@ def test_staff_body_follows_real_mail_layout(
     _, d = _staff_draft(client, auth_headers)
     body: str = d["ai_body"]
     # 주차 숫자는 core/period.py 결정에 따른다 (docs/b2/discussion_week_label.md)
-    head = "수신자 제위\n\n안녕하세요.\nSAMC 통관검역1팀 담당자입니다.\n\n2026년 11월 "
-    assert body.startswith(head)
+    # 수신자·인사·보내는 사람·감사합니다는 Gmail 명함이 붙인다 → 본문은 도입 문장부터
+    assert body.startswith("2026년 11월 ")
+    for gone in ("수신자 제위", "안녕하세요", "담당자입니다", "감사합니다"):
+        assert gone not in body
     assert "주차 수입식품 검역 관련하여, 주요한 정보를 안내드립니다.\n\n1. 수입식품" in body
-    assert body.endswith("\n\n감사합니다.")
     assert body.index("1. 수입식품 부적합 내역") < body.index("2. 통관단계 검사지시 안내")
     assert body.index("2. 통관단계 검사지시 안내") < body.index("3. 주간 법령 개정 소식")
     assert "주간 검역 정보 안내" not in body  # 샘플은 팁이 없는 주 → 섹션을 뺀다

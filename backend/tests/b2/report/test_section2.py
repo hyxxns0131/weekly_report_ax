@@ -38,6 +38,25 @@ def test_item_has_all_fields_from_input() -> None:
     assert "출처: https://example.com/sample/law/1" in text
 
 
+def test_multiline_summary_and_articles_stay_indented() -> None:
+    """[확인]한 AI 요지·조문 원문이 여러 줄이어도 둘째 줄부터 맨 앞에 붙지 않는다 (12/3 #91)."""
+    changes, _ = _sample()
+    changes[0].final_summary = "- 첫째 바뀜\n\n- 둘째 바뀜\n- 셋째 할 일"
+    changes[0].articles = "제1조 개정\n제2조 신설"
+    text = s2.render(changes)
+    assert (
+        "     주요 개정 조항:\n       제1조 개정\n       제2조 신설\n"
+        "     주요 내용:\n       - 첫째 바뀜\n       - 둘째 바뀜\n       - 셋째 할 일\n"
+        "     관련 식품유형:"
+    ) in text
+    body_lines = [ln for ln in text.splitlines() if ln.strip()]
+    assert all(ln.startswith("   ") for ln in body_lines)  # 맨 앞에 붙은 줄이 없다
+
+    from app.b2_mail.send.mail_html import to_html
+
+    assert "&nbsp;" * 7 + "- 둘째 바뀜<br>" in to_html(text)  # 복사·미리보기에서도 들여쓰기 유지
+
+
 def test_final_summary_first_and_unconfirmed_listed() -> None:
     changes, period = _sample()
     assert "주요 내용: [가상] 정밀검사 대상 품목을 넓히는 내용" in s2.render(changes)

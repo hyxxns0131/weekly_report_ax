@@ -86,9 +86,8 @@ def body(
     if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
         bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
     sections = compose(bodies, out.section_order or section_order(None, rcfg), rcfg)
-    head = "\n".join([m["greeting"], m["intro"]])
-    tail = "\n".join([m["notice"], m["closing"]])
-    return "\n\n".join([head, sections, tail])
+    # 인사·맺음말·끝 안내 문장은 넣지 않는다 (Gmail 명함이 붙인다, 과거 메일에 없음)
+    return "\n\n".join([m["intro"], sections])
 
 
 DROPPED_MARK = "[대상 제외]"  # 이 표시가 붙은 초안은 승인할 수 없다 (send/approve.py)

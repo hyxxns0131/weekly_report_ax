@@ -74,7 +74,7 @@ def test_each_customer_gets_own_mail(
     # C사는 같은 제조사 건(Ocean Foods)만 받는다
     c = mails["C003"]["ai_body"]
     assert "Ocean Foods" in c
-    assert c.startswith("안녕하세요") and "\n\n1. 수입식품 부적합 내역\n" in c  # 부적합이 1번
+    assert c.startswith("이번 주 귀사") and "\n\n1. 수입식품 부적합 내역\n" in c  # 부적합이 1번
     assert c.index("1. 수입식품") < c.index(". 주간 법령")
 
 
@@ -111,13 +111,10 @@ def test_body_wording_from_config(
     use_demo(None)
     d = _by_customer(_drafts(client, auth_headers, _run(client, auth_headers)))["C003"]
     body: str = d["ai_body"]
-    assert body.startswith(
-        "안녕하세요, 관세법인 SAMC입니다.\n"
-        "이번 주 귀사 수입 품목과 관련된 검역 정보를 안내드립니다.\n\n1. "
-    )
-    assert body.endswith(
-        "세부 적용은 담당자와 확인 부탁드립니다.\n감사합니다.\n관세법인 SAMC 통관검역팀 드림"
-    )
+    # 인사·맺음말·끝 안내 문장은 넣지 않는다 → 본문은 도입 문장 + 섹션뿐
+    assert body.startswith("이번 주 귀사 수입 품목과 관련된 검역 정보를 안내드립니다.\n\n1. ")
+    for gone in ("안녕하세요", "감사합니다", "본 안내는 공개된 정보"):
+        assert gone not in body
     assert d["subject"] == "[SAMC] 2026년 11월 3주차 귀사 수입 품목 관련 검역 정보 안내"
 
 

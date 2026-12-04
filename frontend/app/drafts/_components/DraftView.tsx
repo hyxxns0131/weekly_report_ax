@@ -1,6 +1,7 @@
 // ③ 승인·발송 단계에서 보는 초안 본문 (읽기만). 고치려면 ② 메일 초안 단계로 돌아간다. (KHW)
 import { color } from "../../../components/ui/tokens";
 import type { MailDraft } from "../../../lib/types/core";
+import { MailCopyBar } from "./MailCopyBar";
 
 const TEXT = {
   subject: "제목:",
@@ -31,6 +32,7 @@ export function DraftView({ draft }: { draft: MailDraft }) {
       >
         {body}
       </pre>
+      <MailCopyBar draftId={draft.id} body={body} />
     </div>
   );
 }

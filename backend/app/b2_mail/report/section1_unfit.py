@@ -12,6 +12,7 @@
 - 문구는 config/b2/report.json의 "section1"에만 둔다.
 """
 
+import re
 from typing import Any
 
 from app.core.schema import Category, Confidence, CustomerMatch, Label, MatchRule, SelectedItem
@@ -103,9 +104,27 @@ def _text() -> dict[str, Any]:
     return data
 
 
-def _product(item: SelectedItem) -> str:
-    """항목 이름 자리: "[식품유형] 제품명".
+_PRODUCT_CLASS = re.compile(r"제품구분\s*:\s*([^/\n]+)")
 
+
+def product_class(item: SelectedItem) -> str | None:
+    """원문의 '제품구분'(가공식품, 기구또는용기.포장 …)을 과거 메일 표기로. 없으면 None.
+
+    과거 메일(8·10번)은 대괄호에 식품유형·재질이 아니라 제품구분을 쓴다:
+    "[기구 또는 용기·포장] 에어프라이어", "[가공식품] 냉동흰다리새우살".
+    """
+    m = _PRODUCT_CLASS.search(item.raw.body or "")
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    labels: dict[str, str] = _text().get("product_class_labels", {})
+    return labels.get(raw) or raw.replace(".", "·")
+
+
+def _product(item: SelectedItem) -> str:
+    """항목 이름 자리: "[제품구분] 제품명" (원문에 제품구분이 없으면 "[식품유형] 제품명").
+
+    과거 메일처럼 제품명은 한글만 쓴다 (한글이 없을 때만 영문).
     제품명이 없는 항목(검사지시 공지, 안내문 등)은 원문 제목을 쓴다.
     제품명도 제목도 없을 때만 "확인 필요".
     """
@@ -113,11 +132,8 @@ def _product(item: SelectedItem) -> str:
     title = item.raw.title or MISSING
     if e is None:
         return title
-    if e.product_name_ko:
-        name = e.product_name_ko + (f"({e.product_name_en})" if e.product_name_en else "")
-    else:
-        name = e.product_name_en or ""
-    food = e.food_type_std or e.food_type_raw
+    name = e.product_name_ko or e.product_name_en or ""
+    food = product_class(item) or e.food_type_std or e.food_type_raw
     if not name:
         return f"[{food}] {title}" if food else title  # 공지·안내문: 제목으로 무슨 건인지 보여 준다
     return f"[{_v(food)}] {name}"
@@ -158,7 +174,8 @@ def _unfit_table(
 ) -> list[str]:
     """부적합 표 (실제 메일: 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 | 관련 화주).
 
-    RULES.md 12장에 따라 부적합일자·출처 칸을 함께 둔다. 고객사 메일에는 관련 화주 칸이 없고,
+    출처 칸을 함께 둔다(HTML에서는 "출처" 글자 링크). 부적합일자 칸은 과거 메일처럼 두지 않는다
+    (섹션 제목에 부적합일자 기간이 있음, 12/3 KHW 결정). 고객사 메일에는 관련 화주 칸이 없고,
     그 고객사와 같은 제조사 건은 제조/수출회사 칸에 표시를 붙인다.
     """
     t = _text()
@@ -169,7 +186,6 @@ def _unfit_table(
     for i in items:
         e = i.extracted
         cells = [
-            _cell(i.raw.posted_at),
             _cell(e.origin_country if e else None),
             _cell(e.maker if e else None) + _own_mark(i, customer_id),
             _cell(_product(i)),

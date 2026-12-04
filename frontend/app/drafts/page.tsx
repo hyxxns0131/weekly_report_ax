@@ -42,7 +42,7 @@ const TEXT = {
   nextEval: "다음: ④ 검증 →",
   prevDraft: "← 본문 고치기 (② 메일 초안)",
   currentMail: "📧 지금 보는 메일:",
-  unsaved: "글상자에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
+  unsaved: "본문에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   confirmed: "보고서 확정 (드라이브 보관함)",
   reportLink: "보관한 보고서 열기",
   // b1 결과가 409일 때 (자료 선별에 '검토 필요'가 남음, b1 #86). 문구 본문은 b1이 준 그대로 띄운다.
@@ -108,7 +108,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
   const [archive, setArchive] = useState<ArchiveState | null>(null); // B2-08 드라이브 보관 기록
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // B2-04: 글상자에 저장하지 않은 수정이 있는지 (DraftEditor가 알려 준다).
+  // B2-04: 본문에 저장하지 않은 수정이 있는지 (DraftEditor가 알려 준다).
   const [dirty, setDirty] = useState(false);
   // 자료 선별에 '검토 필요'가 남아 있으면 b1 문구 (있으면 보고서 조립·초안 만들기를 잠근다)
   const [blocked, setBlocked] = useState<string | null>(null);
@@ -217,10 +217,10 @@ function Body({ run, step }: { run: Run; step: Step }) {
   const current = drafts.find((d) => d.id === selected) ?? null;
   const hasCurrent = current !== null;
   useEffect(() => {
-    if (!hasCurrent) setDirty(false); // 글상자가 없으면 저장 안 한 수정도 없다
+    if (!hasCurrent) setDirty(false); // 본문이 없으면 저장 안 한 수정도 없다
   }, [hasCurrent]);
   useEffect(() => {
-    if (step !== "draft") setDirty(false); // 글상자는 ② 단계에만 있다
+    if (step !== "draft") setDirty(false); // 본문은 ② 단계에만 있다
   }, [step]);
 
   return (
