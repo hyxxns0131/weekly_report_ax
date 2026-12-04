@@ -16,6 +16,8 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
+from pydantic import BaseModel
+
 from app.core.schema import Crosscheck, Label, LawChange, SelectedItem
 
 LAW_NAME = re.compile(r"「([^」]+)」")
@@ -117,8 +119,12 @@ def check_lines(
     reannounce: str | None,
     board: list[SelectedItem] | None = None,
     names: dict[str, str] | None = None,
+    allowed_heads: set[str] | None = None,
 ) -> list[str]:
-    """화면 전용 확인 목록: 게시판 법령 소식, 요약 미확인, 대조 불일치, 기간 밖, 재안내 안내."""
+    """화면 전용 확인 목록: 게시판 법령 소식, 요약 미확인, 대조 불일치, 기간 밖, 재안내 안내.
+
+    allowed_heads: 지금 재안내가 허용된 법령 글의 첫 줄들 (b1 #96). None이면(못 읽음) 보지 않는다.
+    """
     t = _text()
     out: list[str] = []
     extra = board_only(changes, board or [])
@@ -129,9 +135,22 @@ def check_lines(
         t["check_window"],
         [_short(c) for c in changes if _out_of_window(c, period, int(t["lookback_days"]))],
     )
+    if reannounce and allowed_heads is not None:
+        stale = [h for h in law_heads(reannounce) if h not in allowed_heads]
+        out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
     return out
+
+
+# 재안내 고르기 글 첫 줄 "# 「법령명」 … (… · 공포·고시 … · 시행 …)"
+# (화면 ReannouncePanel의 isLawHead와 같은 모양)
+_LAW_HEAD = re.compile(r"^#\s*「[^」]+」.*공포·고시 .*시행 ")
+
+
+def law_heads(text: str) -> list[str]:
+    """재안내 글 안의 법령 글 첫 줄들."""
+    return [ln.strip() for ln in text.splitlines() if _LAW_HEAD.match(ln.strip())]
 
 
 def render(changes: list[LawChange], reannounce: str | None = None) -> str:
@@ -152,3 +171,57 @@ def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     else:
         return ""
     return "\n".join(body)
+
+
+class ReannounceOption(BaseModel):
+    """재안내 칸 고르기 목록 한 줄 (b1 #96 칸 값으로 b2 양식 글을 만든 것)."""
+
+    law_id: str
+    title: str  # 고르기 목록 이름 (b1이 준 그대로)
+    text: str  # 재안내 칸에 넣을 글 (조문 원문은 넣지 않는다)
+    articles: str | None  # 조문 원문: 화면 [원문 보기] 전용, 메일에 넣지 않는다
+    ai_used: bool  # 담당자가 확인한 요지가 없어 AI 발췌를 썼다 → 화면에 "확인 필요" 경고
+    source_url: str | None
+
+
+def _s(raw: dict[str, Any], key: str) -> str | None:
+    v = raw.get(key)
+    return str(v).strip() if v not in (None, "") and str(v).strip() else None
+
+
+def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
+    """b1 재안내 항목 → 과거 메일(4·6·8·10번) 모양의 글.
+
+    # 「법령명」 구분 (번호 · 공포·고시 날짜 · 시행 날짜)
+    1. 대상 제품: 확인 필요      ← b1에 없는 칸. 담당자가 원문을 읽고 채운다
+    2. 조건: 확인 필요
+    # 요약 : 확인한 요지 (없으면 AI 발췌)
+    출처: 링크
+
+    첫 안내 문장("이번 주는 … 다시 안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
+    조문 원문(articles)은 공포문까지 든 긴 글이라 메일에 넣지 않는다
+    (과거 메일에 원문 없음, 12/4 KHW).
+    """
+    t = _text()
+    kind = f" {_s(raw, 'change_type')}" if _s(raw, "change_type") else ""
+    summary = _s(raw, "summary")
+    ai = _s(raw, "ai_summary")
+    body = summary or ai
+    rows = [r.strip() for r in (body or MISSING).splitlines() if r.strip()]
+    head = t["reannounce_summary"]
+    lines = [
+        f"# 「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
+        f"공포·고시 {_v(_s(raw, 'promulgated_at'))} · 시행 {_v(_s(raw, 'effective_at'))})",
+        *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
+        f"{head} : {rows[0]}" if len(rows) == 1 else f"{head} :",
+        *(f"  {r}" for r in (rows if len(rows) > 1 else [])),
+        f"출처: {_v(_s(raw, 'source_url'))}",
+    ]
+    return ReannounceOption(
+        law_id=str(raw.get("law_id", "")),
+        title=_s(raw, "title") or _v(_s(raw, "law_name")),
+        text="\n".join(lines),
+        articles=_s(raw, "articles"),
+        ai_used=summary is None and ai is not None,
+        source_url=_s(raw, "source_url"),
+    )

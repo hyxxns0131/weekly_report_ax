@@ -1,6 +1,6 @@
 // B2-01 보고서 조립 API (KHW)
 import { apiFetch } from "../client";
-import type { ReportOut, SectionId } from "../../types/b2";
+import type { ReannounceOption, ReportOut, SectionId } from "../../types/b2";
 
 export const buildReport = (runId: number) =>
   apiFetch<ReportOut>(`/b2/runs/${runId}/report`, { method: "POST" });
@@ -15,6 +15,10 @@ export const setReannounce = (runId: number, text: string | null) =>
     method: "PUT",
     body: JSON.stringify({ text }),
   });
+
+// 재안내 칸 고르기 목록: 법령 화면에서 [재안내 허용하기]를 누른 지난 개정 (b1 #96), 메일 양식 글로
+export const getReannounceOptions = (runId: number) =>
+  apiFetch<ReannounceOption[]>(`/b2/runs/${runId}/report/reannounce/options`);
 
 // 섹션 순서 (부적합은 서버가 늘 맨 앞으로 둔다). 저장 후 보고서를 다시 조립해야 번호가 바뀐다.
 export const getSectionOrder = (runId: number) =>

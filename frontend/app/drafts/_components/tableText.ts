@@ -50,13 +50,15 @@ export const isUnfitTable = (header: string[]) => header.some((h) => cleanCell(h
 
 export const presetsFor = (kind: MailKind) => TABLE_PRESETS.filter((p) => p.kinds.includes(kind));
 
-const SECTION = /^\d+\.\s/; // "1. 수입식품 부적합 내역" 같은 섹션 제목 줄
+// "1. 수입식품 부적합 내역" 같은 섹션 제목 줄. 제목은 들여쓰지 않으므로 줄 맨 앞부터 본다
+// (재안내 글의 들여쓴 "1. 대상 제품:" 같은 줄을 섹션 제목으로 읽지 않게, 12/4)
+const SECTION = /^\d+\.\s/;
 
 /** start 줄 위로 올라가며 가장 가까운 섹션 제목. */
 function sectionAbove(lines: string[], start: number): string | null {
   for (let k = start - 1; k >= 0; k -= 1) {
     const t = lines[k].trim();
-    if (SECTION.test(t)) return t.replace(/\s*\(.*\)\s*$/, ""); // 뒤 "(부적합일자 : …)"는 뺀다
+    if (SECTION.test(lines[k])) return t.replace(/\s*\(.*\)\s*$/, ""); // 뒤 "(부적합일자 : …)"는 뺀다
   }
   return null;
 }
@@ -184,9 +186,9 @@ export function lineAt(body: string, pos: number): number {
 /** 제목에 word가 든 섹션의 마지막 글 줄이 시작하는 글자 위치. 그런 섹션이 없으면 null. */
 export function sectionEndPos(body: string, word: string): number | null {
   const lines = body.split("\n");
-  const k = lines.findIndex((l) => SECTION.test(l.trim()) && l.includes(word));
+  const k = lines.findIndex((l) => SECTION.test(l) && l.includes(word));
   if (k < 0) return null;
-  let next = lines.findIndex((l, j) => j > k && SECTION.test(l.trim()));
+  let next = lines.findIndex((l, j) => j > k && SECTION.test(l));
   if (next < 0) next = lines.length;
   let last = next - 1;
   // 끝의 빈 줄과 "* 검사기간 내에…" 같은 고정 끝 문장 위에 넣는다

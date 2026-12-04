@@ -13,19 +13,23 @@ const TEXT = {
   week: "이번 주 자료에서",
   fixed: "고정 주제",
   draft: "초안 만들기",
-  save: "보고서에 넣기",
-  remove: "빼기",
+  save: "보고서에 반영",
+  remove: "팁 전체 빼기",
   basis: "근거 (그대로 붙음)",
   facts: "이번 주 원문 사실",
   ruleNote: "규칙 초안 · 담당자 확인 전",
-  // [보고서에 넣기]가 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
+  // [보고서에 반영]이 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
   saved: "저장됨 · 보고서 '주간 검역 정보 안내'에 들어가 있어요",
+  savedTopic: (title: string) => `저장됨 · '${title}' 주제가 보고서에 들어가 있어요`,
+  inReport: "보고서에 들어감",
+  thisIn: "✓ 이 주제가 보고서에 들어가 있어요.",
+  thisOut: "이 주제는 아직 보고서에 안 들어가 있어요. 팁은 한 주에 한 주제만 들어가요(과거 메일과 같음). 이 주제로 바꾸려면 [초안 만들기] 뒤 [보고서에 반영]을 눌러 주세요.",
   unsaved: "저장하지 않은 수정이 있습니다",
   overwrite: "입력한 팁 글이 새 초안으로 바뀝니다. 계속할까요?",
   leave: "오늘의 팁에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 보고서에 들어갑니다.",
   weekError: "이번 주 자료를 읽지 못해 고정 주제만 보여 줍니다",
-  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [보고서에 넣기]를 눌러야 들어갑니다.",
+  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [보고서에 반영]을 눌러야 들어갑니다.",
 };
 
 export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => void }) {
@@ -34,22 +38,25 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
   const [topicId, setTopicId] = useState("");
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
+  const [savedTopic, setSavedTopic] = useState<string | null>(null); // 보고서에 들어간 팁의 주제 (직접 쓴 글이면 null)
   const [draft, setDraft] = useState<TipDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
 
   // 저장한 팁이 없으면 추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)를 골라 초안을 채워 둔다.
-  // 저장은 하지 않는다: 담당자가 확인하고 [보고서에 넣기]를 눌러야 검역 정보 섹션에 들어간다.
+  // 저장은 하지 않는다: 담당자가 확인하고 [보고서에 반영]을 눌러야 검역 정보 섹션에 들어간다.
   useEffect(() => {
     let alive = true;
     void (async () => {
       const [t, s] = await Promise.all([
         getTopics(runId).catch(() => null),
-        getTip(runId).catch(() => ({ tip: null })),
+        getTip(runId).catch(() => ({ tip: null, topic_id: null })),
       ]);
       if (!alive) return;
       setSaved(s.tip);
+      setSavedTopic(s.tip ? s.topic_id : null);
+      if (s.tip && s.topic_id) setTopicId(s.topic_id); // 다시 열면 보고서에 들어간 주제를 골라 둔다
       setText(s.tip ?? "");
       if (!t) return;
       setTopics(t.topics);
@@ -118,8 +125,11 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
   };
 
   const save = (value: string | null) => run(async () => {
-    await setTip(runId, value);
+    // 글을 만든 주제: 방금 만든 초안의 주제 → 저장해 둔 글을 고친 것이면 그 주제 → 직접 쓴 글이면 없음
+    const tid = value ? (draft?.topic_id ?? savedTopic) : null;
+    await setTip(runId, value, tid);
     setSaved(value);
+    setSavedTopic(tid);
     setText(value ?? "");
     setDraft(null);
     setSuggested(false);
@@ -127,12 +137,15 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
   });
 
   const group = (kind: TipTopic["kind"]) => topics.filter((t) => t.kind === kind);
+  const isIn = (t: TipTopic) => !!saved && t.id === savedTopic;
+  const label = (t: TipTopic) => (isIn(t) ? `✓ ${t.title} (${TEXT.inReport})` : t.title);
+  const savedTitle = topics.find((t) => t.id === savedTopic)?.title ?? null;
 
   return (
     <details style={{ marginBottom: 16, background: color.surface, border: `1px solid ${color.border}`, padding: 8 }}>
       <summary>
         {TEXT.title}{" "}
-        {saved && !dirty && <Badge tone="success">{TEXT.saved}</Badge>}
+        {saved && !dirty && <Badge tone="success">{savedTitle ? TEXT.savedTopic(savedTitle) : TEXT.saved}</Badge>}
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
       </summary>
       {weekError && <p style={{ color: color.warning }}>{TEXT.weekError} ({weekError})</p>}
@@ -141,17 +154,20 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
           <option value="">{TEXT.pick}</option>
           {group("week").length > 0 && (
             <optgroup label={TEXT.week}>
-              {group("week").map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+              {group("week").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
             </optgroup>
           )}
           <optgroup label={TEXT.fixed}>
-            {group("fixed").map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+            {group("fixed").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
           </optgroup>
         </select>
         <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
       </div>
       {topic && (
         <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>
+          {saved && (isIn(topic)
+            ? <div style={{ color: color.success, fontWeight: 600 }}>{TEXT.thisIn}</div>
+            : <div style={{ color: color.warning, fontWeight: 600 }}>{TEXT.thisOut}</div>)}
           <div>{topic.guide}</div>
           {topic.facts.length > 0 && <div>{TEXT.facts}: {topic.facts.join(" / ")}</div>}
           <div>{TEXT.basis}: {topic.basis.join(" ")}</div>

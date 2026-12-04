@@ -32,6 +32,7 @@ class DraftBody(BaseModel):
 
 class TipBody(BaseModel):
     tip: str | None = None
+    topic_id: str | None = None  # 이 글을 만든 주제 (직접 쓴 글이면 None)
 
 
 def suggest(run_id: int, week: list[Topic], fixed: list[Topic]) -> str | None:
@@ -76,12 +77,12 @@ def make_draft(
 def get_tip(run_id: int) -> TipBody:
     """저장해 둔 팁 (화면을 다시 열 때 글상자에 채운다)."""
     saved = repo.get_report(run_id) or {}
-    return TipBody(tip=saved.get("tip"))
+    return TipBody(tip=saved.get("tip"), topic_id=saved.get("tip_topic"))
 
 
 @router.put("/runs/{run_id}/tip", response_model=TipBody)
 def put_tip(run_id: int, body: TipBody) -> TipBody:
     if has_placeholder(body.tip):
         raise HTTPException(status_code=422, detail=config()["texts"]["warn_placeholder"])
-    set_tip(run_id, body.tip)
-    return body
+    set_tip(run_id, body.tip, body.topic_id)
+    return TipBody(tip=body.tip or None, topic_id=body.topic_id if body.tip else None)
