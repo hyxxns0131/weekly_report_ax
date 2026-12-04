@@ -4,10 +4,9 @@
 // 메일 탭(b2)은 최종 판정이 "관련"인 항목과 보고 기간 안에 시행된 법령만 받는다
 // (backend b1_select/result.py). 위쪽 숫자가 그 건수다.
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
-import { setLabel } from "../../../lib/api/b1/classify";
-import { saveLaw } from "../../../lib/api/b1/law";
+import { getReannounceAllowed, saveLaw, setReannounceAllowed } from "../../../lib/api/b1/law";
 import type { AiSummary, ItemRow, OneClickData } from "../../../lib/types/b1";
 import { AiSummaryBox, plainText } from "./AiSummaryBox";
 import type { Label, LawChange, Run } from "../../../lib/types/core";
@@ -25,16 +24,39 @@ const TEXT = {
     [n ? `검토 필요 ${n}건을 ✔ 관련 또는 ✖ 무관으로 정하고` : "", laws ? `법령 ${laws}건을 [✔ 확인] 또는 [✏️ 수정]하면` : ""]
       .filter(Boolean)
       .join(", ") + " 메일 탭으로 넘어갈 수 있습니다",
+  // note: 고객사를 빼고 넣으면 카드가 다른 묶음으로 옮겨진다는 주의 (12-04, backend match/router.py follow_customers)
   sections: {
-    relevant: { icon: "✔", title: "메일로 보낼 항목", hint: "관련 · 메일 탭으로 넘어갑니다", empty: "아직 없습니다. 아래 항목을 [✔ 관련]으로 바꾸면 여기로 옵니다." },
-    review_needed: { icon: "△", title: "확인이 필요한 항목", hint: "검토 필요 · 비슷하지만 확실하지 않음. 관련/무관으로 정해 주세요", empty: "모두 확인했습니다." },
-    irrelevant: { icon: "✖", title: "무관", hint: "보내지 않음 · 관련 고객사 없음 등. 펼쳐서 사유를 보고 바꿀 수 있습니다", empty: "없습니다." },
-  } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string }>,
+    relevant: {
+      icon: "✔",
+      title: "메일로 보낼 항목",
+      hint: "관련 · 메일 탭으로 넘어갑니다",
+      empty: "아직 없습니다. 아래 항목을 [✔ 관련으로] 옮기면 여기로 옵니다.",
+      note: "⚠ 카드의 고객사를 모두 [제외]하면 받을 곳이 없으므로 그 카드는 무관으로 옮겨집니다.",
+    },
+    review_needed: {
+      icon: "△",
+      title: "확인이 필요한 항목",
+      hint: "검토 필요 · 비슷하지만 확실하지 않음. 카드마다 관련/무관으로 정해 주세요",
+      empty: "모두 확인했습니다.",
+      note: "⚠ 고객사를 모두 [제외]하면 그 카드는 무관으로 옮겨집니다. 나중에 맞는 고객사가 생각나면 무관을 펼쳐 그 카드에 고객사를 추가하세요. 관련으로 돌아옵니다.",
+    },
+    irrelevant: {
+      icon: "✖",
+      title: "무관",
+      hint: "보내지 않음 · 관련 고객사 없음 등. 펼쳐서 사유를 보고 바꿀 수 있습니다",
+      empty: "없습니다.",
+      note: "카드에 고객사를 추가하거나 [✔ 관련으로]를 누르면 메일로 보낼 항목으로 옮겨집니다.",
+    },
+  } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string; note: string }>,
   laws: "📜 법령 개정",
   lawHint: "보고 기간 안에 시행된 개정 중 [✔ 확인] 또는 [✏️ 수정]·저장한 것만 메일 탭으로 넘어갑니다",
   lawIn: "✔ 메일로 보냄",
   lawWait: "확인 전 · 메일로 안 감",
   lawOut: "기간 밖 · 보내지 않음",
+  allow: "재안내 허용하기",
+  allowOff: "허용 취소",
+  allowed: "✔ 허용됨 · 메일 탭 재안내에서 고를 수 있어요",
+  allowHint: "지난 개정을 이번 주 메일에 다시 알릴 때: 허용하면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
   lawNone: "이번 보고 기간 법령 개정 없음",
   effective: "시행",
   promulgated: "공포·고시",
@@ -51,10 +73,6 @@ const TEXT = {
   saved: "✔ 저장했어요 · 담당자 확인으로 바뀌었어요. 메일 탭에서 보고서 조립을 다시 누르면 반영돼요.",
   editHint: "고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
-  bulkRelevant: (n: number) => `△ ${n}건 모두 ✔ 관련으로`,
-  bulkIrrelevant: (n: number) => `△ ${n}건 모두 ✖ 무관으로`,
-  bulkConfirm: (n: number, to: string) => `검토 필요 ${n}건을 모두 '${to}'(으)로 확정할까요? 카드에서 다시 바꿀 수 있습니다.`,
-  bulkBusy: (i: number, n: number) => `바꾸는 중 ${i}/${n}…`,
 };
 
 type Summaries = Record<string, AiSummary>;
@@ -91,21 +109,8 @@ function Section({
   summarizing: boolean;
 }) {
   const [open, setOpen] = useState(!collapsed);
-  const [bulk, setBulk] = useState<string | null>(null);
-
-  // 검토 필요 묶음을 한 번에 정하기 (하나씩 누르지 않게)
-  async function bulkSet(to: Label, name: string) {
-    if (!window.confirm(TEXT.bulkConfirm(rows.length, name))) return;
-    try {
-      for (const [i, r] of rows.entries()) {
-        setBulk(TEXT.bulkBusy(i + 1, rows.length));
-        await setLabel(r.raw.id, to);
-      }
-    } finally {
-      setBulk(null);
-      await onChanged();
-    }
-  }
+  // 검토 필요 "N건 모두 관련/무관" 일괄 버튼은 뺐다 (12-04 사용자 결정): 고객사가 △ 후보뿐인
+  // 항목까지 관련이 되어 고객사 확인 없이 메일로 가는 문제가 있어, 카드마다 정한다.
   const s = TEXT.sections[label];
   const fg = label === "relevant" ? color.success : label === "review_needed" ? color.warning : color.muted;
   return (
@@ -121,16 +126,8 @@ function Section({
         </span>
         <small style={{ color: color.muted }}>{s.hint}</small>
       </button>
-      {label === "review_needed" && rows.length > 0 && (
-        <div style={{ display: "flex", gap: space.sm, flexWrap: "wrap", alignItems: "center", marginTop: space.xs }}>
-          <button type="button" disabled={bulk !== null} onClick={() => void bulkSet("relevant", "관련")}>
-            {TEXT.bulkRelevant(rows.length)}
-          </button>
-          <button type="button" disabled={bulk !== null} onClick={() => void bulkSet("irrelevant", "무관")}>
-            {TEXT.bulkIrrelevant(rows.length)}
-          </button>
-          {bulk && <small style={{ color: color.muted }}>{bulk}</small>}
-        </div>
+      {open && rows.length > 0 && (
+        <small style={{ display: "block", marginTop: 2, color: label === "irrelevant" ? color.muted : color.warning }}>{s.note}</small>
       )}
       {open && (
         <div style={{ display: "grid", gap: space.sm, marginTop: space.sm }}>
@@ -158,10 +155,12 @@ function LawSummaryEdit({
   law,
   current,
   numbers,
+  inside,
   onChanged,
 }: {
   law: LawChange;
   current: string;
+  inside: boolean; // 보고 기간 밖 법령은 메일로 안 가므로 [확인]을 두지 않는다 (12-04 사용자 결정)
   numbers: string[]; // AI 요지에 있는데 원문에서 못 찾은 숫자 → [확인] 때 경고 (12-03 KHW 요청)
   onChanged: () => Promise<void>;
 }) {
@@ -198,7 +197,7 @@ function LawSummaryEdit({
           {TEXT.edit}
         </button>
         {/* [확인]은 늘 [수정] 옆에. 고치지 않고 지금 보이는 요지를 그대로 담당자 확인으로 저장 (12-03 KHW 요청) */}
-        {law.final_summary?.trim() ? (
+        {!inside ? null : law.final_summary?.trim() ? (
           <button type="button" disabled style={{ fontSize: 12 }}>
             {TEXT.confirmed}
           </button>
@@ -252,6 +251,16 @@ function Laws({
   summarizing: boolean;
   onChanged: () => Promise<void>;
 }) {
+  const [allowedIds, setAllowedIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    getReannounceAllowed(run.id)
+      .then((r) => alive && setAllowedIds(r.allowed_ids))
+      .catch(() => undefined); // 못 읽으면 모두 허용 전으로 보인다
+    return () => {
+      alive = false;
+    };
+  }, [run.id]);
   return (
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
@@ -276,10 +285,10 @@ function Laws({
                 border: `1px solid ${color.border}`,
                 borderLeft: `4px solid ${toMail ? color.success : inside ? color.warning : color.border}`,
                 borderRadius: 10,
-                opacity: inside ? 1 : 0.7,
               }}
             >
-              <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+              {/* 기간 밖 법령은 내용만 흐리게, 아래 버튼([✏️ 수정]·재안내 허용)은 진하게 (12-04) */}
+              <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", opacity: inside ? 1 : 0.7 }}>
                 <strong style={{ flex: 1, minWidth: 200 }}>
                   {l.law_name ?? TEXT.missing} {l.change_type ?? ""}
                 </strong>
@@ -291,24 +300,56 @@ function Laws({
                   {toMail ? TEXT.lawIn : inside ? TEXT.lawWait : TEXT.lawOut}
                 </small>
               </div>
-              <AiSummaryBox
-                summary={summaries[l.id]}
-                staffText={l.final_summary}
-                making={summarizing}
-                original={[l.ai_summary, plainText(l.articles)].filter(Boolean).join("\n\n")}
-                url={l.source_url}
-              />
+              <div style={{ opacity: inside ? 1 : 0.7 }}>
+                <AiSummaryBox
+                  summary={summaries[l.id]}
+                  staffText={l.final_summary}
+                  making={summarizing}
+                  original={[l.ai_summary, plainText(l.articles)].filter(Boolean).join("\n\n")}
+                  url={l.source_url}
+                />
+              </div>
               <LawSummaryEdit
                 law={l}
                 current={l.final_summary ?? summaries[l.id]?.text ?? l.ai_summary ?? ""}
                 numbers={summaries[l.id]?.unverified_numbers ?? []}
+                inside={inside}
                 onChanged={onChanged}
               />
+              {!inside && (
+                <AllowReannounce runId={run.id} lawId={l.id} on={allowedIds.includes(l.id)} onToggled={setAllowedIds} />
+              )}
             </div>
           );
         })}
       </div>
     </section>
+  );
+}
+
+/** 기간 밖 법령 → [재안내 허용하기] (12-04). 허용하면 메일 탭 재안내 고르기 목록에 나온다(b1 law/reannounce.py). */
+function AllowReannounce({ runId, lawId, on, onToggled }: { runId: number; lawId: string; on: boolean; onToggled: (ids: string[]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function toggle() {
+    setBusy(true);
+    setErr("");
+    try {
+      onToggled((await setReannounceAllowed(runId, lawId, !on)).allowed_ids);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+      <button type="button" disabled={busy} onClick={() => void toggle()} title={TEXT.allowHint} style={{ fontSize: 12 }}>
+        {busy ? TEXT.saving : on ? TEXT.allowOff : TEXT.allow}
+      </button>
+      {on && <small style={{ color: color.success, fontWeight: 700 }}>{TEXT.allowed}</small>}
+      {err && <small style={{ color: color.danger }}>{err}</small>}
+    </div>
   );
 }
 
