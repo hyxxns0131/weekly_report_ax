@@ -84,3 +84,17 @@ def test_mail_drafts_have_no_check_list(client: TestClient, auth_headers: dict[s
     a = customer.body(out, "C001")  # A사: 부적합만 → 검사지시 섹션 없음, 법령은 2번
     assert "B사" not in a and "2. 주간 법령 개정 소식" in a and "(부적합일자 :" not in a
     assert "통관단계 검사지시" not in a
+
+
+def test_counts_before_build_match_build(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """[보고서 조립] 전에도 섹션별 건수(빠지는 섹션)를 본다. 보고서는 저장하지 않는다 (12/4 KHW)."""
+    h = auth_headers
+    run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()[
+        "id"
+    ]
+    before = client.get(f"/api/b2/runs/{run_id}/report/counts?source=sample", headers=h)
+    assert before.status_code == 200
+    counts = before.json()["counts"]
+    assert set(counts) == {"unfit", "inspection", "law"}  # 팁이 없는 주라 tip은 빠짐
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    assert rep["section_counts"] == counts

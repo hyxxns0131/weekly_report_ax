@@ -112,3 +112,103 @@ def test_same_maker_row_red_text_and_green_head() -> None:
     out = to_html(body)
     assert "background:#e2efda" in out.split("<tr>")[1]
     assert "color:#c00000" in out.split("<tr>")[2]
+
+
+def test_marks_inside_url_are_not_decoration() -> None:
+    """주소 속 ==·**·__는 꾸밈이 아니다: 링크가 잘리거나 칠해지지 않는다 (12/4 #92 리뷰)."""
+    a = "https://example.com/file__name__v2"
+    b = "https://example.com/list?a=b==&c=d=="
+    out = to_html(f"  참고 {a} 와 {b}")
+    assert f'<a href="{a}">' in out
+    assert f'<a href="{b.replace("&", "&amp;")}">' in out
+    assert "<u>" not in out and "background:#ffff00" not in out
+    assert to_plain(f"참고 {a} 와 {b}") == f"참고 {a} 와 {b}"
+
+
+def test_decoration_around_url_still_works() -> None:
+    """꾸밈이 주소를 감싸면(주소 바로 뒤에서 닫힘) 꾸밈으로 본다."""
+    out = to_html("  ==출처 https://example.com/a== 와 **https://example.com/b**")
+    assert '<span style="background:#ffff00">출처 <a href="https://example.com/a">' in out
+    assert '<b><a href="https://example.com/b">' in out
+    assert to_plain("==보기 https://example.com/a==") == "보기 https://example.com/a"
+    # 앞에서 열린 꾸밈이 없으면 주소 끝 ==는 주소다
+    assert to_plain("토큰 https://example.com/?t=ab==") == "토큰 https://example.com/?t=ab=="
+
+
+# 과거 메일 2번 모양: 머리줄 2줄("검사 대상"이 두 칸 위), 분류·관련 화주 세로 합치기 (12/4 KHW)
+MERGED = "\n".join(
+    [
+        "| 검사 대상 | < | 검사 항목 | 관련 화주 |",
+        "| 분류 | 품목명 | ^ | ^ |",
+        "|---|---|---|---|",
+        "| 농산물 | 고사리 | 납 // 카드뮴 | ==A사== |",
+        "| ^ | 깐도라지 | 이산화황 | ^ |",
+        "| ^ | 당근 | 농약(514종) | ^ |",
+        "| 축산물 | 소고기 | 동물용의약품 | B사 |",
+    ]
+)
+
+
+def _rows(out: str) -> list[str]:
+    return out.split("<tr>")[1:]
+
+
+def test_merged_header_two_rows() -> None:
+    rows = _rows(to_html(MERGED))
+    assert len(rows) == 6
+    assert 'colspan="2">검사 대상</th>' in rows[0]
+    assert 'rowspan="2">검사 항목</th>' in rows[0]
+    assert 'rowspan="2">관련 화주</th>' in rows[0]
+    assert rows[1].count("<th") == 2  # 분류 | 품목명
+    assert "<th" not in rows[2]  # 본문 첫 행부터는 td
+
+
+def test_merged_body_rowspan() -> None:
+    rows = _rows(to_html(MERGED))
+    assert 'rowspan="3">농산물</td>' in rows[2]
+    assert "background:#ffff00" in rows[2] and 'rowspan="3">A사</td>' in rows[2]
+    assert rows[3].count("<td") == 2  # 깐도라지 | 이산화황
+    assert "^" not in "".join(rows)
+    assert "<td" in rows[5] and "rowspan" not in rows[5]
+
+
+def test_cell_line_break() -> None:
+    assert "납<br>카드뮴" in to_html(MERGED)
+    assert "| 농산물 | 고사리 | 납 / 카드뮴 | A사 |" in to_plain(MERGED)
+
+
+def test_merge_marks_in_plain_text() -> None:
+    """복사용 일반 글: ^ 칸은 위 칸 글자로 채우고 < 칸은 비운다."""
+    lines = to_plain(MERGED).split("\n")
+    assert lines[0] == "| 검사 대상 |  | 검사 항목 | 관련 화주 |"
+    assert lines[1] == "| 분류 | 품목명 | 검사 항목 | 관련 화주 |"
+    assert lines[4] == "| 농산물 | 깐도라지 | 이산화황 | A사 |"
+
+
+def test_merge_mark_without_target_is_empty_cell() -> None:
+    """위·왼쪽에 합칠 칸이 없거나 머리줄과 본문 사이면 빈 칸으로 그린다."""
+    rows = _rows(to_html("| < | 이름 |\n|---|---|\n| ^ | 값 |"))
+    assert rows[0].count("<th") == 2 and "&lt;" not in rows[0]
+    assert rows[1].count("<td") == 2 and "^" not in rows[1]
+
+
+def test_up_under_wide_cell_keeps_table_shape() -> None:
+    """옆으로 합친 칸 밑의 ^는 합치지 않고 빈 칸으로 둔다 (그 줄 칸이 사라지지 않게)."""
+    rows = _rows(to_html("| 가 | 나 | 다 |\n|---|---|---|\n| A | < | B |\n| ^ | ^ | C |"))
+    assert 'colspan="2">A</td>' in rows[1]
+    assert rows[2].count("<td") == 3 and "rowspan" not in "".join(rows)
+
+
+def test_left_beside_tall_cell_keeps_table_shape() -> None:
+    """위아래로 합친 칸 옆의 <는 합치지 않고 빈 칸으로 둔다."""
+    rows = _rows(to_html("| 가 | 나 |\n|---|---|\n| A | B |\n| ^ | < |"))
+    assert 'rowspan="2">A</td>' in rows[1]
+    assert rows[2].count("<td") == 1 and "colspan" not in "".join(rows)
+
+
+def test_escaped_mark_is_literal() -> None:
+    r"""칸에 \^ 나 \< 만 쓰면 합치지 않고 기호 글자 그대로 보인다."""
+    body = "| 가 | 나 |\n|---|---|\n| A | B |\n| \\^ | \\< |"
+    rows = _rows(to_html(body))
+    assert rows[2].count("<td") == 2 and ">^</td>" in rows[2] and ">&lt;</td>" in rows[2]
+    assert "| ^ | < |" in to_plain(body)

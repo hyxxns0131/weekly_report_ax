@@ -56,6 +56,22 @@ def put_order(run_id: int, body: SectionOrderBody) -> SectionOrderBody:
     return SectionOrderBody(order=service.set_section_order(run_id, body.order))
 
 
+class CountsOut(BaseModel):
+    # 메일에 들어가는 섹션만: {"unfit": 3, "law": 1, …}. 내용이 없어 빠지는 섹션은 키가 없다
+    counts: dict[str, int]
+
+
+@router.get("/runs/{run_id}/report/counts", response_model=CountsOut)
+def get_counts(
+    run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
+) -> CountsOut:
+    """[보고서 조립] 전에 섹션별 건수(빠지는 섹션)를 본다. 보고서는 저장하지 않는다."""
+    try:
+        return CountsOut(counts=service.section_counts(run_id, token, source))
+    except B1Unavailable as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+
+
 class ReadyOut(BaseModel):
     blocked: bool  # True면 [보고서 조립]·[메일 초안 만들기]를 잠근다
     message: str | None = None  # b1이 준 안내 문구 (검토 필요 N건 등)

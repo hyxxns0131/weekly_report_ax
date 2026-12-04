@@ -3,7 +3,7 @@
 // - 발송할 본문(report.text)과 메일에 넣기 전 확인할 것(report.check)을 나눠 보여 준다.
 //   check는 화면 전용이라 메일 초안에 들어가지 않는다. 확인·확정은 b1 화면에서 한다.
 // - [본문 복사]는 본문(report.text)만 복사한다.
-// - 섹션 2 재안내 글은 오늘의 팁처럼 보고서 위 칸(ReannouncePanel)에서 쓴다.
+// - 법령 재안내 글은 오늘의 팁처럼 보고서 위 칸(ReannouncePanel)에서 쓴다.
 import { useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";

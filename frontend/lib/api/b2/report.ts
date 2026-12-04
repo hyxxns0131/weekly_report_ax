@@ -26,6 +26,10 @@ export const setSectionOrder = (runId: number, order: SectionId[]) =>
     body: JSON.stringify({ order }),
   });
 
+// [보고서 조립] 전에 섹션별 건수. 메일에 들어가는 섹션만 키가 있다(내용이 없어 빠지는 섹션은 없음). 저장하지 않는다.
+export const getSectionCounts = (runId: number) =>
+  apiFetch<{ counts: Partial<Record<SectionId, number>> }>(`/b2/runs/${runId}/report/counts`);
+
 // b1 결과를 지금 쓸 수 있는지 (보고서는 만들지 않는다). blocked면 자료 선별에 '검토 필요'가 남아 있음 (b1 #86).
 export const getReportReady = (runId: number) =>
   apiFetch<{ blocked: boolean; message: string | null }>(`/b2/runs/${runId}/report/ready`);

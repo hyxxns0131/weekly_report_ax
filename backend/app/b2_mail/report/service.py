@@ -99,6 +99,48 @@ def _board_law(ws: WeeklySelection) -> list[SelectedItem]:
     ]
 
 
+def _bodies(
+    report: WeeklyReport, names: dict[str, str], cfg: dict[str, Any], reannounce: str | None
+) -> tuple[dict[str, str], dict[str, int]]:
+    """섹션별 본문과, 메일에 들어가는(본문이 있는) 섹션의 건수. 내용이 없는 섹션은 빠진다."""
+    items = report.section1_items
+    bodies = {
+        "unfit": section1_unfit.render_unfit(items, names, cfg["empty_section1"]),
+        "inspection": section1_unfit.render_inspection(items, names),
+        "law": section2_law.render(report.section2_items, reannounce),
+        "tip": section3_tip.render(report.section3_tip),
+    }
+    counts = {
+        "unfit": len(section1_unfit.body_unfit(items)),
+        "inspection": len(section1_unfit.body_inspection(items)),
+        "law": len(report.section2_items) + (1 if reannounce else 0),
+        "tip": 1,
+    }
+    return bodies, {sid: n for sid, n in counts.items() if bodies.get(sid)}
+
+
+def section_counts(run_id: int, token: str | None, source: str = "api") -> dict[str, int]:
+    """[보고서 조립] 전에도 섹션마다 메일에 들어가는지(건수)를 본다 (12/4 KHW).
+
+    보고서는 저장하지 않는다.
+
+    조립하면 B2-08 '확정'이 풀리므로, 화면을 열 때는 이 함수로 건수만 센다.
+    """
+    ws = load_selection(run_id, token, source)
+    names = load_customer_names(token, source)
+    saved = repo.get_report(run_id) or {}
+    report = WeeklyReport(
+        run_id=run_id,
+        period_start=ws.period_start,
+        period_end=ws.period_end,
+        week_label=ws.week_label,
+        section1_items=section1_unfit.pick(ws.items),
+        section2_items=ws.law_changes,
+        section3_tip=saved.get("tip"),
+    )
+    return _bodies(report, names, config(), saved.get("reannounce"))[1]
+
+
 def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOut, WeeklySelection]:
     ws = load_selection(run_id, token, source)
     names = load_customer_names(token, source)
@@ -123,12 +165,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     period = (ws.period_start, ws.period_end)
     order = section_order(saved.get("section_order"), cfg)
     items = report.section1_items
-    bodies = {
-        "unfit": section1_unfit.render_unfit(items, names, cfg["empty_section1"]),
-        "inspection": section1_unfit.render_inspection(items, names),
-        "law": section2_law.render(report.section2_items, reannounce),
-        "tip": section3_tip.render(tip),
-    }
+    bodies, present = _bodies(report, names, cfg, reannounce)
     suffix = {
         "unfit": cfg["section1_period"].format(
             start=_mmdd(ws.period_start), end=_mmdd(ws.period_end)
@@ -141,13 +178,6 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     ]
     text = compose(bodies, order, cfg, suffix)
     check = _check_text(cfg, checks)
-    counts = {
-        "unfit": len(section1_unfit.body_unfit(items)),
-        "inspection": len(section1_unfit.body_inspection(items)),
-        "law": len(report.section2_items) + (1 if reannounce else 0),
-        "tip": 1,
-    }
-    present = {sid: n for sid, n in counts.items() if bodies.get(sid)}
     repo.save_report(
         run_id,
         {

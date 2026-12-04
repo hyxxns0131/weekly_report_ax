@@ -12,6 +12,11 @@
   같은 제조사 표시(【…같은 제조사】)가 든 표 행은 행 전체를 칠한다(과거 메일 2번).
   일반 글(text)에서는 `==` 표시를 지운다.
 - 굵게 `**글자**`, 밑줄 `__글자__` (화면에서 Ctrl+B·Ctrl+U, 12/3 KHW).
+- 칸 합치기(12/4 KHW, 과거 메일 2·8번): 칸에 `^`만 있으면 위 칸과, `<`만 있으면 왼쪽 칸과 합친다
+  (rowspan·colspan). `|---|` 줄 위는 모두 머리줄(머리줄 2줄 가능).
+  머리줄과 본문 행 사이는 합치지 않는다.
+  위·왼쪽에 합칠 칸이 없으면 빈 칸으로 그린다. 합친 칸 색·글씨는 맨 위(맨 왼쪽) 칸을 따른다.
+- 칸 안 줄바꿈(12/4 KHW, 과거 메일 8번): 칸 글자 속 ` // ` → 줄바꿈.
 - 과거 메일 모양(12/3 KHW, 캡처 10통): 본문 10pt, 섹션 제목("1. 수입식품 부적합 내역")은 12pt 굵게,
   "# 제목" 줄과 검사지시 항목 이름("1) 검사기간" 등)은 굵게. 표는 머리줄 연한 초록·가운데 정렬,
   같은 제조사 행은 노란 바탕 + 빨간 글씨.
@@ -23,6 +28,11 @@ import html
 import re
 
 LINK_WORD = "출처"
+UP = "^"  # 위 칸과 합치기
+LEFT = "<"  # 왼쪽 칸과 합치기
+# 칸에 기호 한 글자를 글자 그대로 쓰고 싶을 때: \^, \< (앞의 \는 메일에서 빠진다)
+LITERAL = {"\\^": UP, "\\<": LEFT}
+CELL_BR = " // "  # 칸 안 줄바꿈
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
 _SEP = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
@@ -53,13 +63,54 @@ def _link(url: str, word: str) -> str:
     return f'<a href="{html.escape(url)}">{html.escape(word)}</a>'
 
 
+_MASK = re.compile("\x00(\\d+)\x00")  # 떼어 둔 주소 자리표
+
+
+def _mask_urls(text: str) -> tuple[str, list[str]]:
+    """주소를 자리표로 떼어 둔다. 주소 속 ==·**·__는 꾸밈 표시로 읽지 않는다 (12/4 #92 리뷰).
+
+    다만 "==출처 https://a.kr==" 처럼 앞에서 열린 꾸밈이 주소 바로 뒤에서 닫히면,
+    그 닫는 표시는 주소가 아니라 꾸밈으로 본다.
+    """
+    urls: list[str] = []
+    out: list[str] = []
+    pos = 0
+    for m in _URL.finditer(text):
+        url = m.group(0)
+        before = text[pos : m.start()]
+        opened = "".join(out) + before
+        for mark in ("**", "==", "__"):
+            if url.endswith(mark) and _open_count(opened, mark) % 2 == 1:
+                url = url[: -len(mark)]
+                break
+        out.append(before + f"\x00{len(urls)}\x00")
+        urls.append(url)
+        pos = m.start() + len(url)
+    out.append(text[pos:])
+    return "".join(out), urls
+
+
+def _open_count(text: str, mark: str) -> int:
+    """자리표를 뺀 글에서 꾸밈 표시가 몇 번 나왔는지."""
+    return _MASK.sub("", text).count(mark)
+
+
+def _unmask(text: str, urls: list[str]) -> str:
+    return _MASK.sub(lambda m: urls[int(m.group(1))], text)
+
+
 def _inline(text: str) -> str:
-    """이스케이프 + 글 중간 주소는 "출처" 글자 링크 + 형광펜·굵게·밑줄."""
+    """이스케이프 + 글 중간 주소는 "출처" 글자 링크 + 형광펜·굵게·밑줄. 주소 안은 꾸미지 않는다."""
+    masked, urls = _mask_urls(text)
+    return _deco(masked, urls)
+
+
+def _deco(text: str, urls: list[str]) -> str:
     out: list[str] = []
     pos = 0
     for m in _DECO.finditer(text):
-        out.append(_links(text[pos : m.start()]))
-        inner = _inline(m.group(2))
+        out.append(_links(text[pos : m.start()], urls))
+        inner = _deco(m.group(2), urls)
         mark = m.group(1)
         if mark == "==":
             out.append(f'<span style="background:{HIGHLIGHT}">{inner}</span>')
@@ -68,17 +119,17 @@ def _inline(text: str) -> str:
         else:
             out.append(f"<u>{inner}</u>")
         pos = m.end()
-    out.append(_links(text[pos:]))
+    out.append(_links(text[pos:], urls))
     return "".join(out)
 
 
-def _links(text: str) -> str:
-    """이스케이프 + 글 중간 주소는 "출처" 글자 링크."""
+def _links(text: str, urls: list[str]) -> str:
+    """이스케이프 + 떼어 둔 주소 자리는 "출처" 글자 링크."""
     out: list[str] = []
     pos = 0
-    for m in _URL.finditer(text):
+    for m in _MASK.finditer(text):
         out.append(html.escape(text[pos : m.start()]))
-        out.append(_link(m.group(0), LINK_WORD))
+        out.append(_link(urls[int(m.group(1))], LINK_WORD))
         pos = m.end()
     out.append(html.escape(text[pos:]))
     return "".join(out)
@@ -95,7 +146,11 @@ def _source_line(text: str) -> str | None:
     return f"{html.escape(word)}: {_link(url, _plain(name))}"
 
 
-def _td(cell: str, row_hl: bool, same_maker: bool = False) -> str:
+def _span(rs: int, cs: int) -> str:
+    return (f' rowspan="{rs}"' if rs > 1 else "") + (f' colspan="{cs}"' if cs > 1 else "")
+
+
+def _td(cell: str, row_hl: bool, same_maker: bool = False, rs: int = 1, cs: int = 1) -> str:
     """표 칸 하나. 칸 전체 형광펜이거나 행 전체 형광펜이면 칸 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
     if m:
@@ -103,17 +158,23 @@ def _td(cell: str, row_hl: bool, same_maker: bool = False) -> str:
     style = CELL_STYLE + (f";background:{HIGHLIGHT}" if m or row_hl else "")
     if same_maker:
         style += f";color:{SAME_MAKER_TEXT}"
-    return f'<td style="{style}">{_cell_html(cell)}</td>'
+    return f'<td style="{style}"{_span(rs, cs)}>{_cell_html(cell)}</td>'
 
 
-def _th(cell: str) -> str:
+def _th(cell: str, rs: int = 1, cs: int = 1) -> str:
     """머리줄 칸. 칸 전체 형광펜이면 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
     style = HEAD_STYLE + (f";background:{HIGHLIGHT}" if m else "")
-    return f'<th style="{style}">{html.escape(m.group(1).strip() if m else _plain(cell))}</th>'
+    text = m.group(1).strip() if m else cell
+    inner = "<br>".join(html.escape(_plain(p)) for p in text.split(CELL_BR))
+    return f'<th style="{style}"{_span(rs, cs)}>{inner}</th>'
 
 
 def _cell_html(cell: str) -> str:
+    return "<br>".join(_cell_part(p) for p in cell.split(CELL_BR))
+
+
+def _cell_part(cell: str) -> str:
     m = _TYPE_CELL.match(cell)
     if m:
         return f"{html.escape(m.group(1))}<br>{_inline(m.group(2))}"
@@ -124,18 +185,70 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
+def _is_sep(line: str) -> bool:
+    return bool(_SEP.match(line.strip().replace(" ", "")))
+
+
+def _split_table(rows: list[str]) -> tuple[list[str], int]:
+    """(구분 줄을 뺀 표 줄들, 머리줄 수). `|---|` 줄 위는 모두 머리줄, 없으면 첫 줄만."""
+    seps = [i for i, r in enumerate(rows) if _is_sep(r)]
+    head = seps[0] if seps and seps[0] > 0 else 1
+    return [r for r in rows if not _is_sep(r)], head
+
+
+Pos = tuple[int, int]
+
+
+def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos, list[int]]]:
+    """칸마다 주인 칸(합친 칸의 맨 위·맨 왼쪽)과, 주인 칸의 [rowspan, colspan].
+
+    합친 칸이 늘 네모가 되도록, 이미 옆으로 합친 칸에 `^`를 붙이거나 이미 위아래로 합친 칸에
+    `<`를 붙이면 합치지 않고 빈 칸으로 둔다 (칸이 사라져 표가 어긋나지 않게).
+    """
+    owner: list[list[Pos]] = []
+    span: dict[Pos, list[int]] = {}
+    for i, row in enumerate(grid):
+        owner.append([])
+        for j, c in enumerate(row):
+            o: Pos | None = None
+            if c == UP and 0 < i != head and j < len(owner[i - 1]):
+                up = owner[i - 1][j]
+                if up[1] == j and span[up][1] == 1:  # 위 칸이 옆으로 합친 칸이 아닐 때만
+                    o = up
+            elif c == LEFT and j > 0:
+                left = owner[i][j - 1]
+                if left[0] == i:  # 왼쪽 칸이 위아래로 합친 칸이 아닐 때만
+                    o = left
+            if o is None:
+                owner[i].append((i, j))
+                span[(i, j)] = [1, 1]
+                continue
+            owner[i].append(o)
+            oi, oj = o
+            if c == UP:
+                span[o][0] = i - oi + 1
+            else:
+                span[o][1] = j - oj + 1
+    return owner, span
+
+
 def _table(rows: list[str]) -> str:
-    body = [r for r in rows if not _SEP.match(r.strip().replace(" ", ""))]
+    body, head = _split_table(rows)
     if not body:
         return ""
+    grid = [_cells(r) for r in body]
+    owner, span = _merge(grid, head)
     parts = [f'<table style="{TABLE_STYLE}">']
-    for i, row in enumerate(body):
-        if i == 0:
-            cells = "".join(_th(c) for c in _cells(row))
-        else:
-            same = bool(_SAME_MAKER.search(row))
-            cells = "".join(_td(c, same, same) for c in _cells(row))
-        parts.append(f"<tr>{cells}</tr>")
+    for i, row in enumerate(grid):
+        same = i >= head and bool(_SAME_MAKER.search(body[i]))
+        cells: list[str] = []
+        for j, c in enumerate(row):
+            if owner[i][j] != (i, j):
+                continue  # 위·왼쪽 칸에 합쳐진 칸
+            c = "" if c in (UP, LEFT) else LITERAL.get(c, c)  # 합칠 칸이 없는 기호는 빈 칸
+            rs, cs = span[(i, j)]
+            cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs))
+        parts.append(f"<tr>{''.join(cells)}</tr>")
     parts.append("</table>")
     return "".join(parts)
 
@@ -167,16 +280,56 @@ def _text_line(line: str) -> str:
 
 
 def _plain(text: str) -> str:
-    """형광펜·굵게·밑줄 표시(==, **, __)를 뺀 글."""
+    """형광펜·굵게·밑줄 표시(==, **, __)를 뺀 글. 주소 안 글자는 그대로 둔다."""
+    text, urls = _mask_urls(text)
     prev = None
     while prev != text:  # 겹쳐 쓴 표시도 모두 벗긴다
         prev, text = text, _DECO.sub(r"\2", text)
-    return text.replace("====", "")
+    return _unmask(text.replace("====", ""), urls)
+
+
+def _plain_table(rows: list[str]) -> list[str]:
+    """복사용 일반 글의 표: `^` 칸은 위 칸 글자로 채우고 `<` 칸은 비운다. 칸 안 줄바꿈은 " / "."""
+    seps = [i for i, r in enumerate(rows) if _is_sep(r)]
+    head = seps[0] if seps and seps[0] > 0 else 1
+    out: list[str] = []
+    prev: list[str] = []
+    n = 0  # 구분 줄을 뺀 행 번호
+    for r in rows:
+        if _is_sep(r):
+            out.append(r)
+            continue
+        indent = r[: len(r) - len(r.lstrip())]
+        cells = _cells(r)
+        filled: list[str] = []
+        for j, c in enumerate(cells):
+            if c == UP and n != head and j < len(prev):
+                c = prev[j]
+            elif c in (UP, LEFT):
+                c = ""
+            filled.append(LITERAL.get(c, c))
+        prev = filled
+        n += 1
+        text = " | ".join(_plain(c).replace(CELL_BR, " / ") for c in filled)
+        out.append(f"{indent}| {text} |")
+    return out
 
 
 def to_plain(body: str) -> str:
-    """일반 글 본문(복사용 text): 형광펜 표시만 지운다."""
-    return "\n".join(_plain(line) for line in body.replace("\r\n", "\n").split("\n"))
+    """일반 글 본문(복사용 text): 꾸밈 표시를 지우고, 합친 칸·칸 안 줄바꿈을 글로 푼다."""
+    out: list[str] = []
+    table: list[str] = []
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if line.strip().startswith("|"):
+            table.append(line)
+            continue
+        if table:
+            out.extend(_plain_table(table))
+            table = []
+        out.append(_plain(line))
+    if table:
+        out.extend(_plain_table(table))
+    return "\n".join(out)
 
 
 def to_html(body: str) -> str:
