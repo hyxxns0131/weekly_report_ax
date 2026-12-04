@@ -5,7 +5,8 @@
 - 허용 표시는 data/b1_reannounce.json(커밋 안 함)에 {회차: [법령 id]}로 둔다.
   LawChange에 칸을 더하지 않으려고 따로 둔다 (core/schema.py는 KHS 고정).
 - 붙여 넣을 글은 메일 탭 재안내 칸 예시와 같은 모양. 법령명·번호·날짜·조항·출처는 저장된 원문 값만,
-  없으면 "확인 필요" (AGENTS.md 0-6).
+  없으면 "확인 필요" (AGENTS.md 0-6). 조문 원문(공포문 포함)도 정보로 그대로 넘기고, 메일에 어떻게
+  넣을지는 메일 탭(b2)이 정한다 (12-04 사용자 결정).
 - 요지: 이 회차에서 확인한 글 → 같은 법령을 예전 회차에서 확인한 글 → AI 발췌 순으로 쓴다.
   재안내 법령은 보통 지난주에 확인했고, 이번 주 회차에는 확인 기록이 비어 있어서다.
 """
@@ -26,9 +27,20 @@ MISSING = "확인 필요"
 
 
 class ReannounceItem(BaseModel):
+    """칸 값은 원문 값 그대로(없으면 None), text는 그 값으로 만든 완성 글.
+    메일 탭이 자기 양식(고정 문장 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)으로 다시 쓸 수 있게
+    칸 값을 같이 내려 준다 (12-04 KHW 요청)."""
+
     law_id: str
     title: str  # 고르기 목록에 보이는 이름: 「법령명」 개정 구분 (시행 날짜)
+    law_name: str | None
+    change_type: str | None
+    number: str | None
+    promulgated_at: date | None
     effective_at: date | None
+    articles: str | None  # 조문 원문 (HTML 태그·법제처 화면 안내문만 지움, 공포문은 그대로)
+    summary: str | None  # 담당자가 확인한 요지 (이 회차 → 예전 회차). 확인한 적 없으면 None
+    ai_summary: str | None  # 확인한 요지가 없을 때 text에 대신 쓴 AI 발췌
     source_url: str | None
     text: str  # 재안내 칸에 넣을 글
 
@@ -109,7 +121,14 @@ def items(run_id: int) -> list[ReannounceItem]:
         ReannounceItem(
             law_id=law.id,
             title=title(law),
+            law_name=law.law_name,
+            change_type=law.change_type,
+            number=law.number,
+            promulgated_at=law.promulgated_at,
             effective_at=law.effective_at,
+            articles=clean_articles(law.articles),
+            summary=confirmed_summary(run_id, law),
+            ai_summary=tidy_excerpt(law.ai_summary),
             source_url=law.source_url,
             text=text(run_id, law),
         )
