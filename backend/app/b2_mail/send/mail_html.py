@@ -51,8 +51,10 @@ SAME_MAKER_TEXT = "#c00000"  # 같은 제조사 행 글자 (과거 메일 2번)
 HEAD_BG = "#e2efda"  # 표 머리줄 연한 초록 (과거 메일 1·2·3·5·9번)
 
 TABLE_STYLE = "border-collapse:collapse;margin:4px 0 8px 0;font-size:10pt"
+CELL_MAX = 320  # 표 칸 최대 너비(px). 넘는 글은 칸 안에서 줄을 바꾼다
 CELL_STYLE = (
-    "border:1px solid #999;padding:4px 6px;vertical-align:middle;text-align:center;max-width:320px"
+    "border:1px solid #999;padding:4px 6px;vertical-align:middle;text-align:center;"
+    f"max-width:{CELL_MAX}px"
 )
 HEAD_STYLE = CELL_STYLE + f";background:{HEAD_BG};font-weight:bold;white-space:nowrap"
 BODY_STYLE = "font-family:'Malgun Gothic',sans-serif;font-size:10pt;line-height:1.6"
@@ -150,15 +152,22 @@ def _span(rs: int, cs: int) -> str:
     return (f' rowspan="{rs}"' if rs > 1 else "") + (f' colspan="{cs}"' if cs > 1 else "")
 
 
-def _td(cell: str, row_hl: bool, same_maker: bool = False, rs: int = 1, cs: int = 1) -> str:
-    """표 칸 하나. 칸 전체 형광펜이거나 행 전체 형광펜이면 칸 바탕을 칠한다."""
+def _td(
+    cell: str, row_hl: bool, same_maker: bool = False, rs: int = 1, cs: int = 1, wide: bool = False
+) -> str:
+    """표 칸 하나. 칸 전체 형광펜이거나 행 전체 형광펜이면 칸 바탕을 칠한다.
+
+    wide: 글이 긴 열. Outlook(윈도우)은 max-width를 무시하므로 width 값도 같이 적어
+    그 열이 CELL_MAX보다 넓어지지 않게 한다 (기업 요청: 표가 가로로 길어지지 않게).
+    """
     m = _HL_CELL.match(cell)
     if m:
         cell = m.group(1).strip()
     style = CELL_STYLE + (f";background:{HIGHLIGHT}" if m or row_hl else "")
     if same_maker:
         style += f";color:{SAME_MAKER_TEXT}"
-    return f'<td style="{style}"{_span(rs, cs)}>{_cell_html(cell)}</td>'
+    width = f' width="{CELL_MAX}"' if wide and cs == 1 else ""
+    return f'<td style="{style}"{_span(rs, cs)}{width}>{_cell_html(cell)}</td>'
 
 
 def _th(cell: str, rs: int = 1, cs: int = 1) -> str:
@@ -181,6 +190,32 @@ def _cell_part(cell: str) -> str:
     return _inline(cell)
 
 
+Pos = tuple[int, int]
+
+
+def _text_px(cell: str) -> int:
+    """칸 글이 메일에서 보이는 대략 너비(px, 10pt 기준): 가장 긴 줄의 한글·한자 13, 그 밖 7 + 여백.
+
+    주소는 "출처" 글자로, "[식품유형] 품목명"은 두 줄로 보이므로 그 모양으로 잰다.
+    """
+    lines: list[str] = []
+    for part in _URL.sub(LINK_WORD, cell).split(CELL_BR):
+        m = _TYPE_CELL.match(part)
+        lines += [m.group(1), m.group(2)] if m else [part]
+    lines = [_plain(line) for line in lines]
+    return max(sum(13 if ord(ch) > 0x2000 else 7 for ch in line) for line in lines) + 12
+
+
+def _wide_cols(grid: list[list[str]], head: int, owner: list[list[Pos]]) -> set[int]:
+    """본문 칸 중 글이 CELL_MAX보다 긴 칸이 있는 열 (합친 칸은 열 하나일 때만 센다)."""
+    out: set[int] = set()
+    for i in range(head, len(grid)):
+        for j, c in enumerate(grid[i]):
+            if owner[i][j] == (i, j) and c not in (UP, LEFT) and _text_px(c) > CELL_MAX:
+                out.add(j)
+    return out
+
+
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
@@ -194,9 +229,6 @@ def _split_table(rows: list[str]) -> tuple[list[str], int]:
     seps = [i for i, r in enumerate(rows) if _is_sep(r)]
     head = seps[0] if seps and seps[0] > 0 else 1
     return [r for r in rows if not _is_sep(r)], head
-
-
-Pos = tuple[int, int]
 
 
 def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos, list[int]]]:
@@ -238,6 +270,7 @@ def _table(rows: list[str]) -> str:
         return ""
     grid = [_cells(r) for r in body]
     owner, span = _merge(grid, head)
+    wide = _wide_cols(grid, head, owner)
     parts = [f'<table style="{TABLE_STYLE}">']
     for i, row in enumerate(grid):
         same = i >= head and bool(_SAME_MAKER.search(body[i]))
@@ -247,7 +280,7 @@ def _table(rows: list[str]) -> str:
                 continue  # 위·왼쪽 칸에 합쳐진 칸
             c = "" if c in (UP, LEFT) else LITERAL.get(c, c)  # 합칠 칸이 없는 기호는 빈 칸
             rs, cs = span[(i, j)]
-            cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs))
+            cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs, j in wide))
         parts.append(f"<tr>{''.join(cells)}</tr>")
     parts.append("</table>")
     return "".join(parts)
