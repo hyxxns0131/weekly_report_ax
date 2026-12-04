@@ -1,12 +1,15 @@
 """B1-11 관련 고객사 판단 엔드포인트."""
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select.classify.by_customer import relabel
 from app.b1_select.match.customers import names
-from app.core.schema import Confidence, CustomerMatch, MatchRule
-from app.core.storage import repo
+from app.core.auth.deps import require_login
+from app.core.schema import Confidence, CustomerMatch, Label, MatchRule
+from app.core.storage import local_db, repo
 
 router = APIRouter()
 
@@ -37,7 +40,12 @@ def list_matches(run_id: int) -> list[MatchRow]:
 
 
 @router.patch("/matches/{item_id}/{customer_id}", response_model=CustomerMatch)
-def patch_match(item_id: str, customer_id: str, body: MatchPatch) -> CustomerMatch:
+def patch_match(
+    item_id: str,
+    customer_id: str,
+    body: MatchPatch,
+    user: Annotated[str, Depends(require_login)],
+) -> CustomerMatch:
     if repo.get_raw(item_id) is None:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
     existing = {m.customer_id: m for m in repo.list_matches_for_item(item_id)}
@@ -52,4 +60,33 @@ def patch_match(item_id: str, customer_id: str, body: MatchPatch) -> CustomerMat
     m.final_matched = body.final_matched
     repo.save_match(m)
     relabel(item_id)  # 고객사를 추가·제외하면 부적합·검사지시의 AI 선별도 다시 정한다
+    follow_customers(item_id, body.final_matched, user)
     return m
+
+
+def _live(m: CustomerMatch) -> bool:
+    return m.final_matched if m.final_matched is not None else m.ai_matched
+
+
+def follow_customers(item_id: str, included: bool, user: str) -> None:
+    """담당자가 고객사를 빼고 넣은 결과를 항목 선별에 따라 맞춘다 (12-04 사용자 결정).
+
+    - 관련·검토 필요 항목에서 고객사를 모두 제외해 남은 고객사가 없으면 → 무관 (받을 고객사
+      없는 건이 메일로 가지 않게).
+    - 무관 항목에 고객사를 넣으면(다시 포함·추가) → 관련.
+    담당자가 직접 한 일이므로 final_label로 저장하고 누가·언제를 남긴다.
+    """
+    sel = repo.get_selection(item_id)
+    if sel is None:
+        return
+    now = sel.final_label or sel.ai_label
+    alive = any(_live(m) for m in repo.list_matches_for_item(item_id))
+    if not included and now in (Label.relevant, Label.review_needed) and not alive:
+        sel.final_label = Label.irrelevant
+    elif included and now == Label.irrelevant and alive:
+        sel.final_label = Label.relevant
+    else:
+        return
+    sel.reviewed_by = user
+    sel.reviewed_at = local_db.now_kst()
+    repo.save_selection(sel)

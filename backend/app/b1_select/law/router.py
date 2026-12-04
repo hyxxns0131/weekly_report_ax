@@ -3,13 +3,43 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.law import ai_summary, service
+from app.b1_select.law import ai_summary, reannounce, service
 from app.b1_select.law.summarize import tidy_excerpt
 from app.b1_select.result import clean_articles
 from app.core.schema import LawChange
 from app.core.storage import repo
 
 router = APIRouter()
+
+
+class ReannouncePatch(BaseModel):
+    allowed: bool
+
+
+class ReannounceState(BaseModel):
+    allowed_ids: list[str]
+
+
+@router.get("/runs/{run_id}/law/reannounce", response_model=list[reannounce.ReannounceItem])
+def list_reannounce(run_id: int) -> list[reannounce.ReannounceItem]:
+    """메일 탭(b2) 재안내 고르기 목록: 담당자가 허용한 기간 밖 법령과 붙여 넣을 글 (12-04)."""
+    return reannounce.items(run_id)
+
+
+@router.get("/runs/{run_id}/law/reannounce/allowed", response_model=ReannounceState)
+def allowed_reannounce(run_id: int) -> ReannounceState:
+    return ReannounceState(allowed_ids=reannounce.allowed_ids(run_id))
+
+
+@router.put("/runs/{run_id}/law/{law_id}/reannounce", response_model=ReannounceState)
+def put_reannounce(run_id: int, law_id: str, body: ReannouncePatch) -> ReannounceState:
+    """[재안내 허용하기]·[허용 취소]. 기간 안 법령은 원래 메일로 가므로 허용하지 않는다."""
+    law = next((x for x in repo.list_law(run_id) if x.id == law_id), None)
+    if law is None:
+        raise HTTPException(status_code=404, detail="이 회차에 없는 법령입니다.")
+    if body.allowed and not reannounce.out_of_period(run_id, law):
+        raise HTTPException(status_code=409, detail="보고 기간 안 법령은 [확인]하면 메일로 갑니다.")
+    return ReannounceState(allowed_ids=reannounce.set_allowed(run_id, law_id, body.allowed))
 
 
 class LawPatch(BaseModel):

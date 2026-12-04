@@ -22,11 +22,15 @@ const TEXT = {
     policy_news: "정책",
     other: "기타",
   } satisfies Record<Category, string>,
-  labels: [
-    ["relevant", "✔ 관련", "메일로 보냄"],
-    ["review_needed", "△ 검토 필요", "확인 뒤 정함"],
-    ["irrelevant", "✖ 무관", "보내지 않음"],
-  ] as const,
+  // 판정 버튼: 지금 묶음에서 갈 수 있는 쪽만 (12-04 사용자 결정). 검토 필요는 "아직 안 정함" 상태라
+  // 담당자가 고르는 선택지가 아니다. 관련 카드 → [무관으로], 무관 카드 → [관련으로], 검토 필요 → 둘 다.
+  moves: {
+    relevant: ["irrelevant"],
+    review_needed: ["relevant", "irrelevant"],
+    irrelevant: ["relevant"],
+  } satisfies Record<Label, Label[]>,
+  moveText: { relevant: "✔ 관련으로", irrelevant: "✖ 무관으로", review_needed: "" } satisfies Record<Label, string>,
+  moveHint: { relevant: "메일로 보낼 항목으로 옮깁니다", irrelevant: "보내지 않음으로 옮깁니다", review_needed: "" } satisfies Record<Label, string>,
   byAi: "AI 판단",
   byStaff: (who: string | null) => `담당자 확정${who ? ` (${who})` : ""}`,
   notice: "📢 공지 내용",
@@ -86,32 +90,19 @@ function Fact({ label, value, wide }: { label: string; value: string | null; wid
 function LabelSwitch({ current, onPick, disabled }: { current: Label; onPick: (l: Label) => void; disabled: boolean }) {
   const tone: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.muted };
   return (
-    <div role="group" aria-label="판정" style={{ display: "inline-flex", border: `1px solid ${color.border}`, borderRadius: 8, overflow: "hidden" }}>
-      {TEXT.labels.map(([value, text, hint]) => {
-        const on = value === current;
-        return (
-          <button
-            key={value}
-            type="button"
-            title={hint}
-            aria-pressed={on}
-            disabled={disabled || on}
-            onClick={() => onPick(value)}
-            style={{
-              border: "none",
-              borderRadius: 0,
-              padding: "4px 10px",
-              fontWeight: on ? 700 : 400,
-              background: on ? `${tone[value]}1f` : color.surface,
-              color: on ? tone[value] : color.text,
-              cursor: on ? "default" : "pointer",
-              opacity: 1,
-            }}
-          >
-            {text}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="판정 옮기기" style={{ display: "inline-flex", gap: space.xs }}>
+      {TEXT.moves[current].map((to) => (
+        <button
+          key={to}
+          type="button"
+          title={TEXT.moveHint[to]}
+          disabled={disabled}
+          onClick={() => onPick(to)}
+          style={{ padding: "4px 10px", fontWeight: 700, color: tone[to], border: `1px solid ${tone[to]}`, borderRadius: 8, background: color.surface }}
+        >
+          {TEXT.moveText[to]}
+        </button>
+      ))}
     </div>
   );
 }

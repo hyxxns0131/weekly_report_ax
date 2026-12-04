@@ -70,6 +70,31 @@ def is_known(food_type: str) -> bool:
     return food_type in names or food_type in _codes_by_name()
 
 
+MATERIAL_ROOT = "F0000000000000"  # I2510 1단계 "기구 및 용기포장"
+# I2510 표에 이름이 없는 재질 (검역 이력 표기).
+# "…제"로 끝나는 식품(효소제 등)이 있어 끝 글자로는 보지 않는다.
+MATERIAL_WORDS = ("스테인레스", "알루미늄", "법랑", "실리콘", "도자기")
+
+
+def _root(code: str) -> str:
+    types = _types()
+    while types[code][1] in types:
+        code = types[code][1]
+    return code
+
+
+@lru_cache
+def is_material(word: str | None) -> bool:
+    """기구·용기 재질 이름인지 (식품유형이 아니라).
+    근거 문장에서 "재질"/"식품유형"을 고를 때 쓴다 (12-04)."""
+    if not word:
+        return False
+    codes = _codes_by_name().get(word)
+    if codes:
+        return any(_root(c) == MATERIAL_ROOT for c in codes)
+    return "수지" in word or word.startswith("폴리") or word.startswith(MATERIAL_WORDS)
+
+
 def parent_of(food_type: str | None) -> str | None:
     """가장 구체적인 상위 분류 하나. 없으면 None."""
     found = ancestors(food_type)
