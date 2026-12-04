@@ -11,7 +11,7 @@ import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
-import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
+import { collect, getItems, getSourceStatus, getTodayPeriod } from "../../lib/api/b1/collect";
 import { buildSummaries, fetchLaw, getLaw, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
@@ -115,8 +115,10 @@ type View =
   | { kind: "ok"; data: OneClickData };
 
 async function runAll(current: Run | null): Promise<{ run: Run; data: OneClickData }> {
-  // ① 이번 주 실행: 있으면 그것을, 없으면 새로 만든다
-  const run = current ?? (await getLatestRun()) ?? (await createRun());
+  // ① 이번 주 실행: 최근 실행이 오늘 보고 기간과 같으면 그것을, 주가 바뀌었거나 없으면 새로 만든다 (12-04).
+  //    예전에는 최근 실행을 그대로 써서, 다음 주에 누르면 지난주 기간으로 걸러 이번 주 자료가 빠졌다.
+  const [latest, today] = await Promise.all([current ? Promise.resolve(current) : getLatestRun(), getTodayPeriod()]);
+  const run = latest && latest.period_start === today.period_start ? latest : await createRun();
   // ② 수집: sources.json에서 켜져 있고 수동이 아닌 출처만 (법령은 ④에서)
   const settings = await getSources();
   const names = new Map(settings.map((s) => [s.id, s.name]));
