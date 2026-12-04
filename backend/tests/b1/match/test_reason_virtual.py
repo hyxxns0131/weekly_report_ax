@@ -20,7 +20,8 @@ def test_exact_match_without_keyword_origin_does_not_claim_origin() -> None:
     [m] = judge(info, [_c(None, "폴리프로필렌")])
     assert m.rule == MatchRule.origin_food_type
     assert "원산지" not in m.reason.split("(")[0]  # "원산지 '중국' 일치"라고 쓰지 않는다
-    assert m.reason.startswith("식품유형 '폴리프로필렌' 일치") and "원산지 구분 없음" in m.reason
+    # 폴리프로필렌은 기구·용기 재질 → "재질"로 쓴다 (12-04)
+    assert m.reason.startswith("재질 '폴리프로필렌' 일치") and "원산지 구분 없음" in m.reason
 
 
 def test_exact_match_with_keyword_origin_names_country() -> None:

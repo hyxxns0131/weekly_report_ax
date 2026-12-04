@@ -3,7 +3,14 @@
 근거는 한 줄로 짧게 쓴다. 화면의 ? 말풍선 안에 그대로 보인다.
 """
 
+from app.b1_select.food_type.hierarchy import is_material
+
 SAME_MAKER_NOTE = "같은 제조사 → 강조, 별도 안내"
+
+
+def kind(word: str) -> str:
+    """고무제·폴리프로필렌 같은 기구·용기 재질은 "재질", 그 밖은 "식품유형" (12-04 사용자 요청)."""
+    return "재질" if is_material(word) else "식품유형"
 
 
 def maker_reason(maker: str, customer: str) -> str:
@@ -17,8 +24,8 @@ def hs_reason(hs: str, customer: str) -> str:
 def origin_food_type_reason(country: str | None, food_type: str, customer: str) -> str:
     """country=None: 고객사 키워드에 원산지가 없음(전 국가) → 원산지 일치라고 쓰지 않는다."""
     if country is None:
-        return f"식품유형 '{food_type}' 일치 ({customer} 키워드 · 원산지 구분 없음)"
-    return f"원산지 '{country}' + 식품유형 '{food_type}' 일치 ({customer} 키워드)"
+        return f"{kind(food_type)} '{food_type}' 일치 ({customer} 키워드 · 원산지 구분 없음)"
+    return f"원산지 '{country}' + {kind(food_type)} '{food_type}' 일치 ({customer} 키워드)"
 
 
 UNKNOWN_NOTE = "식품유형 표에 없는 품목(글자 그대로 일치)"
@@ -52,13 +59,15 @@ ORIGIN_DIFF = "검토 필요: 원산지 다름"
 
 def food_type_only_reason(food_type: str, customer: str, origin_known: bool = True) -> str:
     origin = "원산지 다름" if origin_known else "원산지 정보 없음"
-    return f"식품유형 '{food_type}'만 일치({origin}) ({customer}) · 검토 필요"
+    return f"{kind(food_type)} '{food_type}'만 일치({origin}) ({customer}) · 검토 필요"
 
 
 def origin_diff_reason(food_type: str, country: str, theirs: list[str], customer: str) -> str:
-    """식품유형은 같고 원산지만 다름 (12-02 미팅). 화면은 첫 따옴표를 식품유형으로 읽는다."""
+    """식품유형(재질)은 같고 원산지만 다름 (12-02 미팅).
+    화면은 첫 따옴표를 식품유형·재질로 읽는다."""
     their = ", ".join(theirs)
-    return f"식품유형 '{food_type}' 일치 · {ORIGIN_DIFF}: 항목 '{country}' ↔ {customer} '{their}'"
+    head = f"{kind(food_type)} '{food_type}' 일치"
+    return f"{head} · {ORIGIN_DIFF}: 항목 '{country}' ↔ {customer} '{their}'"
 
 
 def keyword_reason(word: str, where: str, customer: str) -> str:
