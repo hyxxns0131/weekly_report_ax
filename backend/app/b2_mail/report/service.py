@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.b2_mail.input import load_customer_names, load_selection
+from app.b2_mail.input import B1Unavailable, load_customer_names, load_reannounce, load_selection
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
 from app.core.config import REPO_ROOT
 from app.core.schema import Category, Label, SelectedItem, WeeklyReport, WeeklySelection
@@ -141,6 +141,22 @@ def section_counts(run_id: int, token: str | None, source: str = "api") -> dict[
     return _bodies(report, names, config(), saved.get("reannounce"))[1]
 
 
+def _allowed_heads(
+    run_id: int, token: str | None, source: str, reannounce: str | None
+) -> set[str] | None:
+    """재안내 글에 법령 글이 있으면, 지금 재안내가 허용된 법령 글 첫 줄들 (b1 #96).
+
+    b1을 못 읽으면 None: 확인 목록에 '허용 취소' 줄을 넣지 않을 뿐, 보고서 조립은 막지 않는다.
+    """
+    if not reannounce or not section2_law.law_heads(reannounce):
+        return None
+    try:
+        rows = load_reannounce(run_id, token, source)
+    except B1Unavailable:
+        return None
+    return {section2_law.reannounce_option(r).text.splitlines()[0] for r in rows}
+
+
 def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOut, WeeklySelection]:
     ws = load_selection(run_id, token, source)
     names = load_customer_names(token, source)
@@ -173,7 +189,14 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     }
     checks = [
         section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
-        section2_law.check_lines(report.section2_items, period, reannounce, _board_law(ws), names),
+        section2_law.check_lines(
+            report.section2_items,
+            period,
+            reannounce,
+            _board_law(ws),
+            names,
+            _allowed_heads(run_id, token, source, reannounce),
+        ),
         section3_tip.check_lines(tip),
     ]
     text = compose(bodies, order, cfg, suffix)
@@ -183,6 +206,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         {
             **report.model_dump(mode="json"),
             "tip": tip,
+            **({"tip_topic": saved["tip_topic"]} if saved.get("tip_topic") else {}),
             "reannounce": reannounce,
             **({"section_order": saved["section_order"]} if saved.get("section_order") else {}),
             "text": text,
@@ -208,9 +232,11 @@ def _unconfirm(saved: dict[str, Any]) -> None:
         saved["archive"] = {**saved["archive"], "confirmed": False}
 
 
-def set_tip(run_id: int, tip: str | None) -> None:
+def set_tip(run_id: int, tip: str | None, topic_id: str | None = None) -> None:
+    """팁 글과, 그 글을 만든 주제(화면 주제 목록에 '보고서에 들어감' 표시용, 12/4 KHW)."""
     saved = repo.get_report(run_id) or {}
     saved["tip"] = tip or None
+    saved["tip_topic"] = (topic_id or None) if tip else None
     _unconfirm(saved)
     repo.save_report(run_id, saved)
 

@@ -334,3 +334,27 @@ def test_prefill_draft_never_calls_ai(
         headers=h,
     ).json()
     assert calls == [] and d["by_ai"] is False and d["warnings"] == []
+
+
+def test_saved_tip_remembers_topic(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """팁을 저장할 때 주제도 기억한다: 보고서를 다시 조립해도 남고, 팁을 빼면 같이 지운다."""
+    h = auth_headers
+    run_id = _run(client, h)
+    d = client.post(
+        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
+        json={"topic_id": "week_unfit_1", "use_ai": False},
+        headers=h,
+    ).json()
+    put = client.put(
+        f"/api/b2/runs/{run_id}/tip", json={"tip": d["text"], "topic_id": "week_unfit_1"}, headers=h
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["topic_id"] == "week_unfit_1"
+    client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h)
+    got = client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()
+    assert got["topic_id"] == "week_unfit_1" and got["tip"] == d["text"]
+
+    client.put(
+        f"/api/b2/runs/{run_id}/tip", json={"tip": None, "topic_id": "week_unfit_1"}, headers=h
+    )
+    assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["topic_id"] is None

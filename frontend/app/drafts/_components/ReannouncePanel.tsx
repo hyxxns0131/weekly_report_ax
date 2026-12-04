@@ -3,21 +3,47 @@
 // - 새 개정이 없는 주: 법령 섹션에 재안내 글만 들어간다.
 // - 새 개정이 있는 주: 개정 목록 아래에 후순위로 붙는다 ("이전에 안내드린 개정 사항도 다시 안내드립니다").
 // - 저장·빼기 뒤에는 부모(page.tsx)가 보고서를 다시 조립한다.
+// - [재안내할 법령 고르기]: 수집·선별 '이번 주 항목 확인하기'(LSH)의 기간 밖 법령 카드에서 [재안내 허용하기]를 누른 지난 개정을 고르면
+//   과거 메일 모양 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)이 글상자에 들어간다 (b1 #96).
+//   조문 원문은 [원문 보기]로 화면에서만 보고 메일에는 넣지 않는다 (과거 메일에 원문 없음, 12/4 KHW).
 import { useEffect, useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { getReannounce, setReannounce } from "../../../lib/api/b2/report";
+import { getReannounce, getReannounceOptions, setReannounce } from "../../../lib/api/b2/report";
+import type { ReannounceOption } from "../../../lib/types/b2";
 
 const TEXT = {
   title: "법령 재안내",
   help:
-    "지난 개정을 다시 알리고 싶을 때 씁니다. 새 개정이 없는 주에는 법령 섹션에 이 글만, 새 개정이 있는 주에는 개정 목록 아래에 붙습니다. 고시명·번호·조항·시행일·출처 링크를 함께 적고, 실제 메일처럼 마지막에 \"# 요약 :\" 한 줄로 바뀐 점을 정리해 주세요.",
+    "지난 개정을 다시 알리고 싶을 때 씁니다. 새 개정이 없는 주에는 법령 섹션에 이 글만, 새 개정이 있는 주에는 개정 목록 아래에 붙습니다. 맨 앞 안내 문장(\"이번 주는 … 다시 안내드립니다.\")은 보고서가 붙여 줍니다. 아래에서 법령을 고르면 글이 채워지고, 1. 대상 제품·2. 조건은 원문을 보고 직접 채워 주세요.",
   placeholder:
-    "예)\n이전에 안내드린 「○○ 고시」(제2026-00호, 시행 2026-00-00)의 개정 사항을 다시 안내드립니다.\n1. 대상 제품: …\n2. 조건: …\n# 요약 : 기존에는 … 이번 개정으로 … 하셔야 합니다.\n출처: https://…",
+    "예)\n# 「○○ 고시」 일부개정 (제2026-00호 · 공포·고시 2026-00-00 · 시행 2026-00-00)\n1. 대상 제품: …\n2. 조건: …\n# 요약 : 기존에는 … 이번 개정으로 … 하셔야 합니다.\n출처: https://…",
+  pick: "재안내할 법령 고르기",
+  // 고르기는 글상자에만 넣는다. 보고서에는 [보고서에 반영]을 눌러야 들어간다 (12/4 KHW: "이미 넣음"이 헷갈림)
+  pickedSaved: "(보고서에 반영됨)",
+  pickedDraft: "(글상자에 있음 · 반영 전)",
+  savedTag: "보고서에 반영됨",
+  draftTag: "반영 전",
+  noOptions:
+    "고를 수 있는 법령이 없어요. 수집·선별 → '이번 주 항목 확인하기'에서 보고 기간 밖 법령 카드의 [재안내 허용하기]를 누르면 여기에 나와요. (이번 주 기간 안의 법령은 새 개정으로 이미 메일에 들어가서 재안내 대상이 아니에요.) 직접 써도 됩니다.",
+  optionsFailed: "재안내할 법령 목록을 불러오지 못했어요. 직접 써도 됩니다",
+  inText: "이 글에 들어간 법령",
+  showArticles: "원문 보기",
+  hideArticles: "원문 닫기",
+  noArticles: "원문 없음",
+  articlesNote: "원문은 화면에서만 보여요. 메일에는 들어가지 않아요.",
+  aiUsed: "AI 요약 · 확인 필요",
+  aiUsedTitle: "담당자가 확인한 요지가 없어 AI 발췌를 넣었어요. 원문과 맞춰 본 뒤 \"# 요약\"을 고쳐 주세요.",
+  stale: "재안내 허용 목록에 없는 법령 글이 남아 있어요. 허용이 취소됐는지 확인하고, 뺄 법령은 [이 법령 글 빼기]를 눌러 주세요.",
+  staleBadge: (n: number) => `허용 취소된 법령 ${n}건`,
+  staleNote: "메일 초안을 이미 만들었다면, 빼고 난 뒤 초안을 다시 만들거나 초안에서도 직접 지워 주세요.",
+  dropOne: "이 법령 글 빼기",
+  dropped: "그 법령 글을 빼고 보고서에 반영했어요.",
+  checkLeft: "글에 \"확인 필요\"가 남아 있어요. 1. 대상 제품·2. 조건 등을 원문을 보고 채워 주세요.",
   hasNewLaw: "이번 주는 새로 시행된 개정이 있어요. 재안내 글은 개정 목록 아래에 후순위로 붙어요.",
-  save: "보고서에 넣기",
-  clear: "빼기",
-  // [보고서에 넣기]가 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
+  save: "보고서에 반영",
+  clear: "재안내 전체 빼기",
+  // [보고서에 반영]이 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
   saved: "저장됨 · 보고서 '주간 법령 개정 소식'에 들어가 있어요",
   savedUnused: "저장됨 · 보고서 '주간 법령 개정 소식'의 새 개정 목록 아래에 들어가 있어요",
   unsaved: "저장하지 않은 수정이 있습니다",
@@ -44,6 +70,9 @@ export function ReannouncePanel({
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [options, setOptions] = useState<ReannounceOption[] | null>(null); // null = 불러오는 중·실패
+  const [optError, setOptError] = useState<string | null>(null);
+  const [openArticles, setOpenArticles] = useState<string | null>(null); // 원문을 펼친 법령 id
 
   useEffect(() => {
     setLoadError(null);
@@ -58,6 +87,45 @@ export function ReannouncePanel({
         setLoadError(e instanceof Error ? e.message : "");
       });
   }, [runId]);
+
+  useEffect(() => {
+    setOptions(null);
+    setOptError(null);
+    getReannounceOptions(runId)
+      .then(setOptions)
+      .catch((e) => setOptError(e instanceof Error ? e.message : ""));
+  }, [runId]);
+
+  // 글상자에 들어 있는 법령 = 그 법령 글의 첫 줄(# 「법령명」 …)이 글에 있는 것 (저장 뒤 다시 열어도 알아본다)
+  const head = (o: ReannounceOption) => o.text.split("\n")[0];
+  const inText = (options ?? []).filter((o) => text.includes(head(o)));
+  // 보고서에 반영된(저장된) 글에도 있는지
+  const isSaved = (o: ReannounceOption) => !!saved && saved.includes(head(o));
+
+  // 허용 목록에 없는 법령 글(LSH가 [재안내 취소]를 눌렀거나 직접 쓴 글): 고르기 글 첫 줄 모양으로 알아본다.
+  // 목록을 못 불러왔으면(optError) 판단하지 않는다.
+  const heads = new Set((options ?? []).map(head));
+  const stale = options ? text.split("\n").map((l) => l.trim()).filter((l) => isLawHead(l) && !heads.has(l)) : [];
+
+  // 그 법령 묶음(첫 줄 ~ 다음 법령 첫 줄 앞)만 지우고 바로 보고서에 반영한다 (버튼 한 번, 12/4 KHW)
+  async function dropOne(line: string) {
+    const next = removeLawBlock(text, line);
+    setText(next);
+    // 아직 보고서에 반영하지 않은 법령이면 글상자에서만 지운다 (다른 반영 전 수정까지 저장하지 않게)
+    if (!saved?.includes(line)) {
+      setNote(null);
+      return;
+    }
+    await save(next.trim() ? next.trim() : null);
+    setNote((n) => (n === TEXT.done || n === TEXT.removed ? TEXT.dropped : n));
+  }
+
+  function pick(id: string) {
+    const o = options?.find((x) => x.law_id === id);
+    if (!o) return;
+    setText((old) => (old.trim() ? `${old.trimEnd()}\n\n${o.text}` : o.text));
+    setNote(null);
+  }
 
   const dirty = text.trim() !== (saved ?? "");
 
@@ -83,7 +151,8 @@ export function ReannouncePanel({
       <summary>
         {TEXT.title}{" "}
         {saved && !dirty && <Badge tone="success">{hasNewLaw ? TEXT.savedUnused : TEXT.saved}</Badge>}
-        {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
+        {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}{" "}
+        {stale.length > 0 && <Badge tone="danger">{TEXT.staleBadge(stale.length)}</Badge>}
       </summary>
       <p style={{ margin: "8px 0", color: color.muted, fontSize: 13 }}>{TEXT.help}</p>
       {loadError !== null && (
@@ -92,6 +161,23 @@ export function ReannouncePanel({
         </p>
       )}
       {hasNewLaw && <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.hasNewLaw}</p>}
+      {optError !== null ? (
+        <p role="alert" style={{ margin: "0 0 8px", color: color.danger, fontSize: 13 }}>
+          {TEXT.optionsFailed}{optError && ` (${optError})`}
+        </p>
+      ) : options && options.length === 0 ? (
+        <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.noOptions}</p>
+      ) : options ? (
+        <select value="" aria-label={TEXT.pick} disabled={busy} onChange={(e) => pick(e.target.value)}
+          style={{ marginBottom: 8, maxWidth: "100%" }}>
+          <option value="" disabled>{TEXT.pick}</option>
+          {options.map((o) => (
+            <option key={o.law_id} value={o.law_id} disabled={inText.includes(o)}>
+              {o.title}{inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
+            </option>
+          ))}
+        </select>
+      ) : null}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -99,6 +185,49 @@ export function ReannouncePanel({
         placeholder={TEXT.placeholder}
         style={{ display: "block", width: "100%", boxSizing: "border-box", marginBottom: 8 }}
       />
+      {inText.length > 0 && (
+        <div style={{ margin: "0 0 8px", fontSize: 13 }}>
+          <div style={{ color: color.muted, marginBottom: 4 }}>{TEXT.inText}</div>
+          {inText.map((o) => (
+            <div key={o.law_id} style={{ marginBottom: 4 }}>
+              {o.title}{" "}
+              {isSaved(o) ? <Badge tone="success">{TEXT.savedTag}</Badge> : <Badge tone="warning">{TEXT.draftTag}</Badge>}{" "}
+              {o.ai_used && <span title={TEXT.aiUsedTitle}><Badge tone="warning">{TEXT.aiUsed}</Badge></span>}{" "}
+              <button type="button" disabled={!o.articles}
+                onClick={() => setOpenArticles(openArticles === o.law_id ? null : o.law_id)}>
+                {!o.articles ? TEXT.noArticles : openArticles === o.law_id ? TEXT.hideArticles : TEXT.showArticles}
+              </button>{" "}
+              {/* 여러 법령 중 하나만 뺄 때: 그 법령 글만 지우고 바로 보고서에 반영 (12/4 KHW) */}
+              <button type="button" disabled={busy} onClick={() => dropOne(head(o))}>{TEXT.dropOne}</button>
+              {openArticles === o.law_id && o.articles && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ color: color.muted }}>{TEXT.articlesNote}</div>
+                  <pre style={{ whiteSpace: "pre-wrap", maxHeight: 240, overflow: "auto", margin: "4px 0 0", padding: 8,
+                    border: `1px solid ${color.border}`, background: color.frame, fontFamily: "inherit", fontSize: 12 }}>
+                    {o.articles}
+                  </pre>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {stale.length > 0 && (
+        <div role="alert" style={{ margin: "0 0 8px", padding: 8, fontSize: 13, color: color.danger,
+          border: `1px solid ${color.danger}55`, background: "#fdecea" }}>
+          <div>⚠ {TEXT.stale}</div>
+          {stale.map((l) => (
+            <div key={l} style={{ margin: "4px 0 0 12px", color: color.text }}>
+              {l.replace(/^#\s*/, "")}{" "}
+              <button type="button" disabled={busy} onClick={() => dropOne(l)}>{TEXT.dropOne}</button>
+            </div>
+          ))}
+          <div style={{ marginTop: 4, color: color.muted }}>{TEXT.staleNote}</div>
+        </div>
+      )}
+      {text.includes("확인 필요") && (
+        <p role="status" style={{ margin: "0 0 8px", color: color.warning, fontSize: 13 }}>{TEXT.checkLeft}</p>
+      )}
       <button type="button" className="primary" disabled={busy || !text.trim() || !dirty} onClick={() => save(text.trim())}>
         {TEXT.save}
       </button>{" "}
@@ -108,4 +237,19 @@ export function ReannouncePanel({
       {note && <span role="status" style={{ marginLeft: 8, fontSize: 13, color: color.muted }}>{note}</span>}
     </details>
   );
+}
+
+// 고르기 글 첫 줄 모양: "# 「법령명」 … (… · 공포·고시 … · 시행 …)"
+const isLawHead = (line: string) => /^#\s*「[^」]+」.*공포·고시 .*시행 /.test(line);
+
+/** 글에서 그 법령 묶음(첫 줄부터 다음 법령 첫 줄 앞까지, 앞뒤 빈 줄 포함)만 지운다. */
+function removeLawBlock(text: string, head: string): string {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => l.trim() === head);
+  if (at < 0) return text;
+  let end = at + 1;
+  while (end < lines.length && !isLawHead(lines[end].trim())) end += 1;
+  let start = at;
+  while (start > 0 && lines[start - 1].trim() === "") start -= 1;
+  return [...lines.slice(0, start), ...lines.slice(end)].join("\n").trim();
 }

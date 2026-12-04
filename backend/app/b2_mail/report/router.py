@@ -5,8 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_selection
-from app.b2_mail.report import service
+from app.b2_mail.input import B1Unavailable, load_reannounce, load_selection
+from app.b2_mail.report import section2_law, service
 from app.core.auth.deps import current_token
 
 router = APIRouter()
@@ -38,6 +38,21 @@ def put_reannounce(run_id: int, body: ReannounceBody) -> ReannounceBody:
     """새 개정이 없는 주에 섹션 2에 넣을 재안내 글 저장 (비우면 지움). 다시 조립하면 반영."""
     service.set_reannounce(run_id, body.text)
     return body
+
+
+@router.get(
+    "/runs/{run_id}/report/reannounce/options",
+    response_model=list[section2_law.ReannounceOption],
+)
+def get_reannounce_options(
+    run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
+) -> list[section2_law.ReannounceOption]:
+    """재안내 칸 고르기 목록: b1에서 재안내를 허용한 지난 개정을 메일 양식 글로 (B2-01, b1 #96)."""
+    try:
+        rows = load_reannounce(run_id, token, source)
+    except B1Unavailable as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    return [section2_law.reannounce_option(r) for r in rows]
 
 
 class SectionOrderBody(BaseModel):

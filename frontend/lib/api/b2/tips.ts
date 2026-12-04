@@ -12,7 +12,10 @@ export const makeTipDraft = (runId: number, topicId: string, useAi = true) =>
     body: JSON.stringify({ topic_id: topicId, use_ai: useAi }),
   });
 
-export const getTip = (runId: number) => apiFetch<{ tip: string | null }>(`/b2/runs/${runId}/tip`);
+// topic_id: 보고서에 들어간 팁을 만든 주제 (주제 목록에 '보고서에 들어감' 표시). 직접 쓴 글이면 null
+type SavedTip = { tip: string | null; topic_id: string | null };
 
-export const setTip = (runId: number, tip: string | null) =>
-  apiFetch<{ tip: string | null }>(`/b2/runs/${runId}/tip`, { method: "PUT", body: JSON.stringify({ tip }) });
+export const getTip = (runId: number) => apiFetch<SavedTip>(`/b2/runs/${runId}/tip`);
+
+export const setTip = (runId: number, tip: string | null, topicId: string | null = null) =>
+  apiFetch<SavedTip>(`/b2/runs/${runId}/tip`, { method: "PUT", body: JSON.stringify({ tip, topic_id: topicId }) });

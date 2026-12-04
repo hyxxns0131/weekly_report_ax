@@ -212,3 +212,20 @@ def test_escaped_mark_is_literal() -> None:
     rows = _rows(to_html(body))
     assert rows[2].count("<td") == 2 and ">^</td>" in rows[2] and ">&lt;</td>" in rows[2]
     assert "| ^ | < |" in to_plain(body)
+
+
+def test_long_column_gets_width_for_outlook() -> None:
+    """글이 긴 열에만 width를 적는다 (Outlook은 max-width를 무시).
+
+    주소는 "출처"로 재서 넓히지 않는다.
+    """
+    long = "이산화황 기준 초과 검출 및 표시기준 위반으로 부적합 판정을 받은 제품입니다"
+    url = "https://impfood.mfds.go.kr/CFCII02F02/getCntntsDetail?cntntsSn=673383&page=1"
+    rows = _rows(to_html(f"| 국가 | 위반 내역 | 출처 |\n|---|---|---|\n| 중국 | {long} | {url} |"))
+    cells = rows[1].split("<td")[1:]
+    assert 'width="320"' in cells[1]
+    assert "width=" not in cells[0] and "width=" not in cells[2]
+
+
+def test_short_table_has_no_width() -> None:
+    assert "width=" not in to_html("| 가 | 나 |\n|---|---|\n| 짧은 글 | [가공식품] 과자 |")

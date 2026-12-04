@@ -71,3 +71,11 @@ def load_customer_names(token: str | None, source: str = "api") -> dict[str, str
         return {"C001": "A사", "C002": "B사", "C003": "C사"}
     rows: list[dict[str, Any]] = _get("/settings/customers", token)
     return {r["customer_id"]: r["display_name"] for r in rows}
+
+
+def load_reannounce(run_id: int, token: str | None, source: str = "api") -> list[dict[str, Any]]:
+    """LSH 법령 화면에서 [재안내 허용하기]를 누른 지난 개정 (b1 #96). 칸 값 그대로 돌려준다."""
+    if source == "sample":
+        return []
+    rows: list[dict[str, Any]] = _get(f"/runs/{run_id}/law/reannounce", token)
+    return rows

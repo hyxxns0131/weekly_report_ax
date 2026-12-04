@@ -102,3 +102,13 @@ export interface ArchiveState {
   report: ArchiveRecord | null;
   drafts: Record<string, ArchiveRecord>; // 초안 ID → 기록
 }
+
+// 재안내 칸 고르기 목록 한 줄 (b1 #96 재안내 허용 법령 → b2 메일 양식 글)
+export interface ReannounceOption {
+  law_id: string;
+  title: string; // 고르기 목록 이름
+  text: string; // 재안내 칸에 넣을 글 (조문 원문 없음)
+  articles: string | null; // 조문 원문: [원문 보기] 전용, 메일에 넣지 않는다
+  ai_used: boolean; // 확인한 요지가 없어 AI 발췌를 씀 → "확인 필요" 경고
+  source_url: string | null;
+}
