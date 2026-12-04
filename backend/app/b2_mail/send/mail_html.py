@@ -53,13 +53,54 @@ def _link(url: str, word: str) -> str:
     return f'<a href="{html.escape(url)}">{html.escape(word)}</a>'
 
 
+_MASK = re.compile("\x00(\\d+)\x00")  # 떼어 둔 주소 자리표
+
+
+def _mask_urls(text: str) -> tuple[str, list[str]]:
+    """주소를 자리표로 떼어 둔다. 주소 속 ==·**·__는 꾸밈 표시로 읽지 않는다 (12/4 #92 리뷰).
+
+    다만 "==출처 https://a.kr==" 처럼 앞에서 열린 꾸밈이 주소 바로 뒤에서 닫히면,
+    그 닫는 표시는 주소가 아니라 꾸밈으로 본다.
+    """
+    urls: list[str] = []
+    out: list[str] = []
+    pos = 0
+    for m in _URL.finditer(text):
+        url = m.group(0)
+        before = text[pos : m.start()]
+        opened = "".join(out) + before
+        for mark in ("**", "==", "__"):
+            if url.endswith(mark) and _open_count(opened, mark) % 2 == 1:
+                url = url[: -len(mark)]
+                break
+        out.append(before + f"\x00{len(urls)}\x00")
+        urls.append(url)
+        pos = m.start() + len(url)
+    out.append(text[pos:])
+    return "".join(out), urls
+
+
+def _open_count(text: str, mark: str) -> int:
+    """자리표를 뺀 글에서 꾸밈 표시가 몇 번 나왔는지."""
+    return _MASK.sub("", text).count(mark)
+
+
+def _unmask(text: str, urls: list[str]) -> str:
+    return _MASK.sub(lambda m: urls[int(m.group(1))], text)
+
+
 def _inline(text: str) -> str:
-    """이스케이프 + 글 중간 주소는 "출처" 글자 링크 + 형광펜·굵게·밑줄."""
+    """이스케이프 + 글 중간 주소는 "출처" 글자 링크 + 형광펜·굵게·밑줄. 주소 안은 꾸미지 않는다."""
+    masked, urls = _mask_urls(text)
+    return _deco(masked, urls)
+
+
+def _deco(text: str, urls: list[str]) -> str:
     out: list[str] = []
     pos = 0
     for m in _DECO.finditer(text):
-        out.append(_links(text[pos : m.start()]))
-        inner = _inline(m.group(2))
+        out.append(_links(text[pos : m.start()], urls))
+        inner = _deco(m.group(2), urls)
         mark = m.group(1)
         if mark == "==":
             out.append(f'<span style="background:{HIGHLIGHT}">{inner}</span>')
@@ -68,17 +109,17 @@ def _inline(text: str) -> str:
         else:
             out.append(f"<u>{inner}</u>")
         pos = m.end()
-    out.append(_links(text[pos:]))
+    out.append(_links(text[pos:], urls))
     return "".join(out)
 
 
-def _links(text: str) -> str:
-    """이스케이프 + 글 중간 주소는 "출처" 글자 링크."""
+def _links(text: str, urls: list[str]) -> str:
+    """이스케이프 + 떼어 둔 주소 자리는 "출처" 글자 링크."""
     out: list[str] = []
     pos = 0
-    for m in _URL.finditer(text):
+    for m in _MASK.finditer(text):
         out.append(html.escape(text[pos : m.start()]))
-        out.append(_link(m.group(0), LINK_WORD))
+        out.append(_link(urls[int(m.group(1))], LINK_WORD))
         pos = m.end()
     out.append(html.escape(text[pos:]))
     return "".join(out)
@@ -167,11 +208,12 @@ def _text_line(line: str) -> str:
 
 
 def _plain(text: str) -> str:
-    """형광펜·굵게·밑줄 표시(==, **, __)를 뺀 글."""
+    """형광펜·굵게·밑줄 표시(==, **, __)를 뺀 글. 주소 안 글자는 그대로 둔다."""
+    text, urls = _mask_urls(text)
     prev = None
     while prev != text:  # 겹쳐 쓴 표시도 모두 벗긴다
         prev, text = text, _DECO.sub(r"\2", text)
-    return text.replace("====", "")
+    return _unmask(text.replace("====", ""), urls)
 
 
 def to_plain(body: str) -> str:

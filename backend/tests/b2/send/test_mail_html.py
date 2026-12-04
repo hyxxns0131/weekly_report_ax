@@ -112,3 +112,24 @@ def test_same_maker_row_red_text_and_green_head() -> None:
     out = to_html(body)
     assert "background:#e2efda" in out.split("<tr>")[1]
     assert "color:#c00000" in out.split("<tr>")[2]
+
+
+def test_marks_inside_url_are_not_decoration() -> None:
+    """주소 속 ==·**·__는 꾸밈이 아니다: 링크가 잘리거나 칠해지지 않는다 (12/4 #92 리뷰)."""
+    a = "https://example.com/file__name__v2"
+    b = "https://example.com/list?a=b==&c=d=="
+    out = to_html(f"  참고 {a} 와 {b}")
+    assert f'<a href="{a}">' in out
+    assert f'<a href="{b.replace("&", "&amp;")}">' in out
+    assert "<u>" not in out and "background:#ffff00" not in out
+    assert to_plain(f"참고 {a} 와 {b}") == f"참고 {a} 와 {b}"
+
+
+def test_decoration_around_url_still_works() -> None:
+    """꾸밈이 주소를 감싸면(주소 바로 뒤에서 닫힘) 꾸밈으로 본다."""
+    out = to_html("  ==출처 https://example.com/a== 와 **https://example.com/b**")
+    assert '<span style="background:#ffff00">출처 <a href="https://example.com/a">' in out
+    assert '<b><a href="https://example.com/b">' in out
+    assert to_plain("==보기 https://example.com/a==") == "보기 https://example.com/a"
+    # 앞에서 열린 꾸밈이 없으면 주소 끝 ==는 주소다
+    assert to_plain("토큰 https://example.com/?t=ab==") == "토큰 https://example.com/?t=ab=="

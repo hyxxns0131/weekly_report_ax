@@ -17,7 +17,6 @@ import { buildReport, getReportReady } from "../../lib/api/b2/report";
 import { getArchive, getSendInfo } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SendInfo } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
-import { AiUseBadge } from "./_components/AiUseBadge";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
 import { DraftView } from "./_components/DraftView";
@@ -320,7 +319,7 @@ function StepBody({ run }: { run: Run }) {
 }
 
 export default function DraftsPage() {
-  return <RunGate title={TEXT.title} aside={<AiUseBadge />}>
+  return <RunGate title={TEXT.title}>
       {(run) => (
         <Suspense fallback={null}>
           <StepBody run={run} />
