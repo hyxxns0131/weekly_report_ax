@@ -11,6 +11,15 @@ export const getLaw = (runId: number) => apiFetch<LawChange[]>(`/b1/runs/${runId
 export const saveLaw = (lawId: string, patch: { final_summary?: string; related_food_types?: string[] }) =>
   apiFetch<LawChange>(`/b1/law/${encodeURIComponent(lawId)}`, { method: "PATCH", body: JSON.stringify(patch) });
 
+// 기간 밖 법령 재안내 허용 (12-04). 허용한 것만 메일 탭 재안내 고르기 목록에 나온다.
+export const getReannounceAllowed = (runId: number) =>
+  apiFetch<{ allowed_ids: string[] }>(`/b1/runs/${runId}/law/reannounce/allowed`);
+export const setReannounceAllowed = (runId: number, lawId: string, allowed: boolean) =>
+  apiFetch<{ allowed_ids: string[] }>(`/b1/runs/${runId}/law/${encodeURIComponent(lawId)}/reannounce`, {
+    method: "PUT",
+    body: JSON.stringify({ allowed }),
+  });
+
 // 법령·식약처 공문 AI 요약 {law id 또는 원문 항목 id: 요약}. GET은 저장된 것만, POST는 없는 것만 만든다(시간 걸림).
 export const getSummaries = (runId: number) => apiFetch<Record<string, AiSummary>>(`/b1/runs/${runId}/summaries`);
 export const buildSummaries = (runId: number) =>
