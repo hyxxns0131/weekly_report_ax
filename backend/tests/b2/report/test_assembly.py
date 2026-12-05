@@ -82,7 +82,7 @@ def test_mail_drafts_have_no_check_list(client: TestClient, auth_headers: dict[s
         assert not any(w in body for w in CHECK_WORDS)
         assert "샘플 쌀과자" not in body  # 검토 필요 항목은 어떤 메일에도 없다
     a = customer.body(out, "C001")  # A사: 부적합만 → 검사지시 섹션 없음, 법령은 2번
-    assert "B사" not in a and "2. 주간 법령 개정 소식" in a and "(부적합일자 :" not in a
+    assert "B사" not in a and "2. 주간 법령 개정 소식" in a and "(부적합일자 :" in a
     assert "통관단계 검사지시" not in a
 
 

@@ -10,8 +10,20 @@ GOOD = "가상 표시 조건 안내\n시험성적서를 함께 제출합니다.\
 def test_tip_with_basis_goes_in() -> None:
     text = s3.render(GOOD)
     assert text.startswith("   매주 검역 관련하여 참고하시면 좋은 정보들을 안내 드립니다.")
-    assert "   - 가상 표시 조건 안내\n     시험성적서를 함께 제출합니다.\n     근거:" in text
+    # 과거 메일 9·10번: 소개 문장 뒤 빈 줄, 앞에 "- " 없이 담당자 글 그대로
+    assert (
+        "안내 드립니다.\n\n   가상 표시 조건 안내\n   시험성적서를 함께 제출합니다.\n   근거:"
+        in text
+    )
     assert s3.check_lines(GOOD) == []
+
+
+def test_tip_keeps_blank_lines_between_paragraphs() -> None:
+    """문단 사이 빈 줄은 하나만 남기고, 앞에 "- "를 붙이지 않는다."""
+    tip = "1) 첫째 안내\n\n\n2) 둘째 안내\n근거: https://example.com/x"
+    text = s3.render(tip)
+    assert "   1) 첫째 안내\n\n   2) 둘째 안내\n   근거:" in text
+    assert "- 1)" not in text
 
 
 def test_tip_without_link_or_basis_line_is_left_out() -> None:

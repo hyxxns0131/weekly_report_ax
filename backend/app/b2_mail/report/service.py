@@ -54,6 +54,11 @@ def section_order(order: list[str] | None, cfg: dict[str, Any] | None = None) ->
     return [first, *out]
 
 
+def unfit_suffix(cfg: dict[str, Any], start: date, end: date) -> dict[str, str]:
+    """부적합 섹션 제목 뒤 " (부적합일자 : M/D~M/D)" (담당자용·고객사 메일 공통)."""
+    return {"unfit": cfg["section1_period"].format(start=_mmdd(start), end=_mmdd(end))}
+
+
 def compose(
     bodies: dict[str, str],
     order: list[str],
@@ -182,11 +187,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     order = section_order(saved.get("section_order"), cfg)
     items = report.section1_items
     bodies, present = _bodies(report, names, cfg, reannounce)
-    suffix = {
-        "unfit": cfg["section1_period"].format(
-            start=_mmdd(ws.period_start), end=_mmdd(ws.period_end)
-        )
-    }
+    suffix = unfit_suffix(cfg, ws.period_start, ws.period_end)
     checks = [
         section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
         section2_law.check_lines(

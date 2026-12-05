@@ -18,7 +18,7 @@
 from typing import Any
 
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
-from app.b2_mail.report.service import ReportOut, compose, config, section_order
+from app.b2_mail.report.service import ReportOut, compose, config, section_order, unfit_suffix
 from app.core.schema import MailDraft, SelectedItem
 
 
@@ -85,7 +85,10 @@ def body(
     }
     if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
         bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
-    sections = compose(bodies, out.section_order or section_order(None, rcfg), rcfg)
+    order = out.section_order or section_order(None, rcfg)
+    # 부적합 기간도 담당자용처럼 제목 뒤에 붙인다: 어느 주 자료인지 고객사도 알 수 있게 (12/5)
+    period = unfit_suffix(rcfg, out.report.period_start, out.report.period_end)
+    sections = compose(bodies, order, rcfg, period)
     # 인사·맺음말·끝 안내 문장은 넣지 않는다 (Gmail 명함이 붙인다, 과거 메일에 없음)
     return "\n\n".join([m["intro"], sections])
 

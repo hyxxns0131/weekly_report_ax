@@ -31,30 +31,35 @@ def _check(changes: list[LawChange], period: tuple[date, date], re: str | None =
 def test_item_has_all_fields_from_input() -> None:
     changes, _ = _sample()
     text = s2.render(changes)
-    assert "「[가상] 수입식품등 검사 관련 고시」 일부개정 (가상 제2026-00호)" in text
-    assert "공포·고시 2026-11-10 · 시행 2026-11-17" in text
-    assert "주요 개정 조항: [가상] 제0조(검사 방법)" in text
-    assert "관련 식품유형: 소스, 과자" in text
+    # 과거 메일 모양: 소개 문장 → "# 「고시명」 …" 제목 줄 → 내용 (12/5 대조)
+    assert text.startswith("   주간 검역 관련 법령의 개정 소식을 안내 드립니다.\n\n   # ")
+    assert (
+        "   # 「[가상] 수입식품등 검사 관련 고시」 일부개정 "
+        "(가상 제2026-00호 · 공포·고시 2026-11-10 · 시행 2026-11-17)"
+    ) in text
+    assert (
+        "주요 개정 조항" not in text and "제0조(검사 방법)" not in text
+    )  # 조문 원문은 메일에 없음
+    assert "   관련 식품유형: 소스, 과자" in text
     assert "출처: https://example.com/sample/law/1" in text
 
 
 def test_multiline_summary_and_articles_stay_indented() -> None:
-    """[확인]한 AI 요지·조문 원문이 여러 줄이어도 둘째 줄부터 맨 앞에 붙지 않는다 (12/3 #91)."""
+    """[확인]한 AI 요지가 여러 줄이어도 둘째 줄부터 맨 앞에 붙지 않는다 (12/3 #91)."""
     changes, _ = _sample()
     changes[0].final_summary = "- 첫째 바뀜\n\n- 둘째 바뀜\n- 셋째 할 일"
     changes[0].articles = "제1조 개정\n제2조 신설"
     text = s2.render(changes)
     assert (
-        "     주요 개정 조항:\n       제1조 개정\n       제2조 신설\n"
-        "     주요 내용:\n       - 첫째 바뀜\n       - 둘째 바뀜\n       - 셋째 할 일\n"
-        "     관련 식품유형:"
+        "   주요 내용:\n     - 첫째 바뀜\n     - 둘째 바뀜\n     - 셋째 할 일\n   관련 식품유형:"
     ) in text
+    assert "제1조 개정" not in text  # 조문 원문은 메일에 넣지 않는다 (12/5)
     body_lines = [ln for ln in text.splitlines() if ln.strip()]
     assert all(ln.startswith("   ") for ln in body_lines)  # 맨 앞에 붙은 줄이 없다
 
     from app.b2_mail.send.mail_html import to_html
 
-    assert "&nbsp;" * 7 + "- 둘째 바뀜<br>" in to_html(text)  # 복사·미리보기에서도 들여쓰기 유지
+    assert "&nbsp;" * 5 + "- 둘째 바뀜<br>" in to_html(text)  # 복사·미리보기에서도 들여쓰기 유지
 
 
 def test_final_summary_first_and_unconfirmed_listed() -> None:
@@ -71,8 +76,7 @@ def test_blank_fields_and_window_and_mismatch() -> None:
     _, period = _sample()
     c = LawChange(id="law:x", crosscheck=Crosscheck.api_only, final_summary="요약")
     text = s2.render([c])
-    assert "「확인 필요」 확인 필요 (확인 필요)" in text
-    assert "공포·고시 확인 필요 · 시행 확인 필요" in text
+    assert "# 「확인 필요」 확인 필요 (확인 필요 · 공포·고시 확인 필요 · 시행 확인 필요)" in text
     check = _check([c], period)
     assert "대조 불일치 (1건)" in check
     assert "보고 기간 밖인 개정 (1건)" in check

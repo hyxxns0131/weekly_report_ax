@@ -7,6 +7,7 @@ from app.core.schema import WeeklySelection
 NUM = re.compile(r"\d+(?:[.,]\d+)?")
 # 링크 안 숫자는 주소 일부라 검출값·날짜·고시번호가 아니다 (7-6 검사 대상 아님).
 URL = re.compile(r"https?://\S+")
+ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
 MISSING_SOURCE = "출처 누락"
 OTHER_CUSTOMER = "다른 고객사명 포함"
@@ -24,7 +25,9 @@ def corpus(ws: WeeklySelection) -> str:
             parts += [str(v) for v in i.extracted.model_dump().values() if v]
     for c in ws.law_changes:
         parts += [str(v) for v in c.model_dump().values() if v]
-    return "\n".join(parts)
+    text = "\n".join(parts)
+    # 메일은 날짜를 과거 메일 모양 "2026.11.23."로 쓴다 (검사기간). 같은 날짜라 원문 숫자로 본다.
+    return text + "\n" + ISO_DATE.sub(r"\1.\2.\3.", text)
 
 
 def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> list[str]:
