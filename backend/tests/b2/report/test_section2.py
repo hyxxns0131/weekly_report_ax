@@ -87,8 +87,10 @@ def test_empty_week_and_reannounce() -> None:
     assert "재안내 글을 입력해 주세요" in _check([], period)
 
     text = s2.render([], reannounce="「가상 고시」 재안내 내용\n출처: 링크")
-    assert text.startswith("   이번 주는 새로 시행된")
-    assert "이전에 안내드린 개정 사항을 다시 안내드립니다." in text
+    # 직접 쓴 글(고르기 법령 없음)이면 과거 메일 4번 문장
+    assert text.startswith(
+        "   이번 주는 관련 법령의 개정이 없어, 이전에 안내드린 중요한 내용을 재안내드립니다."
+    )
     assert "   「가상 고시」 재안내 내용\n   출처: 링크" in text
     assert _check([], period, "재안내 글") == ""
 
