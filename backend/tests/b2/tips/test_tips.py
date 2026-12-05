@@ -306,12 +306,27 @@ def test_suggest_fixed_first_then_week() -> None:
     week, fixed = week_topics(_ws()), fixed_topics()
     assert week  # 이번 주 부적합 주제가 있어도
     assert suggest(7, week, fixed) == suggest(7, [], fixed)  # 고정 주제를 고른다
-    # 고정 주제 10개를 실행 번호 순서로 돌아가며 (11번째 실행은 다시 처음)
+    # 고정 주제 10개를 주 번호 순서로 돌아가며 (11번째 실행은 다시 처음)
     ids = [t.id for t in fixed]
     assert [suggest(n, week, fixed) for n in range(1, 12)] == [*ids, ids[0]]
     assert suggest(5, week, fixed) == "plant_quarantine"
     assert suggest(1, week, []) == "week_unfit_1"  # 고정 주제가 없을 때만 이번 주 주제
     assert suggest(1, [], []) is None
+
+
+def test_suggest_same_week_same_topic(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """#105 리뷰: 같은 주에 실행을 다시 만들어도 추천 주제는 같고, 다음 주는 다음 주제."""
+    h = auth_headers
+
+    def suggested(ref: str) -> str:
+        rid = client.post("/api/core/runs", json={"reference_date": ref}, headers=h).json()["id"]
+        res = client.get(f"/api/b2/runs/{rid}/tips/topics?source=sample", headers=h).json()
+        return str(res["suggested_id"])
+
+    ids = [t.id for t in fixed_topics()]
+    first = suggested("2026-11-25")
+    assert suggested("2026-11-26") == first  # 같은 보고 주, 실행 번호만 다름
+    assert suggested("2026-12-02") == ids[(ids.index(first) + 1) % len(ids)]  # 다음 주
 
 
 def test_no_tip_week_drops_tip_section(client: TestClient, auth_headers: dict[str, str]) -> None:
