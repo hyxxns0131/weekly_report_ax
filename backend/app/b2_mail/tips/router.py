@@ -36,10 +36,15 @@ class TipBody(BaseModel):
 
 
 def suggest(run_id: int, week: list[Topic], fixed: list[Topic]) -> str | None:
-    """부적합 주제 먼저. 없으면 고정 주제를 실행 번호 순서로 돌아가며 하나 (KHW 결정 11/30)."""
-    if week:
-        return week[0].id  # week_topics는 부적합 → 검사지시 순서
-    return fixed[(run_id - 1) % len(fixed)].id if fixed else None
+    """고정 주제(일반 검역 지식)를 실행 번호 순서로 하나. 고정 주제가 없을 때만 이번 주 주제.
+
+    12/5 KHW 결정: 과거 메일 10통의 팁은 모두 그 주 부적합을 다시 설명하지 않는 독립된 일반
+    지식이었다(GLUTEN FREE·검사기관·정밀검사 면제 등). 이번 주 주제는 목록에서 고를 수 있게 남긴다.
+    (11/30 "부적합 주제 먼저"를 바꿈)
+    """
+    if fixed:
+        return fixed[(run_id - 1) % len(fixed)].id
+    return week[0].id if week else None
 
 
 def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
@@ -48,7 +53,7 @@ def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
         week = week_topics(load_selection(run_id, token, source))
     except B1Unavailable as e:
         return TopicsOut(topics=fixed, suggested_id=suggest(run_id, [], fixed), week_error=str(e))
-    return TopicsOut(topics=[*week, *fixed], suggested_id=suggest(run_id, week, fixed))
+    return TopicsOut(topics=[*fixed, *week], suggested_id=suggest(run_id, week, fixed))
 
 
 @router.get("/runs/{run_id}/tips/topics", response_model=TopicsOut)

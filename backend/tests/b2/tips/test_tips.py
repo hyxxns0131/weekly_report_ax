@@ -226,9 +226,10 @@ def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str
     run_id = _run(client, h)
     res = client.get(f"/api/b2/runs/{run_id}/tips/topics?source=sample", headers=h).json()
     assert res["week_error"] is None
-    assert res["suggested_id"] == "week_unfit_1"  # 부적합 주제 먼저
+    fixed_ids = [t.id for t in fixed_topics()]
+    assert res["suggested_id"] in fixed_ids  # 고정 주제 먼저 (12/5)
     ids = [t["id"] for t in res["topics"]]
-    assert ids[0] == "week_unfit_1" and "same_vessel" in ids
+    assert ids[: len(fixed_ids)] == fixed_ids and "week_unfit_1" in ids  # 이번 주 주제도 남음
 
     d = client.post(
         f"/api/b2/runs/{run_id}/tips/draft?source=sample",
@@ -292,21 +293,22 @@ def test_api_topics_without_b1_gives_fixed_only(
     assert res["suggested_id"] in [t["id"] for t in res["topics"]]
 
 
-def test_suggest_unfit_first_then_rotate_fixed() -> None:
+def test_suggest_fixed_first_then_week() -> None:
+    """12/5: 과거 메일 팁은 모두 일반 지식 → 부적합이 있는 주에도 고정 주제를 돌아가며 추천."""
     from app.b2_mail.tips.router import suggest
 
     week, fixed = week_topics(_ws()), fixed_topics()
-    assert suggest(7, week, fixed) == "week_unfit_1"
-    inspection_only = [t for t in week if t.id.startswith("week_inspection_")]
-    assert suggest(7, inspection_only, fixed) == inspection_only[0].id
-    # 부적합·검사지시가 없는 주: 고정 주제 4개를 실행 번호 순서로 돌아가며
-    assert [suggest(n, [], fixed) for n in range(1, 6)] == [
+    assert week  # 이번 주 부적합 주제가 있어도
+    assert suggest(7, week, fixed) == suggest(7, [], fixed)  # 고정 주제를 고른다
+    # 고정 주제 4개를 실행 번호 순서로 돌아가며
+    assert [suggest(n, week, fixed) for n in range(1, 6)] == [
         "same_vessel",
         "japan_radiation",
         "labeling_claims",
         "documents",
         "same_vessel",
     ]
+    assert suggest(1, week, []) == "week_unfit_1"  # 고정 주제가 없을 때만 이번 주 주제
     assert suggest(1, [], []) is None
 
 
