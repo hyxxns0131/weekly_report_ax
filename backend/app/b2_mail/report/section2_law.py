@@ -1,7 +1,8 @@
 """섹션 2 법령 개정 요약 (DESIGN.md 10-1, RULES.md 11-3).
 
-- 항목마다: 법령·고시명, 구분, 번호, 공포·고시일, 시행일, 주요 개정 조항, 개정 요지,
-  관련 식품유형, 출처.
+- 새 개정이 있으면 소개 문장("주간 검역 관련 법령의 개정 소식을 안내 드립니다.", 과거 메일) 뒤에
+  항목마다 "# 「법령·고시명」 구분 (번호 · 공포·고시일 · 시행일)" 제목 줄, 주요 내용(개정 요지),
+  관련 식품유형, 출처. 조문 원문(주요 개정 조항)은 메일에 넣지 않는다(과거 메일에 없음, 12/5 대조).
 - 법령명·번호·날짜·조항은 입력(b1, 원문) 값만 쓰고, 빈 칸은 "확인 필요".
 - 개정 요지는 담당자 수정본(final_summary)이 있으면 그것을, 없으면 AI 요약을 쓴다.
 - b1이 "새로 시행된 개정, 이미 보고한 것 제외"로 거른 목록은 본문에 모두 넣는다(누락 방지).
@@ -31,6 +32,24 @@ def _v(x: object) -> str:
     return str(x) if x not in (None, "") else MISSING
 
 
+ISO_DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def day(x: object) -> str:
+    """메일에 쓰는 날짜: 2026-11-27 → "2026.11.27." (최신 과거 메일 9번 모양, 12/5 대조).
+
+    날짜 모양이 아니면 그대로, 없으면 "확인 필요". 화면 전용 확인 목록은 그대로 둔다.
+    """
+    v = _v(x)
+    m = ISO_DAY.match(v)
+    return f"{m.group(1)}.{m.group(2)}.{m.group(3)}." if m else v
+
+
+def same_day(text: str) -> str:
+    """글 속 "2026-11-27"을 모두 "2026.11.27."로 (비교용, 화면 ReannouncePanel의 sameDay와 같게)."""
+    return re.sub(r"(\d{4})-(\d{2})-(\d{2})", r"\1.\2.\3.", text)
+
+
 def _text() -> dict[str, Any]:
     from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
@@ -43,27 +62,27 @@ def summary_of(c: LawChange) -> str | None:
 
 
 def _field(label: str, value: object) -> str:
-    """'     이름: 값' 한 칸. 값이 여러 줄이면 이름 아래에 한 단 더 들여 줄마다 쓴다.
+    """'   이름: 값' 한 칸. 값이 여러 줄이면 이름 아래에 한 단 더 들여 줄마다 쓴다.
 
     담당자가 [확인]한 AI 요지("- …\\n- …")나 조문 원문은 여러 줄이라, 그대로 이으면 둘째 줄부터
     맨 앞에 붙어 메일 모양이 깨진다(12/3 #91 연동 확인). 빈 줄은 뺀다.
     """
     rows = [r.strip() for r in _v(value).splitlines() if r.strip()]
     if len(rows) <= 1:
-        return f"     {label}: {rows[0] if rows else MISSING}"
-    return "\n".join([f"     {label}:", *(f"       {r}" for r in rows)])
+        return f"   {label}: {rows[0] if rows else MISSING}"
+    return "\n".join([f"   {label}:", *(f"     {r}" for r in rows)])
 
 
 def line(c: LawChange) -> str:
+    """새 개정 한 건 (과거 메일 모양: "# 「고시명」 …" 제목 줄 → 내용). 조문 원문은 넣지 않는다."""
     foods = ", ".join(c.related_food_types) or MISSING
     return "\n".join(
         [
-            f"   - 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)})",
-            f"     공포·고시 {_v(c.promulgated_at)} · 시행 {_v(c.effective_at)}",
-            _field("주요 개정 조항", c.articles),
+            f"   # 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)} · "
+            f"공포·고시 {day(c.promulgated_at)} · 시행 {day(c.effective_at)})",
             _field("주요 내용", summary_of(c)),
-            f"     관련 식품유형: {foods}",
-            f"     출처: {_v(c.source_url)}",
+            f"   관련 식품유형: {foods}",
+            f"   출처: {_v(c.source_url)}",
         ]
     )
 
@@ -136,7 +155,8 @@ def check_lines(
         [_short(c) for c in changes if _out_of_window(c, period, int(t["lookback_days"]))],
     )
     if reannounce and allowed_heads is not None:
-        stale = [h for h in law_heads(reannounce) if h not in allowed_heads]
+        # 날짜 모양을 맞춰 비교한다: #101 전에 저장한 글은 "2026-11-27" 모양이다 (#101 리뷰)
+        stale = [h for h in law_heads(reannounce) if same_day(h) not in allowed_heads]
         out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
@@ -163,7 +183,7 @@ def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     t = _text()
     again = [f"   {ln}" for ln in reannounce.splitlines()] if reannounce else []
     if changes:
-        body = [line(c) for c in changes]
+        body = [f"   {t['law_intro']}", "", "\n\n".join(line(c) for c in changes)]
         if again:
             body += ["", f"   ■ {t['reannounce_extra_title']}", *again]
     elif again:
@@ -212,7 +232,7 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     head = t["reannounce_summary"]
     lines = [
         f"# 「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
-        f"공포·고시 {_v(_s(raw, 'promulgated_at'))} · 시행 {_v(_s(raw, 'effective_at'))})",
+        f"공포·고시 {day(_s(raw, 'promulgated_at'))} · 시행 {day(_s(raw, 'effective_at'))})",
         *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
         f"=={head} : {rows[0]}==" if len(rows) == 1 else f"=={head} :==",
         *(f"  =={r}==" for r in (rows if len(rows) > 1 else [])),

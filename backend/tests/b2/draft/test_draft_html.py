@@ -2,6 +2,8 @@
 
 from fastapi.testclient import TestClient
 
+from app.b2_mail.send import mail_html
+
 
 def _first_draft(client: TestClient, h: dict[str, str]) -> dict[str, object]:
     run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()[
@@ -20,7 +22,8 @@ def test_html_uses_saved_body_and_word_links(
     res = client.post(f"/api/b2/drafts/{d['id']}/html", json={}, headers=auth_headers)
     assert res.status_code == 200, res.text
     out = res.json()
-    assert out["text"] == d["ai_body"]  # 고친 본문이 없으면 AI 본문
+    # 고친 본문이 없으면 AI 본문 (글 복사본은 꾸밈 기호 __ 등을 뺀다)
+    assert out["text"] == mail_html.to_plain(d["ai_body"])
     assert "<table" in out["html"]
     assert ">출처</a>" in out["html"] and ">https://" not in out["html"]
 

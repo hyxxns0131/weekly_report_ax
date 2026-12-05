@@ -74,7 +74,9 @@ def test_each_customer_gets_own_mail(
     # C사는 같은 제조사 건(Ocean Foods)만 받는다
     c = mails["C003"]["ai_body"]
     assert "Ocean Foods" in c
-    assert c.startswith("이번 주 귀사") and "\n\n1. 수입식품 부적합 내역\n" in c  # 부적합이 1번
+    assert (
+        c.startswith("이번 주 귀사") and "\n\n1. 수입식품 부적합 내역 (부적합일자 :" in c
+    )  # 부적합이 1번, 기간도
     assert c.index("1. 수입식품") < c.index(". 주간 법령")
 
 

@@ -13,6 +13,7 @@
 """
 
 import re
+from datetime import date
 from typing import Any
 
 from app.core.schema import Category, Confidence, CustomerMatch, Label, MatchRule, SelectedItem
@@ -212,7 +213,7 @@ def open_period(item: SelectedItem) -> bool:
 
 
 def period_text(item: SelectedItem) -> str:
-    """검사기간 (과거 메일 표기). 날짜는 원문(추출) 값만 쓴다.
+    """검사기간 (과거 메일 9번 표기 "2026.11.23.~2026.12.31."). 날짜는 원문(추출) 값만 쓴다.
 
     시작·끝 모두 → "시작 ~ 끝" / 시작만 → "시작 ~ 별도 해제 시까지"
     / 끝만 → "확인 필요 ~ 끝" / 둘 다 없음 → "별도 해제 시 까지 (매 수입건 마다)".
@@ -222,8 +223,13 @@ def period_text(item: SelectedItem) -> str:
     if e is None or open_period(item):
         return str(t["period_open"])
     if e.period_start and not e.period_end:
-        return str(t["period_until"]).format(start=e.period_start)
-    return f"{_v(e.period_start)} ~ {_v(e.period_end)}"
+        return str(t["period_until"]).format(start=_dot(e.period_start))
+    return f"{_dot(e.period_start)}~{_dot(e.period_end)}"
+
+
+def _dot(d: date | None) -> str:
+    """2026-11-23 → "2026.11.23." (과거 메일 모양). 없으면 "확인 필요"."""
+    return f"{d.year}.{d.month:02d}.{d.day:02d}." if d else MISSING
 
 
 def _insp_customers(item: SelectedItem, names: dict[str, str]) -> str:
@@ -359,7 +365,9 @@ def render_unfit(
             return ""
         return "\n".join(_unfit_table(_sorted(unfit, customer_id), names, False, customer_id))
     related = body_unfit(items)
-    out = [*(f"  {s}" for s in t["intro"]), f"  {t['source_unfit']}"]
+    # 섹션 맨 위 "출처: 정보마루 …" 줄은 쓰지 않는다
+    # (과거 메일에 없고 행마다 출처 링크가 있다, 12/5 대조)
+    out = [f"  {s}" for s in t["intro"]]
     out += _unfit_table(related, names, True) if related else [f"   {empty}"]
     return "\n".join(out)
 
@@ -376,7 +384,7 @@ def render_inspection(
     group = body_inspection(items) if show_customers else _sorted(insp)
     if not group:
         return ""
-    out = [f"  {t['intro']}", f"  {t['source']}"]
+    out = [f"  {t['intro']}"]  # 출처는 건마다 (섹션 맨 위 출처 줄은 과거 메일에 없음)
     for i in group:
         out += ["", *_inspection_block(i, names, show_customers)]
     out += ["", *(f"  {s}" for s in t["footer"])]

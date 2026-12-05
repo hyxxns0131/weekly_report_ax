@@ -56,12 +56,12 @@ def test_inspection_is_own_section_like_past_mails() -> None:
     """검사지시: 과거 메일처럼 소개 / # 제목 / 1) 기간 / 2) 대상 표 / 3) 관련화주 / 끝 문장 2개."""
     items, names = _sample()
     body = s1.render_inspection(s1.pick(items), names)
-    assert body.startswith(
-        "  수입 검역 시 검사 정보가 있어 안내드립니다.\n  출처: 수입식품정보마루"
-    )
+    # 섹션 맨 위 출처 줄은 없다 (과거 메일, 12/5 대조) — 출처는 건마다
+    assert body.startswith("  수입 검역 시 검사 정보가 있어 안내드립니다.\n\n   # ")
+    assert "수입식품정보마루" not in body
     assert (
         "   # [가상] 통관단계 검사지시\n"
-        "     1) 검사기간 : 2026-11-20 ~ 2027-02-19\n"
+        "     1) 검사기간 : 2026.11.20.~2027.02.19.\n"
         "     2) 검사 대상 및 항목\n"
         "     | 원산지 | 대상식품 | 검사항목 |\n"
         "     |---|---|---|\n"
@@ -80,14 +80,14 @@ def test_inspection_period_wording() -> None:
     items, names = _sample()
     item = _item(items, "inspection-1")
     assert item.extracted is not None
-    assert s1.period_text(item) == "2026-11-20 ~ 2027-02-19"
+    assert s1.period_text(item) == "2026.11.20.~2027.02.19."  # 과거 메일 9번 모양
     item.extracted.period_end = None
-    assert s1.period_text(item) == "2026-11-20 ~ 별도 해제 시까지"
+    assert s1.period_text(item) == "2026.11.20.~별도 해제 시까지"
     item.extracted.period_start = None
     assert s1.period_text(item) == "별도 해제 시 까지 (매 수입건 마다)"
     assert s1.open_period(item)
     item.extracted.period_end = date(2026, 12, 31)
-    assert s1.period_text(item) == "확인 필요 ~ 2026-12-31"  # 시작일은 만들지 않는다
+    assert s1.period_text(item) == "확인 필요~2026.12.31."  # 시작일은 만들지 않는다
 
 
 def test_open_period_uses_standard_wording_without_check_line() -> None:
@@ -187,9 +187,8 @@ def test_confirmed_and_pending_on_same_item() -> None:
 def test_empty_week() -> None:
     """부적합 섹션은 늘 남기고 '해당 없음', 검사지시 섹션은 빈 글(통째로 뺀다)."""
     text = s1.render_unfit([], {}, EMPTY)
-    assert text.endswith(
-        "목록 https://impfood.mfds.go.kr/CFCEE01F01/getList\n   이번 주 해당 없음."
-    )
+    assert text.endswith("주의가 필요합니다.\n   이번 주 해당 없음.")
+    assert "getList" not in text  # 섹션 맨 위 출처 줄 없음
     assert s1.render_inspection([], {}) == ""
     assert s1.check_lines([], {}, []) == []
 
@@ -221,3 +220,12 @@ def test_bracket_uses_product_class_like_past_mails() -> None:
     assert s1._product(farm).startswith("[농·임산물] ")
     # 원문에 제품구분이 없으면(샘플·수동 업로드) 지금처럼 식품유형
     assert s1.product_class(item) is None
+
+
+def test_unfit_intro_bold_and_underline_like_mail_10() -> None:
+    """소개 문장은 과거 메일 10번 그대로: 가운데 구절이 굵게 + 밑줄 (12/5 대조)."""
+    from app.b2_mail.send.mail_html import to_html
+
+    text = s1.render_unfit([], {}, EMPTY)
+    assert "유사한 **__다른 수입사 제품들의 부적합 내역__**을 안내드립니다." in text
+    assert "<b><u>다른 수입사 제품들의 부적합 내역</u></b>" in to_html(text)

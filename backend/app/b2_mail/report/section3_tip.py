@@ -29,8 +29,17 @@ def has_basis(tip: str | None) -> bool:
 
 
 def _body(tip: str) -> list[str]:
-    lines = [ln.rstrip() for ln in tip.strip().splitlines() if ln.strip()]
-    return [f"   - {lines[0].strip()}", *(f"     {ln.strip()}" for ln in lines[1:])]
+    """담당자가 쓴 줄바꿈·빈 줄을 그대로 둔다. 앞에 "- "를 붙이지 않는다.
+
+    과거 메일 9·10번 모양: "1) …" 빈 줄 "2) …". 빈 줄이 여러 개 이어지면 하나로 줄인다.
+    """
+    out: list[str] = []
+    for ln in tip.strip().splitlines():
+        if ln.strip():
+            out.append(f"   {ln.strip()}")
+        elif out and out[-1]:
+            out.append("")
+    return out
 
 
 def render(tip: str | None) -> str:
@@ -40,7 +49,7 @@ def render(tip: str | None) -> str:
     """
     if not (tip and has_basis(tip)):
         return ""
-    return "\n".join([f"   {_text()['intro']}", *_body(tip)])
+    return "\n".join([f"   {_text()['intro']}", "", *_body(tip)])  # 소개 문장 뒤 빈 줄 (과거 메일)
 
 
 def check_lines(tip: str | None) -> list[str]:

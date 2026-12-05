@@ -154,5 +154,5 @@ def test_rebuild_keeps_saved_tip_and_reannounce(build: Build) -> None:
     for _ in range(2):
         out = build(ws)
     assert out.report.section3_tip == tip
-    assert "   - 가상 안내" in out.text
+    assert "   가상 안내" in out.text and "   - 가상 안내" not in out.text
     assert "「가상 고시」 재안내 글" in out.text
