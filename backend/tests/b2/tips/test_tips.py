@@ -155,7 +155,7 @@ def test_ai_draft_shape_and_basis(monkeypatch: pytest.MonkeyPatch, llm_on: None)
     _fake(monkeypatch, [GOOD_AI])
     topic = fixed_topics()[2]
     d = writer.ai_draft(topic)
-    assert d.by_ai is True and d.prompt_version == "tips.v1"
+    assert d.by_ai is True and d.prompt_version == "tips.v2"
     lines = d.text.splitlines()
     assert lines[0] == GOOD_AI["title"]
     assert (
@@ -358,3 +358,33 @@ def test_saved_tip_remembers_topic(client: TestClient, auth_headers: dict[str, s
         f"/api/b2/runs/{run_id}/tip", json={"tip": None, "topic_id": "week_unfit_1"}, headers=h
     )
     assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["topic_id"] is None
+
+
+def test_v2_prompt_persona_and_rules() -> None:
+    """팁 v2: 관세법인 검역 담당자 페르소나, 식약처·제조사 관점 금지, 숫자는 원문만 (2차 미팅)."""
+    from app.b2_mail.tips.topics import config
+
+    assert config()["prompt"] == "tips.v2"
+    text = writer._prompt("tips.v2")
+    assert "관세법인 SAMC 통관검역팀" in text
+    banned = ("위생 관리에 더욱 신경", "세심한 검사가 요구")  # 쓰지 말라고 적어 둔 말
+    for must in (*banned, "이번 주 원문 사실", "확인이 필요합니다"):
+        assert must in text
+    # 근거 없는 결과(반려·비용)를 짐작하지 않고, 알려 주는 말투 (12/5 첫 결과 보고 다듬음)
+    rules = ("결과를 짐작해 쓰지 않는다", "지시하지 않는다", "반드시 빈 목록")
+    for must in (*rules, "notes에 다시 쓰지 않는다"):
+        assert must in text
+    # JSON 모양은 v1과 같아야 writer.AiTip이 그대로 읽는다
+    assert '{"title": "한 줄 제목", "points": ["문장", "문장"]' in text
+    assert writer._prompt("tips.v1")  # v1은 지우지 않고 둔다
+
+
+def test_v2_user_message_has_only_given_facts(
+    monkeypatch: pytest.MonkeyPatch, llm_on: None
+) -> None:
+    """v2 프롬프트로 불러도 AI에게 가는 자료는 주제·안내할 내용·이번 주 원문 사실뿐이다."""
+    calls = _fake(monkeypatch, [GOOD_AI])
+    topic = fixed_topics()[2]
+    writer.ai_draft(topic)
+    assert calls and calls[0].startswith(f"주제: {topic.title}\n")
+    assert "이번 주 원문 사실:" in calls[0]

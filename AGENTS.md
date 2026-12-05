@@ -351,7 +351,7 @@ weekly_report/
 │  │
 │  ├─ prompts/
 │  │  ├─ b1/  LSH   classify.v1.md · extract.v1.md · law_summary.v1.md · match_assist.v1.md
-│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md
+│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md · tips.v2.md (12/5 관세법인 검역 담당자 페르소나, 지금 쓰는 것)
 │  ├─ templates/   KHW   staff_summary.md.j2 · customer_mail.md.j2 · parts/section1.md.j2 · section2.md.j2 · section3.md.j2
 │  ├─ config/
 │  │  ├─ b1/  LSH   sources.json · scope.json · food_types.json · countries.json · customers/sample_*.json
