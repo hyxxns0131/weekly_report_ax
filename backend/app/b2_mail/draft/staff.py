@@ -7,6 +7,7 @@
   warnings()로 초안 경고에만 담는다.
 """
 
+import re
 from typing import Any
 
 from app.b2_mail.report.service import ReportOut
@@ -19,8 +20,12 @@ def _mmdd(d: object) -> str:
 
 def subject(out: ReportOut, template: str) -> str:
     r = out.report
+    # 실제 메일 제목은 연도 없이 "11월 4주차" (12/5 KHW 확인)
+    month_week = re.sub(r"^\d{4}년\s*", "", r.week_label)
     return template.format(
-        week_label=r.week_label, period=f"{_mmdd(r.period_start)}~{_mmdd(r.period_end)}"
+        week_label=r.week_label,
+        month_week=month_week,
+        period=f"{_mmdd(r.period_start)}~{_mmdd(r.period_end)}",
     )
 
 
