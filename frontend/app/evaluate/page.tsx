@@ -15,6 +15,7 @@ import { VerdictTable } from "./_components/VerdictTable";
 
 const TEXT = {
   title: "검증",
+  devOnly: "개발용 화면이에요. 12/3 결정으로 담당자 단계(단계 바·메뉴)에서는 뺐고, 주소로만 열려요.",
   compared: "비교한 과거 보고서:",
   virtualNote: "가상 정답 자료로 계산 흐름을 확인하는 단계입니다. 숫자는 실제 성능이 아닙니다(실제 과거 보고서는 SAMC 전달 대기).",
   metrics: "지표",
@@ -45,6 +46,7 @@ function Body({ run }: { run: Run }) {
   const golden = goldens.find((g) => g.id === result?.golden_week);
   return (
     <>
+      <p style={{ color: color.muted }}>ⓘ {TEXT.devOnly}</p>
       <EvalRunner run={run} onResult={onResult} onGoldens={onGoldens} />
       {result && (
         <>

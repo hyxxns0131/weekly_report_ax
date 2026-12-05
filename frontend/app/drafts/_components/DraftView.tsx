@@ -1,4 +1,4 @@
-// ③ 승인·발송 단계에서 보는 초안 본문 (읽기만). 고치려면 ② 메일 초안 단계로 돌아간다. (KHW)
+// ③ 승인·복사 단계에서 보는 초안 본문 (읽기만). 고치려면 ② 메일 초안 단계로 돌아간다. (KHW)
 import { color } from "../../../components/ui/tokens";
 import type { MailDraft } from "../../../lib/types/core";
 import { MailCopyBar } from "./MailCopyBar";
