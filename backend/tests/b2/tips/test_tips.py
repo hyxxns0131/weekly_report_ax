@@ -66,6 +66,12 @@ def test_fixed_topics_have_basis_and_link() -> None:
         "japan_radiation",
         "labeling_claims",
         "documents",
+        "plant_quarantine",  # 12/5: 과거 메일 팁 주제 6개
+        "first_import_exemption",
+        "tar_color",
+        "hygiene_training",
+        "food_contact_scope",
+        "inspection_lab_time",
     ]
     for t in topics:
         joined = "\n".join(t.basis)
@@ -289,7 +295,7 @@ def test_api_topics_without_b1_gives_fixed_only(
     run_id = _run(client, h)
     res = client.get(f"/api/b2/runs/{run_id}/tips/topics", headers=h).json()
     assert res["week_error"]
-    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 4
+    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 10
     assert res["suggested_id"] in [t["id"] for t in res["topics"]]
 
 
@@ -300,14 +306,10 @@ def test_suggest_fixed_first_then_week() -> None:
     week, fixed = week_topics(_ws()), fixed_topics()
     assert week  # 이번 주 부적합 주제가 있어도
     assert suggest(7, week, fixed) == suggest(7, [], fixed)  # 고정 주제를 고른다
-    # 고정 주제 4개를 실행 번호 순서로 돌아가며
-    assert [suggest(n, week, fixed) for n in range(1, 6)] == [
-        "same_vessel",
-        "japan_radiation",
-        "labeling_claims",
-        "documents",
-        "same_vessel",
-    ]
+    # 고정 주제 10개를 실행 번호 순서로 돌아가며 (11번째 실행은 다시 처음)
+    ids = [t.id for t in fixed]
+    assert [suggest(n, week, fixed) for n in range(1, 12)] == [*ids, ids[0]]
+    assert suggest(5, week, fixed) == "plant_quarantine"
     assert suggest(1, week, []) == "week_unfit_1"  # 고정 주제가 없을 때만 이번 주 주제
     assert suggest(1, [], []) is None
 
