@@ -35,7 +35,7 @@ def test_item_has_all_fields_from_input() -> None:
     assert text.startswith("   주간 검역 관련 법령의 개정 소식을 안내 드립니다.\n\n   # ")
     assert (
         "   # 「[가상] 수입식품등 검사 관련 고시」 일부개정 "
-        "(가상 제2026-00호 · 공포·고시 2026-11-10 · 시행 2026-11-17)"
+        "(가상 제2026-00호 · 공포·고시 2026.11.10. · 시행 2026.11.17.)"
     ) in text
     assert (
         "주요 개정 조항" not in text and "제0조(검사 방법)" not in text

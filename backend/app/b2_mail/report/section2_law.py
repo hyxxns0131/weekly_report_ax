@@ -32,6 +32,19 @@ def _v(x: object) -> str:
     return str(x) if x not in (None, "") else MISSING
 
 
+ISO_DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def day(x: object) -> str:
+    """메일에 쓰는 날짜: 2026-11-27 → "2026.11.27." (최신 과거 메일 9번 모양, 12/5 대조).
+
+    날짜 모양이 아니면 그대로, 없으면 "확인 필요". 화면 전용 확인 목록은 그대로 둔다.
+    """
+    v = _v(x)
+    m = ISO_DAY.match(v)
+    return f"{m.group(1)}.{m.group(2)}.{m.group(3)}." if m else v
+
+
 def _text() -> dict[str, Any]:
     from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
@@ -61,7 +74,7 @@ def line(c: LawChange) -> str:
     return "\n".join(
         [
             f"   # 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)} · "
-            f"공포·고시 {_v(c.promulgated_at)} · 시행 {_v(c.effective_at)})",
+            f"공포·고시 {day(c.promulgated_at)} · 시행 {day(c.effective_at)})",
             _field("주요 내용", summary_of(c)),
             f"   관련 식품유형: {foods}",
             f"   출처: {_v(c.source_url)}",
@@ -213,7 +226,7 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     head = t["reannounce_summary"]
     lines = [
         f"# 「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
-        f"공포·고시 {_v(_s(raw, 'promulgated_at'))} · 시행 {_v(_s(raw, 'effective_at'))})",
+        f"공포·고시 {day(_s(raw, 'promulgated_at'))} · 시행 {day(_s(raw, 'effective_at'))})",
         *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
         f"=={head} : {rows[0]}==" if len(rows) == 1 else f"=={head} :==",
         *(f"  =={r}==" for r in (rows if len(rows) > 1 else [])),

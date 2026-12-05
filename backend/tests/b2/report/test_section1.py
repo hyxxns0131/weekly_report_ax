@@ -220,3 +220,12 @@ def test_bracket_uses_product_class_like_past_mails() -> None:
     assert s1._product(farm).startswith("[농·임산물] ")
     # 원문에 제품구분이 없으면(샘플·수동 업로드) 지금처럼 식품유형
     assert s1.product_class(item) is None
+
+
+def test_unfit_intro_bold_and_underline_like_mail_10() -> None:
+    """소개 문장은 과거 메일 10번 그대로: 가운데 구절이 굵게 + 밑줄 (12/5 대조)."""
+    from app.b2_mail.send.mail_html import to_html
+
+    text = s1.render_unfit([], {}, EMPTY)
+    assert "유사한 **__다른 수입사 제품들의 부적합 내역__**을 안내드립니다." in text
+    assert "<b><u>다른 수입사 제품들의 부적합 내역</u></b>" in to_html(text)

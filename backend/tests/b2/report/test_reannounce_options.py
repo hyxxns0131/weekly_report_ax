@@ -29,7 +29,7 @@ def test_form_follows_past_mail() -> None:
     opt = reannounce_option(RAW)
     lines = opt.text.splitlines()
     assert lines[0] == (
-        "# 「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026-06-30 · 시행 2026-12-31)"
+        "# 「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026.06.30. · 시행 2026.12.31.)"
     )
     assert lines[1:3] == ["1. 대상 제품: 확인 필요", "2. 조건: 확인 필요"]
     assert lines[3] == "==# 요약 : 최종 제품에 유전자변형 DNA가 남아 있지 않아도 표시해야 한다.=="
