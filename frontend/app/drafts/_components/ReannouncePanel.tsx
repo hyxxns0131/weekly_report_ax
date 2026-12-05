@@ -98,21 +98,22 @@ export function ReannouncePanel({
 
   // 글상자에 들어 있는 법령 = 그 법령 글의 첫 줄(# 「법령명」 …)이 글에 있는 것 (저장 뒤 다시 열어도 알아본다)
   const head = (o: ReannounceOption) => o.text.split("\n")[0];
-  const inText = (options ?? []).filter((o) => text.includes(head(o)));
+  // 날짜 모양은 맞춰서 비교한다: #101 전에 넣은 글은 "2026-11-27", 지금 고르기 글은 "2026.11.27."
+  const inText = (options ?? []).filter((o) => sameDay(text).includes(head(o)));
   // 보고서에 반영된(저장된) 글에도 있는지
-  const isSaved = (o: ReannounceOption) => !!saved && saved.includes(head(o));
+  const isSaved = (o: ReannounceOption) => !!saved && sameDay(saved).includes(head(o));
 
   // 허용 목록에 없는 법령 글(LSH가 [재안내 취소]를 눌렀거나 직접 쓴 글): 고르기 글 첫 줄 모양으로 알아본다.
   // 목록을 못 불러왔으면(optError) 판단하지 않는다.
   const heads = new Set((options ?? []).map(head));
-  const stale = options ? text.split("\n").map((l) => l.trim()).filter((l) => isLawHead(l) && !heads.has(l)) : [];
+  const stale = options ? text.split("\n").map((l) => l.trim()).filter((l) => isLawHead(l) && !heads.has(sameDay(l))) : [];
 
   // 그 법령 묶음(첫 줄 ~ 다음 법령 첫 줄 앞)만 지우고 바로 보고서에 반영한다 (버튼 한 번, 12/4 KHW)
   async function dropOne(line: string) {
     const next = removeLawBlock(text, line);
     setText(next);
     // 아직 보고서에 반영하지 않은 법령이면 글상자에서만 지운다 (다른 반영 전 수정까지 저장하지 않게)
-    if (!saved?.includes(line)) {
+    if (!saved || !sameDay(saved).includes(sameDay(line))) {
       setNote(null);
       return;
     }
@@ -242,10 +243,13 @@ export function ReannouncePanel({
 // 고르기 글 첫 줄 모양: "# 「법령명」 … (… · 공포·고시 … · 시행 …)"
 const isLawHead = (line: string) => /^#\s*「[^」]+」.*공포·고시 .*시행 /.test(line);
 
+// "2026-11-27" → "2026.11.27." (메일 날짜 모양, 백엔드 section2_law.same_day와 같게)
+const sameDay = (s: string) => s.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$1.$2.$3.");
+
 /** 글에서 그 법령 묶음(첫 줄부터 다음 법령 첫 줄 앞까지, 앞뒤 빈 줄 포함)만 지운다. */
 function removeLawBlock(text: string, head: string): string {
   const lines = text.split("\n");
-  const at = lines.findIndex((l) => l.trim() === head);
+  const at = lines.findIndex((l) => sameDay(l.trim()) === sameDay(head));
   if (at < 0) return text;
   let end = at + 1;
   while (end < lines.length && !isLawHead(lines[end].trim())) end += 1;

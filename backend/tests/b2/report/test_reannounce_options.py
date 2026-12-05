@@ -116,3 +116,20 @@ def test_stale_law_in_check_list() -> None:
     assert not any(
         "허용 목록에 없는" in ln for ln in check_lines([], period, text, allowed_heads=None)
     )
+
+
+def test_old_dash_dates_are_not_flagged_stale() -> None:
+    """#101 전에 저장한 재안내 글(날짜 "2026-12-31" 모양)도 허용된 법령이면 경고하지 않는다.
+
+    (#101 리뷰 반영)
+    """
+    from datetime import date
+
+    from app.b2_mail.report.section2_law import check_lines, same_day
+
+    text = reannounce_option(RAW).text
+    old = text.replace("2026.06.30.", "2026-06-30").replace("2026.12.31.", "2026-12-31")
+    assert old != text and same_day(old.splitlines()[0]) == text.splitlines()[0]
+    period = (date(2026, 11, 30), date(2026, 12, 6))
+    lines = check_lines([], period, old, allowed_heads={text.splitlines()[0]})
+    assert not any("허용 목록에 없는" in ln for ln in lines)

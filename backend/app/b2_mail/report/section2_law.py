@@ -45,6 +45,11 @@ def day(x: object) -> str:
     return f"{m.group(1)}.{m.group(2)}.{m.group(3)}." if m else v
 
 
+def same_day(text: str) -> str:
+    """글 속 "2026-11-27"을 모두 "2026.11.27."로 (비교용, 화면 ReannouncePanel의 sameDay와 같게)."""
+    return re.sub(r"(\d{4})-(\d{2})-(\d{2})", r"\1.\2.\3.", text)
+
+
 def _text() -> dict[str, Any]:
     from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
@@ -150,7 +155,8 @@ def check_lines(
         [_short(c) for c in changes if _out_of_window(c, period, int(t["lookback_days"]))],
     )
     if reannounce and allowed_heads is not None:
-        stale = [h for h in law_heads(reannounce) if h not in allowed_heads]
+        # 날짜 모양을 맞춰 비교한다: #101 전에 저장한 글은 "2026-11-27" 모양이다 (#101 리뷰)
+        stale = [h for h in law_heads(reannounce) if same_day(h) not in allowed_heads]
         out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
