@@ -38,7 +38,6 @@ DROPPED = "이번 주 안내 대상에서 빠진 고객사 초안이라 보관�
 NO_REPORT = "이 주의 보고서가 없습니다. [보고서 조립] → [메일 초안 만들기]를 먼저 해 주세요."
 
 TIME_FMT = "%Y-%m-%d %H:%M"
-WEEK_NOTE = "core/period.py 계산, 실제 메일 표기와 다를 수 있음"
 BOM = "﻿"  # 내려받아 메모장으로 열어도 한글이 깨지지 않게
 
 
@@ -124,7 +123,7 @@ def mail_text(d: MailDraft, saved: dict[str, Any], user: str) -> str:
         + ("담당자용 주간 요약 메일" if staff else f"고객사별 안내 메일 ({d.customer_id})"),
         f"상태: {status}",
         f"보고 기간: {saved['period_start']} ~ {saved['period_end']}",
-        f"주차 표기: {saved.get('week_label', '-')} ({WEEK_NOTE})",
+        f"주차 표기: {saved.get('week_label', '-')}",
         f"받는 사람: {to}",
         f"승인: {d.approved_by or '-'} · {_t(d.approved_at)}",
         f"발송 시각: {_t(d.sent_at)}",
@@ -138,7 +137,7 @@ def report_text(saved: dict[str, Any], user: str) -> str:
     head = [
         "주간 수입식품 검역 보고서 (확정본)",
         f"보고 기간: {saved['period_start']} ~ {saved['period_end']}",
-        f"주차 표기: {saved.get('week_label', '-')} ({WEEK_NOTE})",
+        f"주차 표기: {saved.get('week_label', '-')}",
         f"보관: {user} · {now_kst().strftime(TIME_FMT)}",
     ]
     return BOM + "\n".join([*head, "", "-" * 40, "", str(saved.get("text", "")), ""])

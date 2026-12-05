@@ -9,14 +9,14 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from app.core.config import get_settings
-from app.core.period import report_period
+from app.core.period import report_period, week_label
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -55,7 +55,6 @@ def init_db(db_path: Path | None = None) -> None:
 
 
 def create_run(reference_date: str, created_by: str | None) -> RunRow:
-    from datetime import date
 
     period = report_period(date.fromisoformat(reference_date))
     created_at = now_kst().isoformat(timespec="seconds")
@@ -78,16 +77,23 @@ def create_run(reference_date: str, created_by: str | None) -> RunRow:
     return run
 
 
+def _run_row(row: sqlite3.Row) -> RunRow:
+    """옛 실행도 지금 주차 규칙으로 다시 계산해 돌려준다 (core/period.py, 12/5)."""
+    run = RunRow(**dict(row))
+    run.week_label = week_label(date.fromisoformat(run.period_start))
+    return run
+
+
 def get_run(run_id: int) -> RunRow | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM weekly_run WHERE id = ?", (run_id,)).fetchone()
-    return RunRow(**dict(row)) if row else None
+    return _run_row(row) if row else None
 
 
 def latest_run() -> RunRow | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM weekly_run ORDER BY id DESC LIMIT 1").fetchone()
-    return RunRow(**dict(row)) if row else None
+    return _run_row(row) if row else None
 
 
 def count(table: str, run_id: int) -> int:

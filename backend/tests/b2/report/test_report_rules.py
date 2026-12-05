@@ -71,7 +71,7 @@ def test_whole_empty_week_keeps_only_unfit_section(build: Build) -> None:
     ws.items, ws.law_changes = [], []
     out = build(ws)
     body = out.text
-    assert body.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/22)\n")
+    assert body.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/20)\n")
     assert body.endswith("\n   이번 주 해당 없음.")
     for gone in ("통관단계 검사지시", "주간 법령 개정 소식", "주간 검역 정보 안내", "2. "):
         assert gone not in body

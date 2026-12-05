@@ -24,7 +24,7 @@ def test_text_is_mail_body_only_and_check_is_separate(
 ) -> None:
     _, rep = _report(client, auth_headers)
     text, check = rep["text"], rep["check"]
-    assert text.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/22)\n")
+    assert text.startswith("1. 수입식품 부적합 내역 (부적합일자 : 11/16~11/20)\n")
     assert text.index("\n2. 통관단계 검사지시 안내\n") < text.index("\n3. 주간 법령 개정 소식\n")
     assert "주간 검역 정보 안내" not in text  # 팁이 없는 주는 섹션을 뺀다
     assert "해당 없" not in text

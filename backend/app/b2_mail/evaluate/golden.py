@@ -1,7 +1,8 @@
 """B2-06 과거 보고서 정답 읽기: samples/past_reports/*.json (비식별, KHW).
 
 정답 1건 = 실제로 보낸 주간 메일 1통. 섹션 1 표의 한 줄이 정답 항목 하나다.
-- 주차 이름은 메일과 core/period.py가 다를 수 있어서 보고 기간 날짜(period_start~end)로 찾는다.
+- 정답은 보고 기간 날짜(period_start~end)로 찾는다. 주차 이름은 12/5부터 과거 메일과 같은
+  규칙(core/period.py)이지만, 사람이 적은 표기라 날짜가 더 확실하다.
 - 고객사는 가명 ID(C001 등)만 둔다. 실명은 쓰지 않는다.
 - common=true: "농산물 수입 화주 전체"처럼 모든 고객사 공통 안내. 고객사 채점에서 뺀다.
 - 실제 정답(Supabase 비공개 표 past_report·past_report_match)은 PM만 읽을 수 있어
