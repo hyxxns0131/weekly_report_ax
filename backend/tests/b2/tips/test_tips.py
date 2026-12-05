@@ -66,6 +66,12 @@ def test_fixed_topics_have_basis_and_link() -> None:
         "japan_radiation",
         "labeling_claims",
         "documents",
+        "plant_quarantine",  # 12/5: 과거 메일 팁 주제 6개
+        "first_import_exemption",
+        "tar_color",
+        "hygiene_training",
+        "food_contact_scope",
+        "inspection_lab_time",
     ]
     for t in topics:
         joined = "\n".join(t.basis)
@@ -155,7 +161,7 @@ def test_ai_draft_shape_and_basis(monkeypatch: pytest.MonkeyPatch, llm_on: None)
     _fake(monkeypatch, [GOOD_AI])
     topic = fixed_topics()[2]
     d = writer.ai_draft(topic)
-    assert d.by_ai is True and d.prompt_version == "tips.v1"
+    assert d.by_ai is True and d.prompt_version == "tips.v2"
     lines = d.text.splitlines()
     assert lines[0] == GOOD_AI["title"]
     assert (
@@ -226,9 +232,10 @@ def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str
     run_id = _run(client, h)
     res = client.get(f"/api/b2/runs/{run_id}/tips/topics?source=sample", headers=h).json()
     assert res["week_error"] is None
-    assert res["suggested_id"] == "week_unfit_1"  # 부적합 주제 먼저
+    fixed_ids = [t.id for t in fixed_topics()]
+    assert res["suggested_id"] in fixed_ids  # 고정 주제 먼저 (12/5)
     ids = [t["id"] for t in res["topics"]]
-    assert ids[0] == "week_unfit_1" and "same_vessel" in ids
+    assert ids[: len(fixed_ids)] == fixed_ids and "week_unfit_1" in ids  # 이번 주 주제도 남음
 
     d = client.post(
         f"/api/b2/runs/{run_id}/tips/draft?source=sample",
@@ -288,26 +295,38 @@ def test_api_topics_without_b1_gives_fixed_only(
     run_id = _run(client, h)
     res = client.get(f"/api/b2/runs/{run_id}/tips/topics", headers=h).json()
     assert res["week_error"]
-    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 4
+    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 10
     assert res["suggested_id"] in [t["id"] for t in res["topics"]]
 
 
-def test_suggest_unfit_first_then_rotate_fixed() -> None:
+def test_suggest_fixed_first_then_week() -> None:
+    """12/5: 과거 메일 팁은 모두 일반 지식 → 부적합이 있는 주에도 고정 주제를 돌아가며 추천."""
     from app.b2_mail.tips.router import suggest
 
     week, fixed = week_topics(_ws()), fixed_topics()
-    assert suggest(7, week, fixed) == "week_unfit_1"
-    inspection_only = [t for t in week if t.id.startswith("week_inspection_")]
-    assert suggest(7, inspection_only, fixed) == inspection_only[0].id
-    # 부적합·검사지시가 없는 주: 고정 주제 4개를 실행 번호 순서로 돌아가며
-    assert [suggest(n, [], fixed) for n in range(1, 6)] == [
-        "same_vessel",
-        "japan_radiation",
-        "labeling_claims",
-        "documents",
-        "same_vessel",
-    ]
+    assert week  # 이번 주 부적합 주제가 있어도
+    assert suggest(7, week, fixed) == suggest(7, [], fixed)  # 고정 주제를 고른다
+    # 고정 주제 10개를 주 번호 순서로 돌아가며 (11번째 실행은 다시 처음)
+    ids = [t.id for t in fixed]
+    assert [suggest(n, week, fixed) for n in range(1, 12)] == [*ids, ids[0]]
+    assert suggest(5, week, fixed) == "plant_quarantine"
+    assert suggest(1, week, []) == "week_unfit_1"  # 고정 주제가 없을 때만 이번 주 주제
     assert suggest(1, [], []) is None
+
+
+def test_suggest_same_week_same_topic(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """#105 리뷰: 같은 주에 실행을 다시 만들어도 추천 주제는 같고, 다음 주는 다음 주제."""
+    h = auth_headers
+
+    def suggested(ref: str) -> str:
+        rid = client.post("/api/core/runs", json={"reference_date": ref}, headers=h).json()["id"]
+        res = client.get(f"/api/b2/runs/{rid}/tips/topics?source=sample", headers=h).json()
+        return str(res["suggested_id"])
+
+    ids = [t.id for t in fixed_topics()]
+    first = suggested("2026-11-25")
+    assert suggested("2026-11-26") == first  # 같은 보고 주, 실행 번호만 다름
+    assert suggested("2026-12-02") == ids[(ids.index(first) + 1) % len(ids)]  # 다음 주
 
 
 def test_no_tip_week_drops_tip_section(client: TestClient, auth_headers: dict[str, str]) -> None:
@@ -358,3 +377,33 @@ def test_saved_tip_remembers_topic(client: TestClient, auth_headers: dict[str, s
         f"/api/b2/runs/{run_id}/tip", json={"tip": None, "topic_id": "week_unfit_1"}, headers=h
     )
     assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["topic_id"] is None
+
+
+def test_v2_prompt_persona_and_rules() -> None:
+    """팁 v2: 관세법인 검역 담당자 페르소나, 식약처·제조사 관점 금지, 숫자는 원문만 (2차 미팅)."""
+    from app.b2_mail.tips.topics import config
+
+    assert config()["prompt"] == "tips.v2"
+    text = writer._prompt("tips.v2")
+    assert "관세법인 SAMC 통관검역팀" in text
+    banned = ("위생 관리에 더욱 신경", "세심한 검사가 요구")  # 쓰지 말라고 적어 둔 말
+    for must in (*banned, "이번 주 원문 사실", "확인이 필요합니다"):
+        assert must in text
+    # 근거 없는 결과(반려·비용)를 짐작하지 않고, 알려 주는 말투 (12/5 첫 결과 보고 다듬음)
+    rules = ("결과를 짐작해 쓰지 않는다", "지시하지 않는다", "반드시 빈 목록")
+    for must in (*rules, "notes에 다시 쓰지 않는다"):
+        assert must in text
+    # JSON 모양은 v1과 같아야 writer.AiTip이 그대로 읽는다
+    assert '{"title": "한 줄 제목", "points": ["문장", "문장"]' in text
+    assert writer._prompt("tips.v1")  # v1은 지우지 않고 둔다
+
+
+def test_v2_user_message_has_only_given_facts(
+    monkeypatch: pytest.MonkeyPatch, llm_on: None
+) -> None:
+    """v2 프롬프트로 불러도 AI에게 가는 자료는 주제·안내할 내용·이번 주 원문 사실뿐이다."""
+    calls = _fake(monkeypatch, [GOOD_AI])
+    topic = fixed_topics()[2]
+    writer.ai_draft(topic)
+    assert calls and calls[0].startswith(f"주제: {topic.title}\n")
+    assert "이번 주 원문 사실:" in calls[0]

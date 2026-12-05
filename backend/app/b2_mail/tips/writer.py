@@ -28,7 +28,7 @@ CHECK = "(확인 필요)"
 
 
 class AiTip(BaseModel):
-    """AI가 돌려주는 JSON (prompts/b2/tips.v1.md)."""
+    """AI가 돌려주는 JSON (prompts/b2/tips.v2.md, v1과 같은 모양)."""
 
     title: str = Field(min_length=1, max_length=120)
     points: list[str] = Field(min_length=1)

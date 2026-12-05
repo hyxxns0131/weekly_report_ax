@@ -29,7 +29,7 @@ const TEXT = {
   leave: "오늘의 팁에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 보고서에 들어갑니다.",
   weekError: "이번 주 자료를 읽지 못해 고정 주제만 보여 줍니다",
-  suggested: "추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [보고서에 반영]을 눌러야 들어갑니다.",
+  suggested: "추천 주제(고정 주제를 주마다 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [보고서에 반영]을 눌러야 들어갑니다.",
 };
 
 export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => void }) {
@@ -44,7 +44,7 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
   const [error, setError] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
 
-  // 저장한 팁이 없으면 추천 주제(부적합 주제 먼저, 없으면 고정 주제 돌아가며)를 골라 초안을 채워 둔다.
+  // 저장한 팁이 없으면 추천 주제(고정 주제를 주마다 돌아가며, 12/5)를 골라 초안을 채워 둔다. 이번 주 주제는 목록에서 고른다.
   // 저장은 하지 않는다: 담당자가 확인하고 [보고서에 반영]을 눌러야 검역 정보 섹션에 들어간다.
   useEffect(() => {
     let alive = true;
@@ -152,14 +152,14 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
         <select value={topicId} onChange={(e) => setTopicId(e.target.value)} aria-label={TEXT.pick}>
           <option value="">{TEXT.pick}</option>
+          <optgroup label={TEXT.fixed}>
+            {group("fixed").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
+          </optgroup>
           {group("week").length > 0 && (
             <optgroup label={TEXT.week}>
               {group("week").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
             </optgroup>
           )}
-          <optgroup label={TEXT.fixed}>
-            {group("fixed").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
-          </optgroup>
         </select>
         <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
       </div>

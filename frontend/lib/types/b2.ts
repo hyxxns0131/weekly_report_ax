@@ -68,7 +68,7 @@ export interface TipTopic {
 
 export interface TipTopics {
   topics: TipTopic[];
-  suggested_id: string | null; // 미리 골라 둘 주제: 부적합 주제 먼저, 없으면 고정 주제 돌아가며
+  suggested_id: string | null; // 미리 골라 둘 주제: 고정 주제를 주마다 돌아가며 (12/5), 고정 주제가 없을 때만 이번 주 주제
   week_error: string | null; // b1 결과를 못 읽으면 고정 주제만
 }
 

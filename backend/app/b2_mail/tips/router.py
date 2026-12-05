@@ -4,6 +4,7 @@
 발송·승인은 여기서 하지 않는다.
 """
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,6 +16,7 @@ from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
 from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
 from app.core.auth.deps import current_token
 from app.core.storage import repo
+from app.core.storage.local_db import get_run
 
 router = APIRouter()
 
@@ -35,11 +37,28 @@ class TipBody(BaseModel):
     topic_id: str | None = None  # 이 글을 만든 주제 (직접 쓴 글이면 None)
 
 
-def suggest(run_id: int, week: list[Topic], fixed: list[Topic]) -> str | None:
-    """부적합 주제 먼저. 없으면 고정 주제를 실행 번호 순서로 돌아가며 하나 (KHW 결정 11/30)."""
-    if week:
-        return week[0].id  # week_topics는 부적합 → 검사지시 순서
-    return fixed[(run_id - 1) % len(fixed)].id if fixed else None
+def week_no(run_id: int) -> int:
+    """추천 순서 번호: 보고 기간 시작일(월요일)로 센 주 번호. 실행이 없으면 실행 번호.
+
+    #105 리뷰(12/5): 실행 번호로 돌리면 같은 주에 실행을 다시 만들 때 추천 주제가 바뀐다.
+    같은 주는 몇 번 다시 만들어도 같은 주제, 다음 주는 다음 주제가 되게 주 번호로 돌린다.
+    """
+    run = get_run(run_id)
+    if run is None:
+        return run_id
+    return (date.fromisoformat(run.period_start).toordinal() - 1) // 7 + 1
+
+
+def suggest(order: int, week: list[Topic], fixed: list[Topic]) -> str | None:
+    """고정 주제(일반 검역 지식)를 주 번호(order) 순서로 하나. 고정 주제가 없을 때만 이번 주 주제.
+
+    12/5 KHW 결정: 과거 메일 10통의 팁은 모두 그 주 부적합을 다시 설명하지 않는 독립된 일반
+    지식이었다(GLUTEN FREE·검사기관·정밀검사 면제 등). 이번 주 주제는 목록에서 고를 수 있게 남긴다.
+    (11/30 "부적합 주제 먼저"를 바꿈)
+    """
+    if fixed:
+        return fixed[(order - 1) % len(fixed)].id
+    return week[0].id if week else None
 
 
 def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
@@ -47,8 +66,10 @@ def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
     try:
         week = week_topics(load_selection(run_id, token, source))
     except B1Unavailable as e:
-        return TopicsOut(topics=fixed, suggested_id=suggest(run_id, [], fixed), week_error=str(e))
-    return TopicsOut(topics=[*week, *fixed], suggested_id=suggest(run_id, week, fixed))
+        return TopicsOut(
+            topics=fixed, suggested_id=suggest(week_no(run_id), [], fixed), week_error=str(e)
+        )
+    return TopicsOut(topics=[*fixed, *week], suggested_id=suggest(week_no(run_id), week, fixed))
 
 
 @router.get("/runs/{run_id}/tips/topics", response_model=TopicsOut)
