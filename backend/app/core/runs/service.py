@@ -79,11 +79,11 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
         (
             "send",
             "b2",
-            "승인·발송",
+            "승인·복사",
             total_mail > 0 and done_mail == total_mail,
             f"승인 {done_mail}/{total_mail}" if total_mail else "",
         ),
-        ("evaluate", "b2", "검증", c.evaluated, "계산됨" if c.evaluated else ""),
+        # 검증(evaluate)은 12/3 KHW 결정으로 단계에서 뺐다 (화면 /evaluate/는 개발용으로 남김)
     ]
 
 

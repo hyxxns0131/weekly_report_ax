@@ -1,7 +1,7 @@
 "use client";
 // 보고서·메일 (B2-01~05·07·08, KHW). DESIGN.md 8장. 자동 발송 없음: 초안 → 승인 → 발송.
 // 단계 바(KHS)의 ?step=report|draft|send에 따라 그 단계 것만 보여 준다.
-//   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 초안 만들기·고치기·이력  ③ send: 본문 보기(읽기만)·승인·발송·보관
+//   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 초안 만들기·고치기·이력  ③ send: 본문 보기(읽기만)·[복사]·승인·보관
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -14,8 +14,8 @@ import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
 import { buildReport, getReportReady, getSectionCounts } from "../../lib/api/b2/report";
-import { getArchive, getSendInfo } from "../../lib/api/b2/send";
-import type { ArchiveState, ReportOut, SectionId, SendInfo } from "../../lib/types/b2";
+import { getArchive } from "../../lib/api/b2/send";
+import type { ArchiveState, ReportOut, SectionId } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
@@ -37,8 +37,7 @@ const TEXT = {
   reportHint: "[보고서 조립]을 누르면 이번 주 보고서 미리보기가 나옵니다.",
   draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 이미 고친 본문은 지우지 않습니다.",
   nextDraft: "다음: ② 메일 초안 →",
-  nextSend: "다음: ③ 승인·발송 →",
-  nextEval: "다음: ④ 검증 →",
+  nextSend: "다음: ③ 승인·복사 →",
   prevDraft: "← 본문 고치기 (② 메일 초안)",
   currentMail: "📧 지금 보는 메일:",
   unsaved: "본문에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
@@ -67,7 +66,6 @@ function BlockedNotice({ message, busy, onRecheck }: { message: string; busy: bo
 }
 
 // 발송 설정을 못 읽으면 발송을 막아 둔다
-const SEND_OFF: SendInfo = { mail_send_enabled: false, staff_to_count: 0, body_format: "html" };
 
 type Step = "report" | "draft" | "send";
 const STEP_KEYS: Step[] = ["report", "draft", "send"];
@@ -103,7 +101,6 @@ function Body({ run, step }: { run: Run; step: Step }) {
   }, []);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
-  const [sendInfo, setSendInfo] = useState<SendInfo>(SEND_OFF);
   const [archive, setArchive] = useState<ArchiveState | null>(null); // B2-08 드라이브 보관 기록
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,7 +153,6 @@ function Body({ run, step }: { run: Run; step: Step }) {
 
   useEffect(() => {
     void load();
-    getSendInfo().then(setSendInfo).catch(() => setSendInfo(SEND_OFF));
   }, [load]);
 
   // 저장 안 한 수정이 있을 때 창을 닫거나(새로 고침 포함) 다른 메뉴로 가려 하면 먼저 묻는다.
@@ -305,13 +301,12 @@ function Body({ run, step }: { run: Run; step: Step }) {
                   <CurrentMail name={draftName(current, names)} />
                   <DraftView draft={current} />
                   <WarningList warnings={current.warnings} />
-                  <SendPanel key={current.id} draft={current} info={sendInfo} onChanged={load}
+                  <SendPanel key={current.id} draft={current} onChanged={load}
                     archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? null} />
                   <p style={{ marginTop: 12 }}><Link href="/drafts/?step=draft">{TEXT.prevDraft}</Link></p>
                 </div>
               )}
             </div>
-            <NextLink href="/evaluate/" label={TEXT.nextEval} />
           </>
         )
       )}

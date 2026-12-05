@@ -21,7 +21,6 @@ def test_create_run_and_status(client: TestClient, auth_headers: dict[str, str])
         "report",
         "draft",
         "send",
-        "evaluate",
     ]
     assert status["current"] == {"b1": "select", "b2": "report"}
     assert status["materials_ready"] is False

@@ -20,8 +20,8 @@ export const STEPS: StepDef[] = [
   { key: "law", group: "b1", name: "법령 정리", href: "/law/" },
   { key: "report", group: "b2", name: "보고서 조립", href: "/drafts/?step=report" },
   { key: "draft", group: "b2", name: "메일 초안", href: "/drafts/?step=draft" },
-  { key: "send", group: "b2", name: "승인·발송", href: "/drafts/?step=send" },
-  { key: "evaluate", group: "b2", name: "검증", href: "/evaluate/" },
+  { key: "send", group: "b2", name: "승인·복사", href: "/drafts/?step=send" },
+  // ④ 검증(/evaluate/)은 12/3 KHW 결정으로 단계에서 뺐다. 화면은 개발용으로 주소로만 연다.
 ];
 
 export function stepsOf(group: StepGroup): StepDef[] {
