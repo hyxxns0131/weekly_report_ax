@@ -57,3 +57,28 @@ def test_warnings_skip_zero_counts(client: TestClient, auth_headers: dict[str, s
     assert "법령 대조 불일치 2건 (법령 개정 화면에서 확인)" in staff.warnings(out, 2, cfg)
     out.review_needed = 0
     assert staff.warnings(out, 0, cfg) == []
+
+
+def test_subject_is_real_mail_title() -> None:
+    """실제로 보낸 담당자용 메일 제목 그대로: 연도·기간 없이 (12/5 KHW 확인)."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    out = SimpleNamespace(
+        report=SimpleNamespace(
+            week_label="2026년 11월 4주차",
+            period_start=date(2026, 11, 16),
+            period_end=date(2026, 11, 22),
+        )
+    )
+    title = staff.subject(out, mail_config()["subject_staff"])  # type: ignore[arg-type]
+    assert title == "[통관검역1팀] 11월 4주차 수입식품 검역 소식 안내"
+
+
+def test_staff_draft_subject_has_no_year_or_period(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    _, d = _staff_draft(client, auth_headers)
+    assert d["subject"].startswith("[통관검역1팀] 11월 ")
+    assert d["subject"].endswith("주차 수입식품 검역 소식 안내")
+    assert "2026년" not in d["subject"] and "~" not in d["subject"]
