@@ -21,7 +21,7 @@ const TEXT = {
   title: "수입식품 주간 검역 보고서",
   logout: "로그아웃",
   checking: "로그인 확인 중…",
-  nowWeek: "지금",
+  today: "오늘",
   navOpen: "메뉴 열기",
   navClose: "메뉴 닫기",
   menu: "메뉴",
@@ -55,21 +55,10 @@ function day(iso: string): string {
   return `${m}/${d}(${dow})`;
 }
 
-function iso(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/** 오늘이 속한 주(월~일)와 주차. 주차 규칙은 core/period.py week_of_month와 같다(일요일 시작, 1일이 든 주 = 1주차) */
-function currentWeek(today: Date = new Date()): { label: string; start: string; end: string } {
-  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
-  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
-  const offset = new Date(monday.getFullYear(), monday.getMonth(), 1).getDay();
-  const week = Math.floor((monday.getDate() + offset - 1) / 7) + 1;
-  return {
-    label: `${monday.getFullYear()}년 ${monday.getMonth() + 1}월 ${week}주차`,
-    start: iso(monday),
-    end: iso(sunday),
-  };
+/** 오늘 날짜 "12/7(월)". 주차는 맨 위 "보고 주차" 하나만 보여 준다 (월~목은 지난주를 보고해 두 주차가 달라 헷갈림, 12/5) */
+function today(): string {
+  const d = new Date();
+  return `${d.getMonth() + 1}/${d.getDate()}(${DAYS[d.getDay()]})`;
 }
 
 function ruleText(run: Run): string {
@@ -152,10 +141,9 @@ function Rail({ user, navOpen, onToggleNav }: { user: string; navOpen: boolean; 
 }
 
 function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean }) {
-  // 맨 위 줄: 보고 주차(흰 둥근 칸), 지금 주차, 오른쪽 실행 기준·알림 종. 메뉴를 닫으면 프로그램 이름도 보인다
+  // 맨 위 줄: 보고 주차(흰 둥근 칸), 오늘 날짜, 오른쪽 실행 기준·알림 종. 메뉴를 닫으면 프로그램 이름도 보인다
   const { state } = useRunStatus();
   const run = state.kind === "ok" ? state.status.run : null;
-  const now = currentWeek();
   return (
     <header className="app-top">
       {!navOpen && <div style={{ fontSize: 17, fontWeight: 800, marginRight: 8, whiteSpace: "nowrap" }}>{TEXT.title}</div>}
@@ -174,12 +162,8 @@ function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean 
         )}
       </div>
       <div className="top-now">
-        <span className="top-muted">{TEXT.nowWeek} </span>
-        {now.label}
-        <span className="top-muted">
-          {" "}
-          · {day(now.start)} ~ {day(now.end)}
-        </span>
+        <span className="top-muted">{TEXT.today} </span>
+        {today()}
       </div>
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
         {run && <span className="top-rule">{ruleText(run)}</span>}

@@ -87,7 +87,7 @@ def body(
         bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
     order = out.section_order or section_order(None, rcfg)
     # 부적합 기간도 담당자용처럼 제목 뒤에 붙인다: 어느 주 자료인지 고객사도 알 수 있게 (12/5)
-    period = unfit_suffix(rcfg, out.report.period_start, out.report.period_end)
+    period = unfit_suffix(rcfg, out.report.period_start)
     sections = compose(bodies, order, rcfg, period)
     # 인사·맺음말·끝 안내 문장은 넣지 않는다 (Gmail 명함이 붙인다, 과거 메일에 없음)
     return "\n\n".join([m["intro"], sections])
