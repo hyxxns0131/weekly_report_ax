@@ -21,4 +21,8 @@ export const send = (draftId: number) => apiFetch<MailDraft>(`/b2/drafts/${draft
 export const archiveDraft = (draftId: number) =>
   apiFetch<ArchiveRecord>(`/b2/drafts/${draftId}/archive`, { method: "POST" });
 
+// 직접 보낸 메일 "보냄" 표시 (주차 마감 체크리스트, 12/7). 승인 전이면 409, 되돌리기는 Gmail로 보낸 메일만 막힘
+export const markSent = (draftId: number) => apiFetch<MailDraft>(`/b2/drafts/${draftId}/mark-sent`, { method: "POST" });
+export const unmarkSent = (draftId: number) => apiFetch<MailDraft>(`/b2/drafts/${draftId}/unmark-sent`, { method: "POST" });
+
 export const getArchive = (runId: number) => apiFetch<ArchiveState>(`/b2/runs/${runId}/archive`);

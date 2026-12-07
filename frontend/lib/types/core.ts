@@ -175,21 +175,23 @@ export interface Run {
 }
 
 // 주차 마감 체크리스트 (C-06, 12/7). backend/app/core/runs/close.py와 같은 모양.
-export interface CloseCheckItem {
-  key: string;
-  label: string;
-  ok: boolean;
-  /** true면 프로그램이 확인, false면 담당자가 체크 */
-  auto: boolean;
-  note: string;
+// 그 주에 보낼 메일 하나씩 (담당자용 먼저, 안내 대상에서 빠진 고객사는 없음).
+export interface CloseMail {
+  draft_id: number;
+  kind: string; // "staff_summary" | "customer"
+  customer_id: string | null;
+  status: string; // "draft" | "approved" | "sent"
+  sent: boolean;
 }
 
 export interface CloseCheck {
   run_id: number;
   closed: boolean;
-  items: CloseCheckItem[];
-  /** 자동 확인 항목이 모두 됐는지 */
+  mails: CloseMail[];
+  /** 담당자용 메일이 있고 모두 보냈는지 */
   ready: boolean;
+  /** 마감할 수 없는 까닭 */
+  note: string;
 }
 
 // 현황·단계 바 (C-06). backend/app/core/runs/service.py와 같은 모양.

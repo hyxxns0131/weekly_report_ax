@@ -74,14 +74,14 @@ export default function HomePage() {
       {state.kind === "ok" && (
         <>
           <WeekBanner />
-          {closeOnTop && <CloseWeekCard run={state.status.run} />}
+          {closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
           <WeekSummary counts={state.status.counts} />
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
             <LaneCard group="b1" status={state.status} />
             <LaneCard group="b2" status={state.status} />
           </div>
           <TodoList todos={state.status.todos} names={names} />
-          {!closeOnTop && <CloseWeekCard run={state.status.run} />}
+          {!closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
         </>
       )}
     </>

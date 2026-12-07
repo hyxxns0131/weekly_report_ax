@@ -25,34 +25,34 @@ def test_without_date_keeps_open_week(client: TestClient, auth_headers: dict[str
     assert len(client.get(URL, headers=auth_headers).json()) == 1
 
 
-def test_close_needs_checklist_then_opens_next_week(
+def test_close_needs_every_mail_sent_then_opens_next_week(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
+    """체크리스트는 보낼 메일 하나씩. 모두 '보냄'이어야 마감되고 다음 주가 열린다."""
     h = auth_headers
     run = client.post(URL, json={"reference_date": "2026-12-07"}, headers=h).json()
     rid = run["id"]
 
     check = client.get(f"{URL}/{rid}/close", headers=h).json()
-    assert [i["key"] for i in check["items"]] == ["staff", "customers", "sent"]
-    assert check["ready"] is False  # 담당자용 메일이 없다
+    assert check["mails"] == [] and check["ready"] is False
+    assert check["note"] == "담당자용 메일 초안이 아직 없어요"
 
-    _mail(rid, "staff_summary", None, "approved")
-    _mail(rid, "customer", "C001", "draft")
+    _mail(rid, "staff_summary", None, "sent")
+    _mail(rid, "customer", "C001", "approved")
     _mail(rid, "customer", "C002", "draft", '["[대상 제외] 보내지 마세요"]')  # 빠진 고객사
     check = client.get(f"{URL}/{rid}/close", headers=h).json()
-    items = {i["key"]: i for i in check["items"]}
-    assert items["staff"]["ok"] and not items["customers"]["ok"]
-    assert items["customers"]["note"] == "승인 전 고객사 메일 1통"  # 빠진 고객사는 세지 않는다
-    res = client.post(f"{URL}/{rid}/close", json={"sent_confirmed": True}, headers=h)
-    assert res.status_code == 409
+    assert [(m["kind"], m["customer_id"], m["sent"]) for m in check["mails"]] == [
+        ("staff_summary", None, True),
+        ("customer", "C001", False),  # 빠진 고객사는 목록에 없다
+    ]
+    assert check["note"] == "아직 안 보낸 메일 1통"
+    assert client.post(f"{URL}/{rid}/close", headers=h).status_code == 409
 
     with local_db.connect() as conn:
-        conn.execute("UPDATE mail_draft SET status = 'approved' WHERE customer_id = 'C001'")
+        conn.execute("UPDATE mail_draft SET status = 'sent' WHERE customer_id = 'C001'")
     assert client.get(f"{URL}/{rid}/close", headers=h).json()["ready"] is True
-    res = client.post(f"{URL}/{rid}/close", json={}, headers=h)
-    assert res.status_code == 409  # "보냈어요" 체크 없이는 마감 안 됨
 
-    nxt = client.post(f"{URL}/{rid}/close", json={"sent_confirmed": True}, headers=h).json()
+    nxt = client.post(f"{URL}/{rid}/close", headers=h).json()
     assert (nxt["period_start"], nxt["period_end"]) == ("2026-12-07", "2026-12-13")
     assert nxt["week_label"] == "2026년 12월 2주차"
     closed = client.get(f"{URL}/{rid}/status", headers=h).json()["run"]
@@ -70,12 +70,12 @@ def test_reopen_and_close_again_does_not_duplicate_next_week(
 ) -> None:
     h = auth_headers
     rid = client.post(URL, json={"reference_date": "2026-12-07"}, headers=h).json()["id"]
-    _mail(rid, "staff_summary", None, "approved")
-    nxt = client.post(f"{URL}/{rid}/close", json={"sent_confirmed": True}, headers=h).json()
+    _mail(rid, "staff_summary", None, "sent")
+    nxt = client.post(f"{URL}/{rid}/close", headers=h).json()
 
     reopened = client.post(f"{URL}/{rid}/reopen", headers=h).json()
     assert reopened["closed_at"] is None
-    again = client.post(f"{URL}/{rid}/close", json={"sent_confirmed": True}, headers=h).json()
+    again = client.post(f"{URL}/{rid}/close", headers=h).json()
     assert again["id"] == nxt["id"]
     assert len(client.get(URL, headers=h).json()) == 2
 
@@ -92,4 +92,4 @@ def test_list_keeps_latest_run_per_week(client: TestClient, auth_headers: dict[s
 
 def test_close_needs_login(client: TestClient) -> None:
     assert client.get(URL).status_code == 401
-    assert client.post(f"{URL}/1/close", json={"sent_confirmed": True}).status_code == 401
+    assert client.post(f"{URL}/1/close").status_code == 401

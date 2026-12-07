@@ -18,10 +18,6 @@ class RunCreate(BaseModel):
     reference_date: date | None = None
 
 
-class CloseBody(BaseModel):
-    sent_confirmed: bool = False  # "메일 프로그램에서 메일을 보냈어요" 체크
-
-
 @router.post("/runs", response_model=local_db.RunRow)
 def create_run(body: RunCreate, user: Annotated[str, Depends(require_login)]) -> local_db.RunRow:
     """기준일을 주면 그 주로 새로 만든다(첫 주차·테스트).
@@ -59,12 +55,10 @@ def close_check(run_id: int) -> close.CloseCheck:
 
 
 @router.post("/runs/{run_id}/close", response_model=local_db.RunRow)
-def close_run(
-    run_id: int, body: CloseBody, user: Annotated[str, Depends(require_login)]
-) -> local_db.RunRow:
-    """그 주를 마감하고 다음 주 실행을 돌려준다. 체크가 안 끝났으면 409."""
+def close_run(run_id: int, user: Annotated[str, Depends(require_login)]) -> local_db.RunRow:
+    """그 주를 마감하고 다음 주 실행을 돌려준다. 안 보낸 메일이 있으면 409."""
     try:
-        return close.close(_run_or_404(run_id), user, body.sent_confirmed)
+        return close.close(_run_or_404(run_id), user)
     except close.CloseError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
