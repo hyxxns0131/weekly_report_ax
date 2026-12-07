@@ -10,12 +10,13 @@ import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { NoticeBell } from "../components/ui/NoticeBell";
 import { RunStatusProvider, useRunStatus } from "../components/ui/RunStatusContext";
 import { StepBar } from "../components/ui/StepBar";
+import { WeekPicker } from "../components/ui/WeekPicker";
 import { groupOfPath, stepOfLocation } from "../components/ui/steps";
 import { color } from "../components/ui/tokens";
 import "./globals.css";
 import { getToken } from "../lib/api/client";
 import { getMe, logout } from "../lib/api/core";
-import type { Run, StepGroup } from "../lib/types/core";
+import type { StepGroup } from "../lib/types/core";
 
 const TEXT = {
   title: "수입식품 주간 검역 보고서",
@@ -26,8 +27,8 @@ const TEXT = {
   navClose: "메뉴 닫기",
   menu: "메뉴",
   noRun: "이번 주 실행 없음",
-  ruleLast: "월~목에 실행 → 지난주 기준",
-  ruleThis: "금~일에 실행 → 이번 주 기준",
+  open: "마감 전",
+  closed: "마감됨",
 };
 
 const MENU: { href: string; label: string; owner: string; group: StepGroup | "home" }[] = [
@@ -49,22 +50,10 @@ function normalize(path: string): string {
   return path.endsWith("/") ? path : `${path}/`;
 }
 
-function day(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dow = DAYS[new Date(y, m - 1, d).getDay()];
-  return `${m}/${d}(${dow})`;
-}
-
 /** 오늘 날짜 "12/7(월)". 주차는 맨 위 "보고 주차" 하나만 보여 준다 (월~목은 지난주를 보고해 두 주차가 달라 헷갈림, 12/5) */
 function today(): string {
   const d = new Date();
   return `${d.getMonth() + 1}/${d.getDate()}(${DAYS[d.getDay()]})`;
-}
-
-function ruleText(run: Run): string {
-  const [y, m, d] = run.reference_date.split("-").map(Number);
-  const dow = new Date(y, m - 1, d).getDay();
-  return dow === 0 || dow >= 5 ? TEXT.ruleThis : TEXT.ruleLast;
 }
 
 /** 사이드바 배지: 자료 선별·고객사 매칭 "검토 n", 보고서·메일 "승인 대기 n". 0이면 숨긴다 */
@@ -142,6 +131,7 @@ function Rail({ user, navOpen, onToggleNav }: { user: string; navOpen: boolean; 
 
 function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean }) {
   // 맨 위 줄: 보고 주차(흰 둥근 칸), 오늘 날짜, 오른쪽 실행 기준·알림 종. 메뉴를 닫으면 프로그램 이름도 보인다
+  // 12/7 KHW: 보고 주차는 드롭다운. 지난 주차를 고르면 모든 화면이 그 주차로 바뀐다 (기본은 최신 주차)
   const { state } = useRunStatus();
   const run = state.kind === "ok" ? state.status.run : null;
   return (
@@ -149,14 +139,7 @@ function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean 
       {!navOpen && <div style={{ fontSize: 17, fontWeight: 800, marginRight: 8, whiteSpace: "nowrap" }}>{TEXT.title}</div>}
       <div className="top-pill">
         {run ? (
-          <>
-            <span className="top-muted">보고 주차 </span>
-            {run.week_label}
-            <span className="top-muted">
-              {" "}
-              · {day(run.period_start)} ~ {day(run.period_end)}
-            </span>
-          </>
+          <WeekPicker run={run} />
         ) : (
           <span className="top-muted">{state.kind === "loading" ? "" : TEXT.noRun}</span>
         )}
@@ -166,7 +149,7 @@ function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean 
         {today()}
       </div>
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
-        {run && <span className="top-rule">{ruleText(run)}</span>}
+        {run && <span className="top-rule">{run.closed_at ? TEXT.closed : TEXT.open}</span>}
         <NoticeBell runId={run?.id ?? null} refreshKey={refreshKey} />
       </div>
     </header>

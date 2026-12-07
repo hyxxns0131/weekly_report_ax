@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AiTest, ConnId, ConnStatus, Health, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Health, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -30,6 +30,13 @@ export const createRun = (referenceDate?: string) =>
   });
 
 export const getLatestRun = () => apiFetch<Run | null>("/core/runs/latest");
+
+// 보고 주차 드롭다운·주차 마감 (C-06, 12/7). 목록은 최신 주차가 먼저.
+export const listRuns = () => apiFetch<Run[]>("/core/runs");
+export const getCloseCheck = (runId: number) => apiFetch<CloseCheck>(`/core/runs/${runId}/close`);
+/** 마감하고 다음 주 실행을 돌려받는다. 안 보낸 메일이 있으면 409 */
+export const closeRun = (runId: number) => apiFetch<Run>(`/core/runs/${runId}/close`, { method: "POST" });
+export const reopenRun = (runId: number) => apiFetch<Run>(`/core/runs/${runId}/reopen`, { method: "POST" });
 
 export const getRunStatus = (runId: number) => apiFetch<RunStatus>(`/core/runs/${runId}/status`);
 

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.b2_mail.draft.customer import is_dropped
 from app.b2_mail.draft.service import mail_config
-from app.b2_mail.send import approve, archive, gmail_draft, send, service
+from app.b2_mail.send import approve, archive, gmail_draft, manual_sent, send, service
 from app.core.auth.deps import require_login
 from app.core.config import get_settings
 from app.core.schema import MailDraft, MailStatus
@@ -86,6 +86,26 @@ def send_draft(draft_id: int, user: Annotated[str, Depends(require_login)]) -> M
         service.send_then_archive(_draft(draft_id), user)
     except send.SendRejected as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
+    return _draft(draft_id)
+
+
+@router.post("/drafts/{draft_id}/mark-sent", response_model=MailDraft)
+def mark_sent(draft_id: int) -> MailDraft:
+    """직접 보낸 메일을 '보냄'으로 표시 (주차 마감 체크리스트, 12/7). 승인 전이면 409."""
+    try:
+        manual_sent.mark_sent(_draft(draft_id))
+    except manual_sent.ManualSentError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _draft(draft_id)
+
+
+@router.post("/drafts/{draft_id}/unmark-sent", response_model=MailDraft)
+def unmark_sent(draft_id: int) -> MailDraft:
+    """잘못 체크한 '보냄' 되돌리기 → 승인됨. Gmail로 보낸 메일은 409."""
+    try:
+        manual_sent.unmark_sent(_draft(draft_id))
+    except manual_sent.ManualSentError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     return _draft(draft_id)
 
 

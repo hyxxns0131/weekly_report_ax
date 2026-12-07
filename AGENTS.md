@@ -241,6 +241,8 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 
 보고 기간 규칙(기존 도구 `build_weekly` 이어받음, SAMC 확인 필요):
 - 금·토·일에 실행하면 **이번 주(월~일)**, 월~목에 실행하면 **지난주(월~일)**.
+- **주차 마감 (12/7 KHW):** 첫 주차만 위 규칙으로 만들고, 그 뒤로는 날짜가 지나도 저절로 넘어가지 않는다. 메일을 보낸 뒤 이번 주 현황의 체크리스트(그 주에 보낼 메일 하나씩: 담당자용 요약 + 안내 대상 고객사마다. 메일 프로그램에서 보낸 뒤 "보냄" 체크, 상태 `sent`. 승인 전 메일은 체크 칸이 잠긴다)를 모두 채워 **마감하면 바로 다음 주(마감한 주 + 7일, 월~일)가 열린다.** 다음 주 기간은 마감한 날이 아니라 다음 주 월요일부터라서, 언제 마감해도 월요일 자료가 빠지지 않는다. 마감 기록은 `run_close` 표, 마감 풀기를 하면 지운다(이미 열린 다음 주는 그대로). `POST /api/core/runs`에 기준일을 주지 않으면 "지금 일할 주차"(마감 전이면 그 주, 마감했으면 다음 주)를 돌려준다.
+- **보고 주차 드롭다운 (12/7 KHW):** 맨 위 줄에서 지난 주차를 고르면 모든 화면이 그 주차로 바뀐다(`RunStatusContext`). 기본은 항상 최신 주차이고, 고른 주차는 그 탭에서만 기억한다.
 - 제목 주차: 보고 기간 **다음 월요일(메일 보내는 날)이 그 달 몇 번째 월요일인지** 센다(예: 11/16~11/20 → 11/23 = 2026년 11월 4주차). 과거 메일 10통 기준, 12/5 반영(`core/period.py`).
 - 메일 부적합 섹션 제목의 부적합일자는 보고 기간의 **월~금**이다(예: 부적합일자 : 11/16~11/20). 수집 기간은 월~일 그대로.
 - **같은 주는 최신 실행 하나로 본다.** 같은 주에 실행을 다시 만들면 앞 실행의 원문 항목(raw_item)이 최신 실행으로 옮겨진다. 담당자는 그 주의 가장 최근 실행에서 이어서 작업한다(#75).
@@ -606,7 +608,11 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | POST | /api/core/ai/test | 연결 검사(모델 목록 조회만, 토큰 비용 없음) | C-02 |
 | GET | /api/core/connections | 외부 연결 목록과 상태(AI·Supabase 읽기·쓰기·구글 드라이브·Gmail·법제처). 키·토큰 값은 돌려주지 않는다 | C-01 |
 | POST | /api/core/connections/{conn_id}/test | 그 연결만 다시 검사(읽기만, 1건 조회). 결과는 `data/connections.json` | C-01 |
-| POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산 | C-06 |
+| POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산. 기준일이 없으면 지금 일할 주차(마감 전이면 그 주, 마감했으면 다음 주) | C-06 |
+| GET | /api/core/runs | 보고 주차 드롭다운 목록 (주마다 하나, 최신이 먼저) | C-06 |
+| GET | /api/core/runs/{run_id}/close | 주차 마감 체크리스트 | C-06 |
+| POST | /api/core/runs/{run_id}/close | 주차 마감 → 다음 주 실행 (안 보낸 메일이 있으면 409) | C-06 |
+| POST | /api/core/runs/{run_id}/reopen | 마감 풀기 | C-06 |
 | GET | /api/core/runs/{run_id}/status | 단계별 진행 현황 (현황 화면·단계 바 공용) | C-06 |
 | GET | /api/core/runs/{run_id}/notices | 알림 목록(법령 개정·통관단계 검사지시) + 읽음·지움 상태 (제안) | C-06 |
 | PATCH | /api/core/notices/{notice_id} | 알림 읽음·지움 `{action: "read" \| "dismiss"}`, 기록자는 로그인 사용자 (제안) | C-06 |
@@ -634,6 +640,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | POST | /api/b2/drafts/{draft_id}/approve | 담당자 승인 | B2-05 |
 | POST | /api/b2/drafts/{draft_id}/gmail-draft | Gmail 초안함에 저장 (승인 없으면 409) | B2-05 |
 | POST | /api/b2/drafts/{draft_id}/send | 발송 (승인 없으면 409) | B2-05 |
+| POST | /api/b2/drafts/{draft_id}/mark-sent · unmark-sent | 직접 보낸 메일 "보냄" 표시·되돌리기 (승인 없으면 409, Gmail로 보낸 메일은 되돌리기 409) | B2-05 |
 | POST | /api/b2/eval | 과거 보고서 비교 | B2-06 |
 | GET | /api/b2/runs/{run_id}/eval | 검증 결과 | B2-06 |
 
