@@ -4,9 +4,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select.law import ai_summary, reannounce, service
+from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
+from app.b1_select.match.customers import names
 from app.b1_select.result import clean_articles
-from app.core.schema import LawChange
+from app.core.schema import CustomerMatch, LawChange
 from app.core.storage import repo
 
 router = APIRouter()
@@ -40,6 +42,44 @@ def put_reannounce(run_id: int, law_id: str, body: ReannouncePatch) -> Reannounc
     if body.allowed and not reannounce.out_of_period(run_id, law):
         raise HTTPException(status_code=409, detail="보고 기간 안 법령은 [확인]하면 메일로 갑니다.")
     return ReannounceState(allowed_ids=reannounce.set_allowed(run_id, law_id, body.allowed))
+
+
+class LawMatchRow(CustomerMatch):
+    customer_name: str
+
+
+class LawCustomersPatch(BaseModel):
+    customer_ids: list[str]
+    matched: bool
+
+
+@router.get("/runs/{run_id}/law/matches", response_model=list[LawMatchRow])
+def list_law_matches(run_id: int) -> list[LawMatchRow]:
+    """법령 카드의 🏢 관련 고객사 (12-07): AI 후보(늘 검토 필요) + 담당자 추가·제외."""
+    n = names()
+    return [
+        LawMatchRow(**m.model_dump(), customer_name=n.get(m.customer_id, m.customer_id))
+        for m in law_customers.run_matches(run_id)
+    ]
+
+
+@router.put("/runs/{run_id}/law/{law_id}/customers", response_model=list[LawMatchRow])
+def put_law_customers(run_id: int, law_id: str, body: LawCustomersPatch) -> list[LawMatchRow]:
+    """[+ 고객사 추가]·[고객사 전체에 넣기]·[제외]·[다시 포함]. 여러 곳을 한 번에 저장한다."""
+    if not any(x.id == law_id for x in repo.list_law(run_id)):
+        raise HTTPException(status_code=404, detail="이 회차에 없는 법령입니다.")
+    law_customers.set_staff(run_id, law_id, body.customer_ids, body.matched)
+    return [r for r in list_law_matches(run_id) if r.item_id == law_id]
+
+
+@router.get("/runs/{run_id}/law/customers", response_model=dict[str, list[str]])
+def law_customers_for_mail(run_id: int) -> dict[str, list[str]]:
+    """메일 탭(b2)용 {법령 id: [고객사 가명 ID]}.
+
+    메일로 가는 법령(기간 안 [확인]·기간 밖 [재안내 허용])만, 담당자가 제외하지 않은 고객사.
+    고객사가 없는 법령은 빈 목록.
+    """
+    return law_customers.for_mail(run_id)
 
 
 class LawPatch(BaseModel):

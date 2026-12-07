@@ -6,8 +6,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
-import { getReannounceAllowed, saveLaw, setReannounceAllowed } from "../../../lib/api/b1/law";
-import type { AiSummary, ItemRow, OneClickData } from "../../../lib/types/b1";
+import { getLawMatches, getReannounceAllowed, saveLaw, setReannounceAllowed } from "../../../lib/api/b1/law";
+import type { AiSummary, CustomerSetting, ItemRow, LawMatchRow, OneClickData } from "../../../lib/types/b1";
+import { LawCustomers } from "./LawCustomers";
 import { AiSummaryBox, plainText } from "./AiSummaryBox";
 import type { Label, LawChange, Run } from "../../../lib/types/core";
 import { ReviewItem } from "./ReviewItem";
@@ -241,26 +242,35 @@ function LawSummaryEdit({
 function Laws({
   laws,
   run,
+  customers,
   summaries,
   summarizing,
   onChanged,
 }: {
   laws: LawChange[];
   run: Run;
+  customers: CustomerSetting[];
   summaries: Summaries;
   summarizing: boolean;
   onChanged: () => Promise<void>;
 }) {
   const [allowedIds, setAllowedIds] = useState<string[]>([]);
+  // 법령 → 관련 고객사 (12-07). 요지를 고치면 AI 후보가 바뀔 수 있어 법령 목록이 바뀔 때마다 다시 읽는다.
+  const [lawMatches, setLawMatches] = useState<LawMatchRow[]>([]);
   useEffect(() => {
     let alive = true;
     getReannounceAllowed(run.id)
       .then((r) => alive && setAllowedIds(r.allowed_ids))
       .catch(() => undefined); // 못 읽으면 모두 허용 전으로 보인다
+    getLawMatches(run.id)
+      .then((r) => alive && setLawMatches(r))
+      .catch(() => undefined); // 못 읽으면 고객사 칸이 비어 보인다
     return () => {
       alive = false;
     };
-  }, [run.id]);
+  }, [run.id, laws]);
+  const savedLaw = (lawId: string, rows: LawMatchRow[]) =>
+    setLawMatches((all) => [...all.filter((m) => m.item_id !== lawId), ...rows]);
   return (
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
@@ -316,6 +326,13 @@ function Laws({
                 numbers={summaries[l.id]?.unverified_numbers ?? []}
                 inside={inside}
                 onChanged={onChanged}
+              />
+              <LawCustomers
+                runId={run.id}
+                lawId={l.id}
+                rows={lawMatches.filter((m) => m.item_id === l.id)}
+                customers={customers}
+                onSaved={savedLaw}
               />
               {!inside && (
                 <AllowReannounce runId={run.id} lawId={l.id} on={allowedIds.includes(l.id)} onToggled={setAllowedIds} />
@@ -467,7 +484,7 @@ export function ReviewBoard({
 
       <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed {...more} />
       <Section label="review_needed" rows={by.review_needed} data={data} onChanged={onChanged} collapsed {...more} />
-      <Laws laws={data.laws} run={run} onChanged={onChanged} {...more} />
+      <Laws laws={data.laws} run={run} customers={data.customers} onChanged={onChanged} {...more} />
       <Section label="irrelevant" rows={by.irrelevant} data={data} onChanged={onChanged} collapsed {...more} />
     </div>
   );
