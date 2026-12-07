@@ -173,6 +173,54 @@ def law_heads(text: str) -> list[str]:
     return [ln.strip() for ln in text.splitlines() if _LAW_HEAD.match(ln.strip())]
 
 
+def _keep(law_id: str | None, customer_id: str, law_customers: dict[str, list[str]]) -> bool:
+    """이 고객사 메일에 넣을 법령인지. b1 목록에 없는 법령(모르는 것)은 빠뜨리지 않게 넣는다."""
+    if law_id is None or law_id not in law_customers:
+        return True
+    return customer_id in law_customers[law_id]
+
+
+def for_customer(
+    changes: list[LawChange],
+    reannounce: str | None,
+    customer_id: str,
+    law_customers: dict[str, list[str]] | None,
+    reannounce_ids: dict[str, str] | None = None,
+) -> tuple[list[LawChange], str | None]:
+    """고객사 메일의 법령 섹션: LSH 법령 카드에서 이 고객사를 고른 법령만 (b1 #115, 12/7).
+
+    - law_customers가 None이면(샘플·정보 없음) 거르지 않는다 (예전처럼 모든 고객사에 넣음).
+    - 새 개정: 법령 id로 거른다.
+    - 재안내 글: "# 「법령명」 …" 첫 줄로 시작하는 덩어리마다 법령명 → id(reannounce_ids)로 거른다.
+      법령 덩어리 앞의 직접 쓴 글과, id를 모르는 덩어리는 그대로 둔다 (누락 방지).
+      법령 덩어리가 모두 빠지고 직접 쓴 글도 없으면 재안내 글은 없다.
+    """
+    if law_customers is None:
+        return changes, reannounce
+    kept = [c for c in changes if _keep(c.id, customer_id, law_customers)]
+    if not reannounce:
+        return kept, reannounce
+    ids = reannounce_ids or {}
+    head: list[str] = []
+    blocks: list[list[str]] = []
+    for ln in reannounce.splitlines():
+        if _LAW_HEAD.match(ln.strip()):
+            blocks.append([ln])
+        elif blocks:
+            blocks[-1].append(ln)
+        else:
+            head.append(ln)
+    out = list(head)
+    for b in blocks:
+        m = LAW_NAME.search(b[0])
+        if _keep(ids.get(m.group(1)) if m else None, customer_id, law_customers):
+            out += b
+    if blocks and len(out) == len(head) and not "".join(head).strip():
+        return kept, None
+    text = "\n".join(out).strip("\n")
+    return kept, text or None
+
+
 def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines().
 

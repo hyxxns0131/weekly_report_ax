@@ -22,8 +22,8 @@ class RunCreate(BaseModel):
 def create_run(body: RunCreate, user: Annotated[str, Depends(require_login)]) -> local_db.RunRow:
     """기준일을 주면 그 주로 새로 만든다(첫 주차·테스트).
 
-    기준일이 없으면 지금 일할 주차를 돌려준다(마감 방식, 12/7).
-    마감 전이면 그 주, 마감했으면 다음 주.
+    기준일이 없으면 오늘 날짜의 주차를 돌려준다(없으면 만든다, 12/7).
+    월~금은 그 주, 토·일은 막 끝난 주. 마감 여부와 상관없다.
     """
     if body.reference_date is not None:
         return local_db.create_run(body.reference_date.isoformat(), created_by=user)
@@ -56,7 +56,10 @@ def close_check(run_id: int) -> close.CloseCheck:
 
 @router.post("/runs/{run_id}/close", response_model=local_db.RunRow)
 def close_run(run_id: int, user: Annotated[str, Depends(require_login)]) -> local_db.RunRow:
-    """그 주를 마감하고 다음 주 실행을 돌려준다. 안 보낸 메일이 있으면 409."""
+    """그 주를 마감(메일을 다 예약했다는 기록)하고 그 주 실행을 돌려준다.
+
+    안 보낸 메일이 있으면 409. 다음 주는 열지 않는다(날짜로 열림).
+    """
     try:
         return close.close(_run_or_404(run_id), user)
     except close.CloseError as e:
@@ -65,7 +68,7 @@ def close_run(run_id: int, user: Annotated[str, Depends(require_login)]) -> loca
 
 @router.post("/runs/{run_id}/reopen", response_model=local_db.RunRow)
 def reopen_run(run_id: int) -> local_db.RunRow:
-    """마감 풀기. 이미 열린 다음 주는 그대로 둔다."""
+    """마감 풀기 (기록만 지운다)."""
     _run_or_404(run_id)
     local_db.reopen_run(run_id)
     return _run_or_404(run_id)

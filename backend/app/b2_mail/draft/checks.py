@@ -2,6 +2,7 @@
 
 import re
 
+from app.core.period import shown_period
 from app.core.schema import WeeklySelection
 
 NUM = re.compile(r"\d+(?:[.,]\d+)?")
@@ -18,7 +19,8 @@ BODY_CHECK_PREFIXES = (MISSING_SOURCE, OTHER_CUSTOMER, UNKNOWN_NUMBER, NOT_CHECK
 
 
 def corpus(ws: WeeklySelection) -> str:
-    parts = [ws.week_label, str(ws.period_start), str(ws.period_end)]
+    shown = shown_period(ws.period_end)  # 메일 부적합일자 월~금 (core/period.py)
+    parts = [ws.week_label, str(ws.period_start), str(ws.period_end), *map(str, shown)]
     for i in ws.items:
         parts += [i.raw.title, i.raw.body, str(i.raw.posted_at or ""), i.raw.url or ""]
         if i.extracted:

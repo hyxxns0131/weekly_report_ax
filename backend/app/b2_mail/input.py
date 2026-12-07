@@ -79,3 +79,17 @@ def load_reannounce(run_id: int, token: str | None, source: str = "api") -> list
         return []
     rows: list[dict[str, Any]] = _get(f"/runs/{run_id}/law/reannounce", token)
     return rows
+
+
+def load_law_customers(
+    run_id: int, token: str | None, source: str = "api"
+) -> dict[str, list[str]] | None:
+    """법령별 관련 고객사 {법령 id: [고객사 가명 ID]} (b1 #115, 12/7).
+
+    LSH 법령 카드에서 고른 고객사. 메일로 가는 법령만 들어 있고, 고객사가 없는 법령은 빈 목록.
+    샘플에는 이 정보가 없어 None(= 거르지 않고 모든 고객사에 넣음)을 돌려준다.
+    """
+    if source == "sample":
+        return None
+    rows: dict[str, list[str]] = _get(f"/runs/{run_id}/law/customers", token)
+    return rows

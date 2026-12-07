@@ -2,8 +2,10 @@
 // 보고 주차(실행)와 진행 현황을 layout 한 곳에서 읽어 사이드바 배지·맨 위 줄·단계 바·현황 화면·각 탭이 함께 쓴다 (KHS).
 // 12/7 KHW: 맨 위 줄 드롭다운으로 지난 주차를 고르면 모든 화면이 그 주차로 바뀐다.
 // 고른 주차는 이 탭(sessionStorage)에만 기억한다 → 프로그램을 새로 열면 항상 최신 주차부터.
+// 12/7 결정: 이번 주는 날짜로 열린다. 읽을 때마다 "오늘 주차 열기"(POST /core/runs, 같은 주면 그대로)를 먼저 불러
+// 월요일에 프로그램을 켜면 이번 주가 이미 생겨 있다. 마감 안 한 지난주는 목록에 그대로 남는다.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { getRunStatus, listRuns } from "../../lib/api/core";
+import { createRun, getRunStatus, listRuns } from "../../lib/api/core";
 import type { Run, RunStatus } from "../../lib/types/core";
 
 const TEXT = {
@@ -50,6 +52,7 @@ export function RunStatusProvider({ refreshKey, children }: { refreshKey: string
 
   const load = useCallback(async (wanted: number | null) => {
     try {
+      await createRun(); // 오늘 주차가 없으면 만든다 (있으면 그대로)
       const list = await listRuns();
       setRuns(list);
       // 고른 주차가 목록에 없으면(지운 DB 등) 최신 주차로

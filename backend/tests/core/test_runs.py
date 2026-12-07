@@ -7,7 +7,8 @@ def test_create_run_and_status(client: TestClient, auth_headers: dict[str, str])
     res = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=auth_headers)
     assert res.status_code == 200
     run = res.json()
-    assert run["week_label"] == "2026년 11월 4주차"  # 보내는 월요일(11/23) 기준
+    # 수요일은 그 주(11/21~11/27, 12/7 결정). 보내는 월요일 11/30 기준
+    assert run["week_label"] == "2026년 11월 5주차"
     assert run["created_by"] == "test_admin"
 
     latest = client.get("/api/core/runs/latest", headers=auth_headers).json()
