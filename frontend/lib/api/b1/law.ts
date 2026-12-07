@@ -1,6 +1,6 @@
 // B1-12~14 법령 개정 화면 API (LSH)
 import { apiFetch } from "../client";
-import type { AiSummary, LawFetchResult } from "../../types/b1";
+import type { AiSummary, LawFetchResult, LawMatchRow } from "../../types/b1";
 import type { LawChange } from "../../types/core";
 
 export const fetchLaw = (runId: number) =>
@@ -18,6 +18,14 @@ export const setReannounceAllowed = (runId: number, lawId: string, allowed: bool
   apiFetch<{ allowed_ids: string[] }>(`/b1/runs/${runId}/law/${encodeURIComponent(lawId)}/reannounce`, {
     method: "PUT",
     body: JSON.stringify({ allowed }),
+  });
+
+// 법령 → 관련 고객사 (12-07). AI 후보(늘 검토 필요) + 담당자 추가·제외. 여러 곳을 한 번에 저장한다.
+export const getLawMatches = (runId: number) => apiFetch<LawMatchRow[]>(`/b1/runs/${runId}/law/matches`);
+export const setLawCustomers = (runId: number, lawId: string, customerIds: string[], matched: boolean) =>
+  apiFetch<LawMatchRow[]>(`/b1/runs/${runId}/law/${encodeURIComponent(lawId)}/customers`, {
+    method: "PUT",
+    body: JSON.stringify({ customer_ids: customerIds, matched }),
   });
 
 // 법령·식약처 공문 AI 요약 {law id 또는 원문 항목 id: 요약}. GET은 저장된 것만, POST는 없는 것만 만든다(시간 걸림).

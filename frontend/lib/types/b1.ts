@@ -46,6 +46,11 @@ export interface MatchRow extends CustomerMatch {
   item_url: string | null;
 }
 
+/** 법령 카드의 관련 고객사 (12-07, backend law/router.py LawMatchRow). item_id = 법령 id */
+export interface LawMatchRow extends CustomerMatch {
+  customer_name: string;
+}
+
 export interface LawFetchResult {
   window_start: string;
   window_end: string;
