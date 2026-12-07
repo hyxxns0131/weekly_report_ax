@@ -1,12 +1,14 @@
 "use client";
-// 이번 주 실행이 있어야 쓰는 화면의 공통 틀 (KHS). 불러오는 중·오류·실행 없음을 처리한다.
+// 주차(실행)가 있어야 쓰는 화면의 공통 틀 (KHS). 불러오는 중·오류·실행 없음을 처리한다.
+// 12/7: 맨 위 줄 드롭다운에서 고른 주차를 쓰고, 지난 주차면 띠(WeekBanner)를 띄운다.
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { Run } from "../../lib/types/core";
 import { useCurrentRun } from "../../lib/hooks/useCurrentRun";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
 import { Loading } from "./Loading";
+import { WeekBanner } from "./WeekBanner";
 import { color } from "./tokens";
 
 export function RunGate({
@@ -30,6 +32,7 @@ export function RunGate({
           </span>
         )}
       </div>
+      <WeekBanner />
       {aside}
       {state.kind === "loading" && <Loading />}
       {state.kind === "error" && <ErrorState message={state.message} />}
@@ -39,7 +42,7 @@ export function RunGate({
           action={<Link href="/">이번 주 현황으로</Link>}
         />
       )}
-      {state.kind === "ok" && children(state.run)}
+      {state.kind === "ok" && <Fragment key={state.run.id}>{children(state.run)}</Fragment>}
     </>
   );
 }

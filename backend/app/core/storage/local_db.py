@@ -9,14 +9,14 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from app.core.config import get_settings
-from app.core.period import report_period, week_label
+from app.core.period import ReportPeriod, report_period, week_label
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -29,6 +29,8 @@ class RunRow(BaseModel):
     week_label: str
     created_by: str | None
     created_at: str
+    closed_by: str | None = None  # 주차 마감 (run_close, 12/7)
+    closed_at: str | None = None
 
 
 def now_kst() -> datetime:
@@ -54,9 +56,7 @@ def init_db(db_path: Path | None = None) -> None:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 
-def create_run(reference_date: str, created_by: str | None) -> RunRow:
-
-    period = report_period(date.fromisoformat(reference_date))
+def _insert_run(period: ReportPeriod, reference_date: str, created_by: str | None) -> RunRow:
     created_at = now_kst().isoformat(timespec="seconds")
     with connect() as conn:
         cur = conn.execute(
@@ -77,6 +77,50 @@ def create_run(reference_date: str, created_by: str | None) -> RunRow:
     return run
 
 
+def create_run(reference_date: str, created_by: str | None) -> RunRow:
+    """기준일이 든 보고 기간으로 실행을 새로 만든다 (기준일을 직접 줄 때: 첫 주차·테스트)."""
+    period = report_period(date.fromisoformat(reference_date))
+    return _insert_run(period, reference_date, created_by)
+
+
+def open_current_run(today: date, created_by: str | None) -> RunRow:
+    """지금 일할 주차 (12/7 KHW, 마감 방식).
+
+    - 실행이 하나도 없으면 오늘 기준 보고 기간으로 첫 주차를 만든다.
+    - 가장 최근 주차가 아직 마감 전이면 그대로 쓴다 (날짜가 지나도 저절로 넘어가지 않는다).
+    - 가장 최근 주차가 마감됐으면 바로 다음 주(월~일)를 연다.
+    """
+    latest = latest_run()
+    if latest is None:
+        return create_run(today.isoformat(), created_by)
+    if latest.closed_at is None:
+        return latest
+    return open_next_run(latest, created_by)
+
+
+def open_next_run(run: RunRow, created_by: str | None) -> RunRow:
+    """마감한 주의 바로 다음 주(월~일). 이미 있으면 새로 만들지 않는다.
+
+    다음 주 기간은 마감한 날이 아니라 마감한 주 + 7일이다.
+    화요일에 마감해도 월요일 자료가 빠지지 않는다.
+    """
+    start = date.fromisoformat(run.period_start) + timedelta(days=7)
+    existing = run_for_period(start)
+    if existing is not None:
+        return existing
+    period = ReportPeriod(
+        period_start=start, period_end=start + timedelta(days=6), week_label=week_label(start)
+    )
+    return _insert_run(period, now_kst().date().isoformat(), created_by)
+
+
+# 마감 기록(run_close)을 함께 읽는다. 같은 주에 실행이 여러 개면(#75 이전 자료) 가장 최근 것만 쓴다.
+_RUN_SELECT = (
+    "SELECT w.*, c.closed_by, c.closed_at FROM weekly_run w"
+    " LEFT JOIN run_close c ON c.run_id = w.id"
+)
+
+
 def _run_row(row: sqlite3.Row) -> RunRow:
     """옛 실행도 지금 주차 규칙으로 다시 계산해 돌려준다 (core/period.py, 12/5)."""
     run = RunRow(**dict(row))
@@ -86,14 +130,49 @@ def _run_row(row: sqlite3.Row) -> RunRow:
 
 def get_run(run_id: int) -> RunRow | None:
     with connect() as conn:
-        row = conn.execute("SELECT * FROM weekly_run WHERE id = ?", (run_id,)).fetchone()
+        row = conn.execute(f"{_RUN_SELECT} WHERE w.id = ?", (run_id,)).fetchone()
+    return _run_row(row) if row else None
+
+
+def run_for_period(period_start: date) -> RunRow | None:
+    with connect() as conn:
+        row = conn.execute(
+            f"{_RUN_SELECT} WHERE w.period_start = ? ORDER BY w.id DESC LIMIT 1",
+            (period_start.isoformat(),),
+        ).fetchone()
     return _run_row(row) if row else None
 
 
 def latest_run() -> RunRow | None:
+    """가장 최근 주차 (기간이 가장 늦은 것, 같은 주면 나중에 만든 것)."""
     with connect() as conn:
-        row = conn.execute("SELECT * FROM weekly_run ORDER BY id DESC LIMIT 1").fetchone()
+        row = conn.execute(
+            f"{_RUN_SELECT} ORDER BY w.period_start DESC, w.id DESC LIMIT 1"
+        ).fetchone()
     return _run_row(row) if row else None
+
+
+def list_runs() -> list[RunRow]:
+    """주차 드롭다운: 주마다 하나(같은 주는 가장 최근 실행), 최신 주차가 먼저 (12/7 KHW)."""
+    with connect() as conn:
+        rows = conn.execute(
+            f"{_RUN_SELECT} WHERE w.id IN (SELECT MAX(id) FROM weekly_run GROUP BY period_start)"
+            " ORDER BY w.period_start DESC"
+        ).fetchall()
+    return [_run_row(r) for r in rows]
+
+
+def close_run(run_id: int, closed_by: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO run_close (run_id, closed_by, closed_at) VALUES (?, ?, ?)",
+            (run_id, closed_by, now_kst().isoformat(timespec="seconds")),
+        )
+
+
+def reopen_run(run_id: int) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM run_close WHERE run_id = ?", (run_id,))
 
 
 def count(table: str, run_id: int) -> int:
@@ -220,14 +299,20 @@ class RunMail(BaseModel):
     customer_id: str | None = None
     status: str
     warnings: int = 0
+    dropped: bool = False  # 안내 대상에서 빠진 고객사 초안 (보내지 않음, 마감 체크에서 뺀다)
+
+
+# b2_mail/draft/customer.py DROPPED_MARK와 같은 표시. core는 b2를 import하지 않아 글자로 맞춘다.
+_DROPPED_MARK = "[대상 제외]"
 
 
 def run_mails(run_id: int) -> list[RunMail]:
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, kind, customer_id, status, json_array_length(warnings) AS w"
+            "SELECT id, kind, customer_id, status, json_array_length(warnings) AS w,"
+            " EXISTS (SELECT 1 FROM json_each(warnings) WHERE substr(value, 1, ?) = ?) AS dropped"
             " FROM mail_draft WHERE run_id = ? ORDER BY kind DESC, customer_id, id",
-            (run_id,),
+            (len(_DROPPED_MARK), _DROPPED_MARK, run_id),
         ).fetchall()
     return [
         RunMail(
@@ -236,6 +321,7 @@ def run_mails(run_id: int) -> list[RunMail]:
             customer_id=r["customer_id"],
             status=r["status"],
             warnings=int(r["w"] or 0),
+            dropped=bool(r["dropped"]),
         )
         for r in rows
     ]

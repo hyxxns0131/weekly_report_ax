@@ -169,6 +169,27 @@ export interface Run {
   week_label: string;
   created_by: string | null;
   created_at: string;
+  /** 주차 마감 (12/7). 마감 전이면 null. 옛 서버면 칸이 없다 */
+  closed_by?: string | null;
+  closed_at?: string | null;
+}
+
+// 주차 마감 체크리스트 (C-06, 12/7). backend/app/core/runs/close.py와 같은 모양.
+export interface CloseCheckItem {
+  key: string;
+  label: string;
+  ok: boolean;
+  /** true면 프로그램이 확인, false면 담당자가 체크 */
+  auto: boolean;
+  note: string;
+}
+
+export interface CloseCheck {
+  run_id: number;
+  closed: boolean;
+  items: CloseCheckItem[];
+  /** 자동 확인 항목이 모두 됐는지 */
+  ready: boolean;
 }
 
 // 현황·단계 바 (C-06). backend/app/core/runs/service.py와 같은 모양.
@@ -216,6 +237,8 @@ export interface RunMail {
   customer_id: string | null;
   status: string;
   warnings: number;
+  /** 안내 대상에서 빠진 고객사 초안 (12/7) */
+  dropped?: boolean;
 }
 
 export interface Todo {
