@@ -183,9 +183,11 @@ def run_counts(run_id: int) -> RunCounts:
         f" WHERE r.run_id = :r AND {label} = 'relevant' AND {category} = 'unfit'",
         "inspection": "SELECT COUNT(*) FROM selection s JOIN raw_item r ON r.id = s.item_id"
         f" WHERE r.run_id = :r AND {label} = 'relevant' AND {category} = 'inspection_order'",
+        # 관련 고객사도 부적합·검사지시와 같은 기준: 선별 '관련' 항목에 매칭된 고객사만 (#107)
         "customers": "SELECT COUNT(DISTINCT m.customer_id) FROM customer_match m"
-        " JOIN raw_item r ON r.id = m.item_id"
-        " WHERE r.run_id = :r AND COALESCE(m.final_matched, m.ai_matched) = 1",
+        " JOIN raw_item r ON r.id = m.item_id JOIN selection s ON s.item_id = m.item_id"
+        f" WHERE r.run_id = :r AND {label} = 'relevant'"
+        " AND COALESCE(m.final_matched, m.ai_matched) = 1",
         "laws": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r",
         "law_mismatch": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r"
         " AND crosscheck IN ('api_only', 'notice_only')",
