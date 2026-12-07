@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
+import { shownEnd } from "../../../lib/period";
 import type { ReportOut } from "../../../lib/types/b2";
 
 const TEXT = {
@@ -96,7 +97,7 @@ export function ReportPreview({ report }: { report: ReportOut }) {
     <section style={{ background: color.card, borderRadius: 20, padding: 20, marginBottom: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <strong style={{ fontSize: 16 }}>
-          {TEXT.title} · {r.week_label} ({mmdd(r.period_start)}~{mmdd(r.period_end)})
+          {TEXT.title} · {r.week_label} ({mmdd(r.period_start)}~{mmdd(shownEnd(r.period_start))})
         </strong>
         <AiBadge />
         <button type="button" onClick={copyBody} style={{ marginLeft: "auto" }}>
