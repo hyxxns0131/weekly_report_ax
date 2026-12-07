@@ -24,6 +24,7 @@ from app.b1_select.collect.sources import (
     supabase_public,
 )
 from app.core.config import REPO_ROOT
+from app.core.schema import RawItem
 from app.core.storage import local_db, repo
 
 SOURCES_JSON = REPO_ROOT / "backend" / "config" / "b1" / "sources.json"
@@ -44,7 +45,36 @@ def source_config() -> list[dict[str, Any]]:
     return data["sources"]
 
 
-def save(run_id: int, result: CollectResult) -> CollectResult:
+# 기간이 "겹치면 넣는" 출처 (검사지시: 시작일이 기간 전이어도 이번 주에 걸쳐 있으면 대상)
+OVERLAP_SOURCES = {"impfood_inspection"}
+
+
+def in_period(item: RawItem, start: date, end: date) -> bool:
+    """수집 기간 = 주차의 월~일. 게시일이 없으면 통과(선별에서 검토 필요로, classify/no_date.py)."""
+    if item.source.value in OVERLAP_SOURCES or item.posted_at is None:
+        return True
+    return start <= item.posted_at <= end
+
+
+def keep_in_period(result: CollectResult, start: date, end: date) -> CollectResult:
+    """저장 직전 기간 확인 (12-07 KHW 요청). 출처마다 거르는 방식이 달라도 여기서 한 번 더 본다."""
+    kept = [i for i in result.items if in_period(i, start, end)]
+    dropped = len(result.items) - len(kept)
+    if not dropped:
+        return result
+    note = f"저장 전 기간 밖 {dropped}건 제외"
+    return result.model_copy(
+        update={"items": kept, "message": " · ".join(m for m in (result.message, note) if m)}
+    )
+
+
+def save(
+    run_id: int, result: CollectResult, period: tuple[date, date] | None = None
+) -> CollectResult:
+    """period가 있으면(자동 수집) 기간 밖을 빼고 저장한다. 수동 업로드는 담당자가 일부러 넣은
+    자료라 기간으로 거르지 않는다(router.upload는 period 없이 부른다)."""
+    if period:
+        result = keep_in_period(result, *period)
     for item in result.items:
         repo.save_raw(item)
     repo.save_collect_log(run_id, result.source, result.status, len(result.items), result.message)
@@ -60,7 +90,7 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
 
     # 1) Supabase 공개 정보 DB (PM이 적재한 것)
     if not selected or supabase_public.NAME in selected:
-        results.append(save(run_id, supabase_public.collect(run_id, start, end)))
+        results.append(save(run_id, supabase_public.collect(run_id, start, end), (start, end)))
 
     # 2) 출처별 수집기: sources.json의 mode(api | auto | gmail | demo | manual)를 따른다.
     #    api = API 설정이 있으면 API, 없으면 수동 업로드. demo = 늘 더미.
@@ -96,5 +126,5 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
                 drive_raw.save(run.week_label, sid, result.items),
             )
             result.message = " · ".join(m for m in (result.message, *notes) if m)
-        results.append(save(run_id, result))
+        results.append(save(run_id, result, (start, end)))
     return results
