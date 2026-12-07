@@ -38,6 +38,7 @@ const TEXT = {
   noCustomer: "연결된 고객사 없음",
   add: "+ 고객사 추가",
   addPick: "고객사 고르기",
+  addAll: (n: number, skipped: number) => `고객사 전체 ${n}곳${skipped ? ` (가상 ${skipped}곳 제외)` : ""}`,
   exclude: "제외",
   include: "다시 포함",
   excluded: "담당자가 제외",
@@ -62,6 +63,7 @@ const MARK = " · 고객사 판단: "; // backend classify/by_customer.py MARK
 const NOTICE_SOURCES = new Set(["mfds_notice", "gmail_inbox", "impfood_law_policy"]);
 const NOTICE_CATEGORIES = new Set<Category>(["law_change", "policy_news"]);
 const TARGET = new Set<Category>(["unfit", "inspection_order"]);
+const ALL = "__all__"; // [+ 고객사 추가]의 "고객사 전체" 값 (고객사 ID와 겹치지 않는 값)
 
 type MatchState = "sure" | "maybe" | "off";
 
@@ -134,6 +136,13 @@ export function ReviewItem({
   const toneOf: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.border };
   const linked = new Set(matches.map((m) => m.customer_id));
   const addable = customers.filter((c) => !linked.has(c.customer_id));
+  // [고객사 전체] (12-07): 모든 고객사에 알릴 공지용. 아직 없는 고객사 + 제외해 둔 고객사를 모두 넣는다.
+  // 실제 고객사가 있으면 [가상](시연용) 고객사는 넣지 않는다.
+  const real = customers.some((c) => !c.virtual);
+  const offIds = new Set(matches.filter((m) => stateOf(m) === "off").map((m) => m.customer_id));
+  const toAll = customers.filter(
+    (c) => (!real || !c.virtual) && (!linked.has(c.customer_id) || offIds.has(c.customer_id)),
+  );
   const notice = !TARGET.has(category) && (NOTICE_CATEGORIES.has(category) || NOTICE_SOURCES.has(row.raw.source));
 
   async function run(fn: () => Promise<unknown>) {
@@ -244,18 +253,24 @@ export function ReviewItem({
                 </div>
               );
             })}
-            {addable.length > 0 && (
+            {(addable.length > 0 || toAll.length > 1) && (
               <select
                 aria-label={TEXT.add}
                 disabled={busy}
                 value=""
                 onChange={(ev) => {
                   const id = ev.target.value;
-                  if (id) void run(() => setMatch(row.raw.id, id, true));
+                  if (id === ALL) {
+                    // 한 곳씩 차례로 저장한다 (같은 항목의 아래 단계 재실행이 겹치지 않게)
+                    void run(async () => {
+                      for (const c of toAll) await setMatch(row.raw.id, c.customer_id, true);
+                    });
+                  } else if (id) void run(() => setMatch(row.raw.id, id, true));
                 }}
                 style={{ marginTop: space.xs, maxWidth: "100%" }}
               >
                 <option value="">{TEXT.add}</option>
+                {toAll.length > 1 && <option value={ALL}>{TEXT.addAll(toAll.length, real ? customers.filter((c) => c.virtual).length : 0)}</option>}
                 {addable.map((c) => (
                   <option key={c.customer_id} value={c.customer_id}>
                     {customerLabel(c)}
