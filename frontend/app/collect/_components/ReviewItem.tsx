@@ -38,7 +38,8 @@ const TEXT = {
   noCustomer: "연결된 고객사 없음",
   add: "+ 고객사 추가",
   addPick: "고객사 고르기",
-  addAll: (n: number, skipped: number) => `고객사 전체 ${n}곳${skipped ? ` (가상 ${skipped}곳 제외)` : ""}`,
+  // n = 이번에 새로 '관련'이 되는 고객사 수 (전체 고객사 수가 아님)
+  addAll: (n: number, skipped: number) => `고객사 전체에 넣기 (${n}곳 추가${skipped ? ` · 가상 ${skipped}곳 제외` : ""})`,
   exclude: "제외",
   include: "다시 포함",
   excluded: "담당자가 제외",
@@ -136,13 +137,12 @@ export function ReviewItem({
   const toneOf: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.border };
   const linked = new Set(matches.map((m) => m.customer_id));
   const addable = customers.filter((c) => !linked.has(c.customer_id));
-  // [고객사 전체] (12-07): 모든 고객사에 알릴 공지용. 아직 없는 고객사 + 제외해 둔 고객사를 모두 넣는다.
+  // [고객사 전체] (12-07): 모든 고객사에 알릴 공지용. 이미 '✔ 관련'인 고객사를 뺀 전부를 '관련'으로 확정한다.
+  // 아직 없는 고객사 + 제외해 둔 고객사 + '△ 검토 필요' 고객사(검토 필요는 고객사 메일에서 빠지므로, #110 리뷰).
   // 실제 고객사가 있으면 [가상](시연용) 고객사는 넣지 않는다.
   const real = customers.some((c) => !c.virtual);
-  const offIds = new Set(matches.filter((m) => stateOf(m) === "off").map((m) => m.customer_id));
-  const toAll = customers.filter(
-    (c) => (!real || !c.virtual) && (!linked.has(c.customer_id) || offIds.has(c.customer_id)),
-  );
+  const sureIds = new Set(matches.filter((m) => stateOf(m) === "sure").map((m) => m.customer_id));
+  const toAll = customers.filter((c) => (!real || !c.virtual) && !sureIds.has(c.customer_id));
   const notice = !TARGET.has(category) && (NOTICE_CATEGORIES.has(category) || NOTICE_SOURCES.has(row.raw.source));
 
   async function run(fn: () => Promise<unknown>) {
@@ -253,7 +253,7 @@ export function ReviewItem({
                 </div>
               );
             })}
-            {(addable.length > 0 || toAll.length > 1) && (
+            {(addable.length > 0 || toAll.length > 0) && (
               <select
                 aria-label={TEXT.add}
                 disabled={busy}
@@ -270,7 +270,7 @@ export function ReviewItem({
                 style={{ marginTop: space.xs, maxWidth: "100%" }}
               >
                 <option value="">{TEXT.add}</option>
-                {toAll.length > 1 && <option value={ALL}>{TEXT.addAll(toAll.length, real ? customers.filter((c) => c.virtual).length : 0)}</option>}
+                {toAll.length > 0 && <option value={ALL}>{TEXT.addAll(toAll.length, real ? customers.filter((c) => c.virtual).length : 0)}</option>}
                 {addable.map((c) => (
                   <option key={c.customer_id} value={c.customer_id}>
                     {customerLabel(c)}
