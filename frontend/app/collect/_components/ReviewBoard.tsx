@@ -140,7 +140,6 @@ function Section({
               matches={data.matches.filter((m) => m.item_id === r.raw.id)}
               customers={data.customers}
               onChanged={onChanged}
-              compact={label === "irrelevant"}
               summary={summaries[r.raw.id]}
               summarizing={summarizing}
             />
@@ -466,8 +465,8 @@ export function ReviewBoard({
         <GoDrafts left={left} laws={lawsWait} />
       </div>
 
-      <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed={false} {...more} />
-      <Section label="review_needed" rows={by.review_needed} data={data} onChanged={onChanged} collapsed={false} {...more} />
+      <Section label="relevant" rows={by.relevant} data={data} onChanged={onChanged} collapsed {...more} />
+      <Section label="review_needed" rows={by.review_needed} data={data} onChanged={onChanged} collapsed {...more} />
       <Laws laws={data.laws} run={run} onChanged={onChanged} {...more} />
       <Section label="irrelevant" rows={by.irrelevant} data={data} onChanged={onChanged} collapsed {...more} />
     </div>

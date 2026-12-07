@@ -112,7 +112,6 @@ export function ReviewItem({
   matches,
   customers,
   onChanged,
-  compact = false,
   summary,
   summarizing = false,
 }: {
@@ -122,11 +121,10 @@ export function ReviewItem({
   onChanged: () => Promise<void>;
   summary?: AiSummary;
   summarizing?: boolean;
-  compact?: boolean; // 무관 묶음: 한 줄만 보이고 펼치면 자세히
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(!compact);
+  // 12-07: 카드 자체 접기는 없앴다. 묶음(메일로 보낼 항목 등)을 펼치면 카드 내용이 바로 다 보인다.
   const sel = row.selection;
   if (!sel) return null;
   const label = sel.final_label ?? sel.ai_label;
@@ -167,15 +165,10 @@ export function ReviewItem({
         <span style={{ fontSize: 12, fontWeight: 700, color: color.info, border: `1px solid ${color.info}`, borderRadius: 4, padding: "0 5px" }}>
           {TEXT.tags[category]}
         </span>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          style={{ all: "unset", cursor: "pointer", flex: 1, minWidth: 160, fontWeight: 700, wordBreak: "break-word" }}
-          aria-expanded={open}
-        >
-          {open ? "▾" : "▸"} {title}
+        <span style={{ flex: 1, minWidth: 160, fontWeight: 700, wordBreak: "break-word" }}>
+          {title}
           {e?.origin_country && <span style={{ fontWeight: 400, color: color.muted }}> · {e.origin_country}</span>}
-        </button>
+        </span>
         <LabelSwitch current={label} disabled={busy} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
       </div>
       <div style={{ marginTop: 2, display: "flex", gap: space.sm, flexWrap: "wrap", alignItems: "center" }}>
@@ -187,7 +180,7 @@ export function ReviewItem({
         {error && <small role="alert" style={{ color: color.danger }}>✖ {error}</small>}
       </div>
 
-      {open && (
+      {/* 공지 내용 · 고객사 판단 (늘 보임) */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: space.md, marginTop: space.sm }}>
           {/* 📢 공지 내용: 원문에 있는 값만 */}
           <section style={{ background: color.frame, borderRadius: 8, padding: space.sm }}>
@@ -272,7 +265,6 @@ export function ReviewItem({
             )}
           </section>
         </div>
-      )}
     </article>
   );
 }

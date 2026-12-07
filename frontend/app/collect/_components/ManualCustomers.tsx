@@ -18,9 +18,7 @@ import type { CustomerDomain, CustomerSetting, CustomerStoreStatus, ManualCustom
 
 const TEXT = {
   title: "보고서용 고객사 등록",
-  help: "고객사를 고르고 키워드를 더하면, 제품명·식품유형·본문에 그 단어가 나오는 공지를 그 고객사에 '검토 필요'로 연결합니다. 기구·용기 신고 관리 데이터와는 따로 저장합니다.",
-  format: "품목 형식: 상위(하위, 하위) 또는 단어 하나. 여러 개는 줄을 바꾸거나 ; 로 나눕니다. 그 밖의 칸은 쉼표로 나눕니다.",
-  example: "예) 주류(과실주, 위스키)\n전분",
+  example: "예) 태권브이 로보트\n폴리프로필렌, 장난감\n주류(과실주, 위스키)",
   name: "고객사(화주)",
   pick: "고객사를 고르세요",
   newOne: "+ 새 고객사 직접 입력",
@@ -28,21 +26,17 @@ const TEXT = {
   mineGroup: "직접 등록한 고객사 (고르면 고치기)",
   newName: "새 고객사 이름",
   addedTo: "계약 고객사에 추가",
-  tipWords: "🔑 키워드: 제품명·식품유형·본문 어디든 이 단어가 나오면 그 고객사에 연결합니다. 원료명·상표처럼 식품유형이 아닌 말도 잡을 수 있지만, 넓게 잡는 만큼 항상 '검토 필요'로만 둡니다 (한 글자는 무시).",
+  tipWords: "🔑 키워드: 제품명·재질·식품유형·원료 무엇이든 넣으세요. 식품유형·재질이면 분류표 상하위까지 비교해 맞으면 '관련', 그 밖의 말은 제품명·본문에 글자 그대로 나오면 '검토 필요'로 연결합니다 (한 글자는 무시).",
   tipMakers: "🏭 해외 제조사: 꼭 넣어 주세요. 같은 제조사 소식은 가장 확실한 근거라 바로 '관련'이 됩니다. 한 줄에 하나, Co., Ltd. 같은 꼬리는 빼고 비교합니다.",
-  tipMore: "[자세히]의 품목은 주류(과실주, 위스키)처럼 묶어 쓰면 그 아래 유형까지 잡습니다.",
+  tipMore: "주류(과실주, 위스키)처럼 묶어 쓰면 그 아래 유형까지 잡습니다. 여러 개는 쉼표·줄바꿈으로 나눕니다.",
   pickHelp: "계약 고객사를 고르면 입력이 그 고객사에 더해집니다(고객사 카드는 그대로 하나). 목록에 없으면 새 고객사로 입력하세요.",
   domain: "분야",
-  products: "취급 품목",
-  foodTypes: "식품유형 (선택)",
   origins: "원산지 (선택, 비우면 전 국가)",
   makers: "해외 제조사",
-  words: "키워드 (쉼표로 여러 개)",
-  wordsHint: "제품명·식품유형·본문 아무 데나 이 단어가 나오면 연결합니다 (예: 전분, 옥수수)",
+  words: "키워드 (제품명·재질·식품유형 등, 쉼표·줄바꿈으로 여러 개)",
   makersHint: "한 줄에 하나 (예: 가상 증류소 X)",
-  more: "자세히 (분야·품목·식품유형·원산지)",
+  more: "자세히 (분야·원산지)",
   less: "간단히",
-  parsed: "판단에 쓰는 유형",
   add: "등록",
   save: "저장",
   cancel: "취소",
@@ -50,7 +44,7 @@ const TEXT = {
   remove: "지우기",
   confirmRemove: "이 고객사 등록을 지울까요?",
   saved: "저장했습니다. 이번 주 판단에 반영하려면 수집·선별에서 분석을 다시 실행하세요.",
-  need: "해외 제조사·키워드·품목·식품유형 중 하나는 입력해 주세요.",
+  need: "해외 제조사나 키워드를 하나 이상 입력해 주세요.",
   driveOk: (at: string | null) => `구글 드라이브에 저장됨${at ? ` (${at.replace("T", " ")})` : ""}`,
   pending: "이 PC에만 저장됨 · 드라이브 저장 대기",
   localOnly: "드라이브 고객사 폴더가 설정되지 않아 이 PC에만 저장됩니다.",
@@ -67,19 +61,18 @@ const DOMAINS: { value: CustomerDomain; label: string }[] = [
 ];
 
 type Row = CustomerSetting;
-type Form = { pick: string; name: string; domain: CustomerDomain | ""; products: string; foodTypes: string; origins: string; makers: string; words: string };
+type Form = { pick: string; name: string; domain: CustomerDomain | ""; origins: string; makers: string; words: string };
 const NEW = "__new__";
 const EDIT = "__edit__:"; // 드롭다운에서 직접 등록한 고객사를 고르면 그 등록을 고친다
-const EMPTY: Form = { pick: "", name: "", domain: "", products: "", foodTypes: "", origins: "", makers: "", words: "" };
+const EMPTY: Form = { pick: "", name: "", domain: "", origins: "", makers: "", words: "" };
 
 function label(c: Row): string {
   return customerLabel(c);
 }
 
-function parsedText(r: Row): string {
-  return r.keywords
-    .map((k) => `${k.origin_country ? `${k.origin_country} ` : ""}${k.food_type}${k.group ? ` (상위: ${k.group})` : ""}`)
-    .join(", ");
+// 12-07: 취급 품목·식품유형·키워드 칸을 키워드 하나로 합쳤다. 예전에 나눠 저장한 등록은 합쳐 보여 준다.
+function keywordText(r: Row): string {
+  return [r.products, ...r.food_types, ...r.words].map((x) => x.trim()).filter(Boolean).join("\n");
 }
 
 const list = (s: string) => s.split(/[,\n;]/).map((x) => x.trim()).filter(Boolean);
@@ -112,9 +105,7 @@ export function ManualCustomers({
   const reset = () => { setForm(EMPTY); setEditing(null); };
   const base = contracted.find((c) => c.customer_id === form.pick);
   const finalName = base ? base.display_name : form.pick === NEW ? form.name.trim() : "";
-  const hasData = Boolean(
-    form.products.trim() || list(form.foodTypes).length || list(form.makers).length || list(form.words).length,
-  );
+  const hasData = Boolean(form.words.trim() || list(form.makers).length);
 
   const run = async (job: () => Promise<unknown>, done: string) => {
     setError(null);
@@ -131,13 +122,14 @@ export function ManualCustomers({
     run(async () => {
       const body: ManualCustomerInput = {
         display_name: finalName,
-        products: form.products,
+        // 키워드 글은 통째로 products에 보낸다: 서버가 "주류(과실주, 위스키)" 묶음을 괄호째 나눈다
+        products: form.words.trim(),
         base_id: base ? base.customer_id : null,
         domain: form.domain || null,
-        food_types: list(form.foodTypes),
+        food_types: [],
         origins: list(form.origins),
         makers: list(form.makers),
-        words: list(form.words),
+        words: [],
       };
       if (editing) await updateManualCustomer(editing, body);
       else await addManualCustomer(body);
@@ -146,16 +138,14 @@ export function ManualCustomers({
 
   const startEdit = (r: Row) => {
     setEditing(r.customer_id);
-    setMore(Boolean(r.domain || r.products || r.food_types.length || r.origins.length || r.makers.length));
+    setMore(Boolean(r.domain || r.origins.length));
     setForm({
       pick: r.base_id && contracted.some((c) => c.customer_id === r.base_id) ? r.base_id : NEW,
       name: r.display_name,
       domain: r.domain ?? "",
-      products: r.products,
-      foodTypes: r.food_types.join(", "),
       origins: r.origins.join(", "),
       makers: r.makers.join("\n"),
-      words: r.words.join(", "),
+      words: keywordText(r),
     });
   };
 
@@ -167,10 +157,8 @@ export function ManualCustomers({
       render: (r) => (r.base_id ? <>{r.display_name} <small style={{ color: color.muted }}>({TEXT.addedTo})</small></> : r.display_name),
     },
     { key: "d", header: TEXT.domain, render: (r) => domainLabel(r.domain) },
-    { key: "p", header: TEXT.products, render: (r) => <span style={{ whiteSpace: "pre-wrap" }}>{[r.products, ...r.food_types].filter(Boolean).join("\n")}</span> },
-    { key: "k", header: TEXT.parsed, render: parsedText },
+    { key: "w", header: TEXT.words, render: (r) => <span style={{ whiteSpace: "pre-wrap" }}>{keywordText(r)}</span> },
     { key: "m", header: TEXT.makers, render: (r) => r.makers.join(", ") },
-    { key: "w", header: TEXT.words, render: (r) => r.words.join(", ") },
     {
       key: "act",
       header: "",
@@ -253,8 +241,8 @@ export function ManualCustomers({
               <textarea
                 value={form.words}
                 onChange={(e) => set("words")(e.target.value)}
-                placeholder={TEXT.wordsHint}
-                rows={2}
+                placeholder={TEXT.example}
+                rows={3}
                 style={{ width: 300 }}
               />
             </label>
@@ -268,8 +256,6 @@ export function ManualCustomers({
                     {DOMAINS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                   </select>
                 </label>
-                {field(TEXT.products, "products", TEXT.example, 3)}
-                {field(TEXT.foodTypes, "foodTypes", "예) 전분, 변성전분")}
                 {field(TEXT.origins, "origins", "예) 중국, 태국")}
               </>
             )}

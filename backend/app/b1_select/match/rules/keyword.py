@@ -16,7 +16,8 @@ MIN_LEN = 2  # 한 글자 키워드는 너무 많이 걸려서 보지 않는다
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", "", s).casefold()
+    """띄어쓰기·가운뎃점(·ㆍ.)을 빼고 비교한다: "과·채주스" = "과.채주스" = "과채주스" (12-07)."""
+    return re.sub(r"[\s·ㆍ・.]+", "", s).casefold()
 
 
 def apply(info: ExtractedInfo, customer: Customer, text: str = "") -> CustomerMatch | None:
