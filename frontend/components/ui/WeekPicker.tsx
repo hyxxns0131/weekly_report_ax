@@ -1,7 +1,9 @@
 "use client";
 // 맨 위 줄 보고 주차 고르기 (C-06, 12/7 KHW). 고르면 모든 화면이 그 주차로 바뀐다(RunStatusContext).
+// 기간은 메일 부적합일자처럼 월~금으로 보여 준다(lib/period.ts, 수집은 월~일 그대로).
 // 브라우저 기본 <select>는 홈의 흰 글자를 목록까지 물려받아 흰 바탕에 흰 글자로 안 보여서, 직접 그린 목록을 쓴다.
 import { useEffect, useRef, useState } from "react";
+import { shownEnd } from "../../lib/period";
 import type { Run } from "../../lib/types/core";
 import { useRunStatus } from "./RunStatusContext";
 import { color } from "./tokens";
@@ -75,7 +77,7 @@ export function WeekPicker({ run }: { run: Run }) {
         <span className="top-muted">{TEXT.label}</span>
         <span>{short(run)}</span>
         <span className="top-muted">
-          · {day(run.period_start)} ~ {day(run.period_end)}
+          · {day(run.period_start)} ~ {day(shownEnd(run.period_start))}
         </span>
         <span aria-hidden style={{ fontSize: 11, marginLeft: 2, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }}>
           ▼
@@ -139,7 +141,7 @@ export function WeekPicker({ run }: { run: Run }) {
                       <Tag text={r.closed_at ? TEXT.closed : TEXT.open} tone={r.closed_at ? "success" : "muted"} />
                     </span>
                     <span style={{ fontSize: 13, color: color.muted }}>
-                      {day(r.period_start)} ~ {day(r.period_end)}
+                      {day(r.period_start)} ~ {day(shownEnd(r.period_start))}
                     </span>
                   </span>
                 </button>
