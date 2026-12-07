@@ -18,7 +18,7 @@ import type { CustomerDomain, CustomerSetting, CustomerStoreStatus, ManualCustom
 
 const TEXT = {
   title: "보고서용 고객사 등록",
-  example: "예) 태권브이 로보트\n폴리프로필렌, 장난감\n주류(과실주, 위스키)",
+  example: "예) 가상 로봇 완구\n폴리프로필렌, 장난감\n주류(과실주, 위스키)",
   name: "고객사(화주)",
   pick: "고객사를 고르세요",
   newOne: "+ 새 고객사 직접 입력",
