@@ -79,6 +79,19 @@ def test_status_counts_and_todos(client: TestClient, auth_headers: dict[str, str
     assert todo["href"] == "/collect/?label=review_needed"
 
 
+def test_customers_count_only_relevant_items(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """#107 리뷰: 검토 필요 항목에만 매칭된 고객사는 '관련 고객사'에 넣지 않는다.
+
+    옆의 부적합·검사지시 숫자처럼 선별 '관련' 항목만 센다.
+    """
+    run_id = client.post("/api/core/runs", json={}, headers=auth_headers).json()["id"]
+    _seed(run_id)  # C001은 검토 필요 검사지시(manual:1)에만 매칭
+    c = client.get(f"/api/core/runs/{run_id}/status", headers=auth_headers).json()["counts"]
+    assert (c["unfit"], c["inspection"], c["customers"]) == (0, 0, 0)
+
+
 def test_week_summary_counts_and_todo_mails(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
@@ -105,6 +118,7 @@ def test_week_summary_counts_and_todo_mails(
             ("manual:u2", "C001", 1),
             ("manual:i1", "C002", 1),
             ("manual:u2", "C003", 0),
+            ("manual:1", "C005", 1),  # 검토 필요 검사지시에만 매칭 → 세지 않는다 (#107 리뷰)
         ):
             conn.execute(
                 "INSERT INTO customer_match"
