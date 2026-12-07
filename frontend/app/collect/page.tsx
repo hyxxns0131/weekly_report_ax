@@ -6,16 +6,18 @@
 //   고객사별 요약 카드(보기 전용) · 담당자용 도구(업로드·출처 상태·분류 표)는 그 아래.
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
-import { collect, getItems, getSourceStatus, getTodayPeriod } from "../../lib/api/b1/collect";
+import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
 import { buildSummaries, fetchLaw, getLaw, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
 import { createRun, getLatestRun } from "../../lib/api/core";
+import { useCurrentRun } from "../../lib/hooks/useCurrentRun";
+import { useRunStatus } from "../../components/ui/RunStatusContext";
 import type { AiSummary, CustomerSetting, OneClickData } from "../../lib/types/b1";
 import type { Run } from "../../lib/types/core";
 import { BoardCard, CARD_HEIGHT, CARD_WIDTH, InnerBox } from "./_components/BoardCard";
@@ -43,6 +45,8 @@ const TEXT = {
   steps: ["① 출처 수집", "② 수입식품 선별", "③ 고객사 찾기"],
   runAll: "이번 주 자동 수집·분석",
   rerun: "다시 수집·분석",
+  // 마감한 주는 보낸 메일 내용이 바뀌지 않게 수집하지 않는다 (12/7 주차 마감)
+  closed: "🔒 마감한 주차예요. 보기·확인만 할 수 있고 수집은 열린 주차에서 합니다.",
   aiNote: "AI 결과 · 담당자 확인 전",
   notRun: "아직 실행 전",
   failedSources: "수집 실패 출처",
@@ -115,10 +119,10 @@ type View =
   | { kind: "ok"; data: OneClickData };
 
 async function runAll(current: Run | null): Promise<{ run: Run; data: OneClickData }> {
-  // ① 이번 주 실행: 최근 실행이 오늘 보고 기간과 같으면 그것을, 주가 바뀌었거나 없으면 새로 만든다 (12-04).
-  //    예전에는 최근 실행을 그대로 써서, 다음 주에 누르면 지난주 기간으로 걸러 이번 주 자료가 빠졌다.
-  const [latest, today] = await Promise.all([current ? Promise.resolve(current) : getLatestRun(), getTodayPeriod()]);
-  const run = latest && latest.period_start === today.period_start ? latest : await createRun();
+  // ① 열린 주차에만 수집한다 (12-07 KHW 요청). 수집 버튼은 새 주차를 만들지 않는다.
+  //    주차는 "메일 발송 → 마감"으로만 다음 주가 열린다(core, KHW). 그래서 월요일 발송 전에 눌러도
+  //    지난주에, 마감 뒤에 누르면 이번 주에 들어간다. 주차가 하나도 없을 때(처음 쓸 때)만 새로 만든다.
+  const run = current ?? (await getLatestRun()) ?? (await createRun());
   // ② 수집: sources.json에서 켜져 있고 수동이 아닌 출처만 (법령은 ④에서)
   const settings = await getSources();
   const names = new Map(settings.map((s) => [s.id, s.name]));
@@ -272,10 +276,11 @@ function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: (
       {view.kind === "ok" && view.data.failed.length > 0 && (
         <ErrorState message={`${TEXT.failedSources}: ${view.data.failed.join(", ")}`} />
       )}
+      {run?.closed_at && <small style={{ color: color.muted }}>{TEXT.closed}</small>}
       <button
         type="button"
         className="primary"
-        disabled={view.kind === "loading"}
+        disabled={view.kind === "loading" || !!run?.closed_at}
         onClick={onRun}
         style={{ width: "100%", marginTop: "auto" }}
       >
@@ -286,6 +291,14 @@ function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: (
 }
 
 export default function CollectPage() {
+  // 맨 위 줄 드롭다운에서 고른 주차 (기본은 최신 주차, 12/7 KHW RunStatusContext). 다른 탭과 같은 주차를 본다.
+  const current = useCurrentRun();
+  const { reload: reloadStatus } = useRunStatus();
+  const picked = useRef<Run | null>(null);
+  picked.current = current.kind === "ok" ? current.run : null;
+  // 주차가 바뀔 때만 다시 읽는다 (현황을 새로 읽어 run 객체만 바뀐 때는 그대로)
+  const pickedId = picked.current?.id ?? null;
+  const noRun = current.kind === "none";
   const [run, setRun] = useState<Run | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [customers, setCustomers] = useState<CustomerSetting[]>([]);
@@ -309,12 +322,15 @@ export default function CollectPage() {
   }, []);
 
   useEffect(() => {
+    if (pickedId === null && !noRun) return; // 주차 목록을 읽는 중
     let alive = true;
     (async () => {
-      const [r, cs] = await Promise.all([getLatestRun(), getCustomers()]);
+      const r = picked.current;
+      const cs = await getCustomers();
       if (!alive) return;
       setRun(r);
       setCustomers(cs);
+      setView({ kind: "idle" });
       if (!r) return;
       // 분석을 다시 누르지 않아도 지금 고객사 설정·판단 규칙으로 다시 판단 (LLM 분류는 다시 안 함)
       setView({ kind: "loading" });
@@ -333,13 +349,14 @@ export default function CollectPage() {
     return () => {
       alive = false;
     };
-  }, [loadSummaries]);
+  }, [loadSummaries, pickedId, noRun]);
 
   async function onRun() {
     setView({ kind: "loading" });
     try {
       const res = await runAll(run);
       setRun(res.run);
+      void reloadStatus(); // 단계 바·현황 숫자도 새로
       setCustomers(res.data.customers);
       setView({ kind: "ok", data: res.data });
       setDetailsKey((k) => k + 1);
