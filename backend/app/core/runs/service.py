@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.core.storage import local_db
-from app.core.storage.local_db import RunCounts
+from app.core.storage.local_db import RunCounts, RunMail
 
 Group = Literal["b1", "b2"]
 StepState = Literal["waiting", "current", "done"]
@@ -26,6 +26,8 @@ class Todo(BaseModel):
     count: int
     href: str
     group: Group
+    # 메일 할 일이면 어느 메일인지 (12/6). 화면이 고객사 표시 이름을 붙이고 그 메일로 바로 간다.
+    mails: list[RunMail] = []
 
 
 class RunStatus(BaseModel):
@@ -87,7 +89,7 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
     ]
 
 
-def _todos(c: RunCounts) -> list[Todo]:
+def _todos(c: RunCounts, mails: list[RunMail]) -> list[Todo]:
     items = [
         Todo(
             key="review_needed",
@@ -116,6 +118,7 @@ def _todos(c: RunCounts) -> list[Todo]:
             count=c.draft_warnings,
             href="/drafts/?step=draft",
             group="b2",
+            mails=[m for m in mails if m.status == "draft" and m.warnings > 0],
         ),
         Todo(
             key="approval_waiting",
@@ -123,6 +126,7 @@ def _todos(c: RunCounts) -> list[Todo]:
             count=c.approval_waiting,
             href="/drafts/?step=send",
             group="b2",
+            mails=[m for m in mails if m.status == "draft"],
         ),
     ]
     return [t for t in items if t.count > 0]
@@ -152,5 +156,5 @@ def run_status(run: local_db.RunRow) -> RunStatus:
         steps=steps,
         current=current,
         materials_ready=current["b1"] is None,
-        todos=_todos(c),
+        todos=_todos(c, local_db.run_mails(run.id)),
     )

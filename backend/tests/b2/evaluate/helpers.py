@@ -64,7 +64,7 @@ def week(items: list[SelectedItem]) -> WeeklySelection:
         run_id=1,
         period_start=date(2026, 11, 16),
         period_end=date(2026, 11, 22),
-        week_label="2026년 11월 3주차",
+        week_label="2026년 11월 4주차",  # 11/16 주 = 보내는 월요일 11/23 기준 (12/5 규칙)
         items=items,
     )
 

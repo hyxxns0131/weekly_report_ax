@@ -89,7 +89,7 @@ function NextLink({ href, label }: { href: string; label: string }) {
   );
 }
 
-function Body({ run, step }: { run: Run; step: Step }) {
+function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft: number | null }) {
   const [report, setReport] = useState<ReportOut | null>(null);
   // 고객사 표시 이름 (가명 ID → 이름). 보고서를 조립하지 않은 채 탭을 옮기거나 새로 열어도
   // 목록이 내부 ID(HB… 등)로 보이지 않게, 화면을 열 때 따로 받아 둔다. (b2 백엔드가 쓰는 것과 같은 b1 설정 API)
@@ -100,7 +100,8 @@ function Body({ run, step }: { run: Run; step: Step }) {
       .catch(() => setSavedNames({}));
   }, []);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
-  const [selected, setSelected] = useState<number | null>(null);
+  // 현황 화면 할 일의 메일 이름표로 오면(?draft=id) 그 메일을 골라 둔다 (12/6)
+  const [selected, setSelected] = useState<number | null>(initialDraft);
   const [archive, setArchive] = useState<ArchiveState | null>(null); // B2-08 드라이브 보관 기록
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -143,7 +144,7 @@ function Body({ run, step }: { run: Run; step: Step }) {
     try {
       const d = await getDrafts(run.id);
       setDrafts(d);
-      setSelected((s) => s ?? d[0]?.id ?? null);
+      setSelected((s) => (s !== null && d.some((x) => x.id === s) ? s : d[0]?.id ?? null));
       // 보관 기록을 못 읽어도 초안 목록은 보이게 따로 받는다
       getArchive(run.id).then(setArchive).catch(() => setArchive(null));
     } catch (e) {
@@ -316,9 +317,11 @@ function Body({ run, step }: { run: Run; step: Step }) {
 
 /** ?step=을 읽는다. useSearchParams라서 Suspense 안에서 쓴다 (정적 export). */
 function StepBody({ run }: { run: Run }) {
-  const raw = useSearchParams().get("step");
+  const params = useSearchParams();
+  const raw = params.get("step");
   const step: Step = STEP_KEYS.find((k) => k === raw) ?? "report";
-  return <Body run={run} step={step} />;
+  const draft = Number(params.get("draft"));
+  return <Body run={run} step={step} initialDraft={Number.isInteger(draft) && draft > 0 ? draft : null} />;
 }
 
 export default function DraftsPage() {

@@ -195,6 +195,9 @@ export interface RunCounts {
   extracted: number;
   empty_fields: number;
   matches: number;
+  unfit: number; // 이번 주 한눈에 (12/6): 메일에 들어가는 '관련' 부적합 건수
+  inspection: number; // '관련' 통관단계 검사지시 건수
+  customers: number; // 관련 고객사 수
   laws: number;
   law_mismatch: number;
   report_done: boolean;
@@ -206,12 +209,22 @@ export interface RunCounts {
   evaluated: boolean;
 }
 
+/** 현황 화면 할 일의 메일 하나 (backend local_db.RunMail). 본문·제목은 없다. */
+export interface RunMail {
+  id: number;
+  kind: string; // "staff_summary" | "customer"
+  customer_id: string | null;
+  status: string;
+  warnings: number;
+}
+
 export interface Todo {
   key: string;
   text: string;
   count: number;
   href: string;
   group: StepGroup;
+  mails: RunMail[]; // 메일 할 일이면 어느 메일인지 (12/6)
 }
 
 export interface RunStatus {
