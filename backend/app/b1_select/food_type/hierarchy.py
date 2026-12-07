@@ -61,13 +61,19 @@ def ancestors(food_type: str | None) -> dict[str, int]:
     return out
 
 
-def is_known(food_type: str) -> bool:
-    """식품유형 표(food_types.json, I2510 품목유형)에 있는 이름인지."""
+@lru_cache
+def known_names() -> frozenset[str]:
+    """식품유형 표(food_types.json, I2510 품목유형)에 있는 이름 전부."""
     cfg = _config()
     aliases: dict[str, str] = cfg.get("aliases", {})
     parents: dict[str, str] = cfg.get("parents", {})
     names = set(cfg.get("words", [])) | set(aliases.values()) | set(parents) | set(parents.values())
-    return food_type in names or food_type in _codes_by_name()
+    return frozenset(names | set(_codes_by_name()))
+
+
+def is_known(food_type: str) -> bool:
+    """식품유형 표(food_types.json, I2510 품목유형)에 있는 이름인지."""
+    return food_type in known_names()
 
 
 MATERIAL_ROOT = "F0000000000000"  # I2510 1단계 "기구 및 용기포장"

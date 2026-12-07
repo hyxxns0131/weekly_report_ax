@@ -46,6 +46,31 @@ def strip_part_state(value: str) -> str:
     return value
 
 
+# 가운뎃점 표기 차이 (12-07): 식품공전은 "과·채주스", 정보마루·I2510 분류표는 "과.채주스",
+# 담당자는 "과채주스"로도 쓴다. 점·띄어쓰기를 뺀 글자가 같으면 분류표 이름으로 맞춘다.
+DOTS = re.compile(r"[·ㆍ・.\s]")
+
+
+def dot_key(value: str) -> str:
+    return DOTS.sub("", value)
+
+
+@lru_cache
+def _by_dot_key() -> dict[str, str]:
+    """점·띄어쓰기를 뺀 글자 → 분류표(I2510)·설정에 있는 이름.
+
+    둘 이상이 겹치는 글자는 넣지 않는다.
+    """
+    from app.b1_select.food_type.hierarchy import known_names  # 서로 import하므로 여기서
+
+    cfg = _config()
+    names = known_names() | set(cfg.get("words", [])) | set(cfg.get("aliases", {}).values())
+    found: dict[str, set[str]] = {}
+    for name in names:
+        found.setdefault(dot_key(name), set()).add(name)
+    return {k: next(iter(v)) for k, v in found.items() if len(v) == 1}
+
+
 def normalize_food_type(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -54,7 +79,8 @@ def normalize_food_type(raw: str | None) -> str | None:
     if value in aliases:
         return aliases[value]
     base = strip_part_state(value)
-    return aliases.get(base, base)
+    out = aliases.get(base, base)
+    return _by_dot_key().get(dot_key(out), out)
 
 
 def find_food_types(text: str | None) -> list[str]:
