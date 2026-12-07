@@ -9,14 +9,14 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from app.core.config import get_settings
-from app.core.period import ReportPeriod, report_period, week_label
+from app.core.period import ReportPeriod, friday_of, report_period, shown_period, week_label
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -31,6 +31,9 @@ class RunRow(BaseModel):
     created_at: str
     closed_by: str | None = None  # 주차 마감 (run_close, 12/7)
     closed_at: str | None = None
+    # 표기 기간 (월~금, core/period.py). DB 칸이 아니라 읽을 때 period_end로 계산한다.
+    shown_start: str = ""
+    shown_end: str = ""
 
 
 def now_kst() -> datetime:
@@ -84,37 +87,19 @@ def create_run(reference_date: str, created_by: str | None) -> RunRow:
 
 
 def open_current_run(today: date, created_by: str | None) -> RunRow:
-    """지금 일할 주차 (12/7 KHW, 마감 방식).
+    """오늘 일할 주차 (12/7 KHW): 날짜로 정한다. 그 주 실행이 있으면 그것, 없으면 새로 만든다.
 
-    - 실행이 하나도 없으면 오늘 기준 보고 기간으로 첫 주차를 만든다.
-    - 가장 최근 주차가 아직 마감 전이면 그대로 쓴다 (날짜가 지나도 저절로 넘어가지 않는다).
-    - 가장 최근 주차가 마감됐으면 바로 다음 주(월~일)를 연다.
+    월~금은 그 주, 토·일은 막 끝난 주 (core/period.py). 마감 여부와 상관없다:
+    지난주가 마감 전이어도 이번 주가 열리고, 지난주는 목록에 "마감 전"으로 남는다.
     """
-    latest = latest_run()
-    if latest is None:
-        return create_run(today.isoformat(), created_by)
-    if latest.closed_at is None:
-        return latest
-    return open_next_run(latest, created_by)
-
-
-def open_next_run(run: RunRow, created_by: str | None) -> RunRow:
-    """마감한 주의 바로 다음 주(월~일). 이미 있으면 새로 만들지 않는다.
-
-    다음 주 기간은 마감한 날이 아니라 마감한 주 + 7일이다.
-    화요일에 마감해도 월요일 자료가 빠지지 않는다.
-    """
-    start = date.fromisoformat(run.period_start) + timedelta(days=7)
-    existing = run_for_period(start)
+    period = report_period(today)
+    existing = run_for_week(period.period_end)
     if existing is not None:
         return existing
-    period = ReportPeriod(
-        period_start=start, period_end=start + timedelta(days=6), week_label=week_label(start)
-    )
-    return _insert_run(period, now_kst().date().isoformat(), created_by)
+    return _insert_run(period, today.isoformat(), created_by)
 
 
-# 마감 기록(run_close)을 함께 읽는다. 같은 주에 실행이 여러 개면(#75 이전 자료) 가장 최근 것만 쓴다.
+# 마감 기록(run_close)을 함께 읽는다.
 _RUN_SELECT = (
     "SELECT w.*, c.closed_by, c.closed_at FROM weekly_run w"
     " LEFT JOIN run_close c ON c.run_id = w.id"
@@ -122,9 +107,13 @@ _RUN_SELECT = (
 
 
 def _run_row(row: sqlite3.Row) -> RunRow:
-    """옛 실행도 지금 주차 규칙으로 다시 계산해 돌려준다 (core/period.py, 12/5)."""
+    """옛 실행(월~일 저장)도 끝날의 금요일로 주차 이름·표기 기간을 다시 계산한다 (12/7)."""
     run = RunRow(**dict(row))
-    run.week_label = week_label(date.fromisoformat(run.period_start))
+    end = date.fromisoformat(run.period_end)
+    run.week_label = week_label(end)
+    shown_start, shown_end = shown_period(end)
+    run.shown_start = shown_start.isoformat()
+    run.shown_end = shown_end.isoformat()
     return run
 
 
@@ -134,32 +123,35 @@ def get_run(run_id: int) -> RunRow | None:
     return _run_row(row) if row else None
 
 
-def run_for_period(period_start: date) -> RunRow | None:
+def list_runs() -> list[RunRow]:
+    """주차 드롭다운: 주마다 하나, 최신 주차가 먼저 (12/7 KHW).
+
+    같은 주는 "끝날의 금요일"로 묶는다. 옛 실행(12/7~12/13, 월~일)과
+    새 실행(12/5~12/11, 토~금)이 같은 주로 묶여 두 번 생기지 않는다.
+    같은 주에 실행이 여러 개면(#75 이전 자료) 가장 최근 것만 쓴다.
+    """
     with connect() as conn:
-        row = conn.execute(
-            f"{_RUN_SELECT} WHERE w.period_start = ? ORDER BY w.id DESC LIMIT 1",
-            (period_start.isoformat(),),
-        ).fetchone()
-    return _run_row(row) if row else None
+        rows = conn.execute(f"{_RUN_SELECT} ORDER BY w.id DESC").fetchall()
+    by_week: dict[date, RunRow] = {}
+    for r in rows:
+        run = _run_row(r)
+        by_week.setdefault(friday_of(date.fromisoformat(run.period_end)), run)
+    return [by_week[k] for k in sorted(by_week, reverse=True)]
+
+
+def run_for_week(period_end: date) -> RunRow | None:
+    """period_end와 같은 주(끝날의 금요일이 같은) 실행. 없으면 None."""
+    friday = friday_of(period_end)
+    for run in list_runs():
+        if friday_of(date.fromisoformat(run.period_end)) == friday:
+            return run
+    return None
 
 
 def latest_run() -> RunRow | None:
-    """가장 최근 주차 (기간이 가장 늦은 것, 같은 주면 나중에 만든 것)."""
-    with connect() as conn:
-        row = conn.execute(
-            f"{_RUN_SELECT} ORDER BY w.period_start DESC, w.id DESC LIMIT 1"
-        ).fetchone()
-    return _run_row(row) if row else None
-
-
-def list_runs() -> list[RunRow]:
-    """주차 드롭다운: 주마다 하나(같은 주는 가장 최근 실행), 최신 주차가 먼저 (12/7 KHW)."""
-    with connect() as conn:
-        rows = conn.execute(
-            f"{_RUN_SELECT} WHERE w.id IN (SELECT MAX(id) FROM weekly_run GROUP BY period_start)"
-            " ORDER BY w.period_start DESC"
-        ).fetchall()
-    return [_run_row(r) for r in rows]
+    """가장 최근 주차 (끝날이 가장 늦은 주, 같은 주면 나중에 만든 것)."""
+    runs = list_runs()
+    return runs[0] if runs else None
 
 
 def close_run(run_id: int, closed_by: str) -> None:

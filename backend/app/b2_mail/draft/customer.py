@@ -9,7 +9,9 @@
 - 예전에 만든 초안의 고객사가 다시 만들 때 대상에서 빠지면, 초안은 지우지 않고
   [대상 제외] 경고를 붙이고 승인을 푼다. 이 경고가 있으면 승인할 수 없다.
   다시 대상이 되면 초안을 다시 만들 때 경고가 사라진다.
-- 법령·검역 정보 섹션은 담당자 메일과 같다 (새 개정이 없는 주의 재안내 글 포함).
+- 법령 섹션은 LSH 법령 카드에서 이 고객사를 고른 법령만 넣는다 (b1 /law/customers, 12/7).
+  재안내 글도 법령 덩어리마다 같은 기준으로 거른다. 정보가 없으면(샘플) 담당자 메일과 같다.
+- 검역 정보(오늘의 팁) 섹션은 담당자 메일과 같다.
 - 섹션 순서·빈 섹션 빼기·번호는 담당자 메일과 같은 규칙(report/service.compose).
   그 고객사에 부적합이 없으면 부적합 섹션도 뺀다.
 - 머리말·맺음말 문구는 config/b2/mail.json의 customer_body에서만 고친다.
@@ -67,6 +69,8 @@ def body(
     customer_id: str,
     cfg: dict[str, Any] | None = None,
     reannounce: str | None = None,
+    law_customers: dict[str, list[str]] | None = None,
+    reannounce_ids: dict[str, str] | None = None,
 ) -> str:
     if cfg is None:
         from app.b2_mail.draft.service import mail_config  # service가 이 파일을 import한다
@@ -75,19 +79,23 @@ def body(
     rcfg = config()
     m = cfg["customer_body"]
     items = related_items(out, customer_id)
+    # 법령은 LSH 법령 카드에서 이 고객사를 고른 것만 (b1 /law/customers, 12/7)
+    laws, again = section2_law.for_customer(
+        out.report.section2_items, reannounce, customer_id, law_customers, reannounce_ids
+    )
     bodies = {
         "unfit": section1_unfit.render_unfit(
             items, {}, "", show_customers=False, customer_id=customer_id
         ),
         "inspection": section1_unfit.render_inspection(items, {}, show_customers=False),
-        "law": section2_law.render(out.report.section2_items, reannounce),
+        "law": section2_law.render(laws, again),
         "tip": section3_tip.render(out.report.section3_tip),
     }
     if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
         bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
     order = out.section_order or section_order(None, rcfg)
     # 부적합 기간도 담당자용처럼 제목 뒤에 붙인다: 어느 주 자료인지 고객사도 알 수 있게 (12/5)
-    period = unfit_suffix(rcfg, out.report.period_start)
+    period = unfit_suffix(rcfg, out.report.period_end)
     sections = compose(bodies, order, rcfg, period)
     # 인사·맺음말·끝 안내 문장은 넣지 않는다 (Gmail 명함이 붙인다, 과거 메일에 없음)
     return "\n\n".join([m["intro"], sections])

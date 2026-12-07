@@ -15,6 +15,7 @@ from app.b2_mail.report.service import set_tip
 from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
 from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
 from app.core.auth.deps import current_token
+from app.core.period import shown_period
 from app.core.storage import repo
 from app.core.storage.local_db import get_run
 
@@ -38,7 +39,7 @@ class TipBody(BaseModel):
 
 
 def week_no(run_id: int) -> int:
-    """추천 순서 번호: 보고 기간 시작일(월요일)로 센 주 번호. 실행이 없으면 실행 번호.
+    """추천 순서 번호: 표기 시작 월요일로 센 주 번호. 실행이 없으면 실행 번호.
 
     #105 리뷰(12/5): 실행 번호로 돌리면 같은 주에 실행을 다시 만들 때 추천 주제가 바뀐다.
     같은 주는 몇 번 다시 만들어도 같은 주제, 다음 주는 다음 주제가 되게 주 번호로 돌린다.
@@ -46,7 +47,9 @@ def week_no(run_id: int) -> int:
     run = get_run(run_id)
     if run is None:
         return run_id
-    return (date.fromisoformat(run.period_start).toordinal() - 1) // 7 + 1
+    # 수집 시작은 12/7부터 토요일이라 끝날(금)로 월요일을 구한다. 옛 실행(월~일)과 번호가 같다.
+    monday, _ = shown_period(date.fromisoformat(run.period_end))
+    return (monday.toordinal() - 1) // 7 + 1
 
 
 def suggest(order: int, week: list[Topic], fixed: list[Topic]) -> str | None:

@@ -13,6 +13,7 @@
 """
 
 import re
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel
@@ -22,6 +23,7 @@ from app.b2_mail.draft.service import mail_config
 from app.b2_mail.send import gmail_draft
 from app.core.config import get_settings
 from app.core.gmail_client import GoogleAuthError
+from app.core.period import shown_period
 from app.core.schema import MailDraft, MailKind, MailStatus, ReportStatus
 from app.core.storage import drive, repo
 from app.core.storage.local_db import now_kst
@@ -92,8 +94,8 @@ def _safe(text: str) -> str:
 
 
 def folder_name(saved: dict[str, Any]) -> str:
-    start = str(saved["period_start"])
-    end = str(saved["period_end"])
+    # 메일 부적합일자와 같은 표기 기간 월~금 (수집 기간 토~금이 아님, core/period.py 12/7)
+    start, end = (d.isoformat() for d in shown_period(date.fromisoformat(str(saved["period_end"]))))
     return str(_cfg()["folder_name"]).format(
         start=start, end=end[5:], week_label=saved.get("week_label", "")
     )

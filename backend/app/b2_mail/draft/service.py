@@ -8,7 +8,13 @@ from collections.abc import Callable
 from typing import Any
 
 from app.b2_mail.draft import checks, customer, history, staff
-from app.b2_mail.input import B1Unavailable, load_customer_names, load_selection
+from app.b2_mail.input import (
+    B1Unavailable,
+    load_customer_names,
+    load_law_customers,
+    load_reannounce,
+    load_selection,
+)
 from app.b2_mail.report.service import build
 from app.core.config import REPO_ROOT
 from app.core.schema import Crosscheck, MailDraft, MailKind, MailStatus, WeeklySelection
@@ -30,6 +36,17 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
         1 for c in ws.law_changes if c.crosscheck in (Crosscheck.api_only, Crosscheck.notice_only)
     )
     reannounce = (repo.get_report(run_id) or {}).get("reannounce")
+    # 고객사 메일의 법령 섹션 거르기 (b1 /law/customers, 12/7). 재안내 글은 법령명 → id로 찾는다.
+    law_customers = load_law_customers(run_id, token, source)
+    reannounce_ids = (
+        {
+            str(r["law_name"]): str(r["law_id"])
+            for r in load_reannounce(run_id, token, source)
+            if r.get("law_name") and r.get("law_id")
+        }
+        if law_customers is not None and reannounce
+        else {}
+    )
     prev = {(str(d.kind), d.customer_id): d for d in repo.list_drafts(run_id)}
     sbody = staff.body(out, cfg)
     sextra = staff.warnings(out, issues, cfg)
@@ -52,7 +69,7 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
             kind=MailKind.customer,
             customer_id=cid,
             subject=cfg["subject_customer"].format(week_label=out.report.week_label),
-            ai_body=customer.body(out, cid, cfg, reannounce),
+            ai_body=customer.body(out, cid, cfg, reannounce, law_customers, reannounce_ids),
         )
         extra = customer.warnings(out, cid, cfg)
         drafts.append(_save(cdraft, extra, _checker(ws, others), prev, cfg))

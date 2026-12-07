@@ -263,7 +263,7 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
             onSaved={rebuild} />
           <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
-          {report ? <ReportPreview report={report} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
+          {report ? <ReportPreview report={report} run={run} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
           <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />
         </>
       )}

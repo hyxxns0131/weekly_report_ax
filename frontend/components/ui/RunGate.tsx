@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Run } from "../../lib/types/core";
 import { useCurrentRun } from "../../lib/hooks/useCurrentRun";
-import { shownEnd } from "../../lib/period";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
 import { Loading } from "./Loading";
@@ -29,7 +28,7 @@ export function RunGate({
         <h1 style={{ margin: 0, fontSize: 22 }}>{title}</h1>
         {state.kind === "ok" && (
           <span style={{ color: color.muted }}>
-            {state.run.week_label} ({state.run.period_start} ~ {shownEnd(state.run.period_start)})
+            {state.run.week_label} ({state.run.shown_start} ~ {state.run.shown_end})
           </span>
         )}
       </div>

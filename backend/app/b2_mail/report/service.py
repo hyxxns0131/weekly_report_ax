@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from app.b2_mail.input import B1Unavailable, load_customer_names, load_reannounce, load_selection
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
 from app.core.config import REPO_ROOT
-from app.core.period import unfit_end
+from app.core.period import shown_period
 from app.core.schema import Category, Label, SelectedItem, WeeklyReport, WeeklySelection
 from app.core.storage import repo
 
@@ -55,12 +55,12 @@ def section_order(order: list[str] | None, cfg: dict[str, Any] | None = None) ->
     return [first, *out]
 
 
-def unfit_suffix(cfg: dict[str, Any], start: date) -> dict[str, str]:
+def unfit_suffix(cfg: dict[str, Any], period_end: date) -> dict[str, str]:
     """부적합 섹션 제목 뒤 " (부적합일자 : M/D~M/D)" (담당자용·고객사 메일 공통).
 
-    과거 메일처럼 보고 기간의 월~금으로 쓴다 (수집 기간 월~일과 다름, core/period.py).
+    과거 메일처럼 표기 기간 월~금으로 쓴다 (수집 기간 토~금과 다름, core/period.py).
     """
-    end = unfit_end(start)
+    start, end = shown_period(period_end)
     return {"unfit": cfg["section1_period"].format(start=_mmdd(start), end=_mmdd(end))}
 
 
@@ -192,7 +192,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     order = section_order(saved.get("section_order"), cfg)
     items = report.section1_items
     bodies, present = _bodies(report, names, cfg, reannounce)
-    suffix = unfit_suffix(cfg, ws.period_start)
+    suffix = unfit_suffix(cfg, ws.period_end)
     checks = [
         section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
         section2_law.check_lines(

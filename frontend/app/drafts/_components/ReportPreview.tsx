@@ -7,8 +7,8 @@
 import { useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { shownEnd } from "../../../lib/period";
 import type { ReportOut } from "../../../lib/types/b2";
+import type { Run } from "../../../lib/types/core";
 
 const TEXT = {
   title: "주간 보고서",
@@ -67,7 +67,7 @@ function countChecks(check: string): { total: number; parts: string[]; hints: nu
   return { total, parts, hints };
 }
 
-export function ReportPreview({ report }: { report: ReportOut }) {
+export function ReportPreview({ report, run }: { report: ReportOut; run: Run }) {
   const [note, setNote] = useState<string | null>(null);
 
   const r = report.report;
@@ -97,7 +97,7 @@ export function ReportPreview({ report }: { report: ReportOut }) {
     <section style={{ background: color.card, borderRadius: 20, padding: 20, marginBottom: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <strong style={{ fontSize: 16 }}>
-          {TEXT.title} · {r.week_label} ({mmdd(r.period_start)}~{mmdd(shownEnd(r.period_start))})
+          {TEXT.title} · {r.week_label} ({mmdd(run.shown_start)}~{mmdd(run.shown_end)})
         </strong>
         <AiBadge />
         <button type="button" onClick={copyBody} style={{ marginLeft: "auto" }}>

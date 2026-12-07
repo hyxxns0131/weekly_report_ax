@@ -1,7 +1,8 @@
 "use client";
-// 주차 마감 (C-06, 12/7 KHW). 메일을 보낸 뒤 체크리스트를 채워 마감하면 바로 다음 주(월~일)가 열린다.
-// 날짜가 지나도 저절로 넘어가지 않는다: 월요일에 지난주 메일을 마저 보내고, 마감한 그날부터 새 주를 수집한다.
-// 체크리스트 = 그 주에 보낼 메일 하나씩(담당자용 + 안내 대상 고객사). 메일 프로그램에서 보낸 뒤 "보냄"을 체크한다.
+// 주차 마감 (C-06, 12/7 KHW). 마감 = "그 주 메일을 다 예약했다"는 기록이다.
+// 담당자는 금요일에 메일을 예약하고(월요일 8시 도착) 체크리스트를 채워 마감한다.
+// 다음 주는 마감과 상관없이 날짜로 열린다(core/period.py). 마감 안 한 주도 목록에 "마감 전"으로 남는다.
+// 체크리스트 = 그 주에 보낼 메일 하나씩(담당자용 + 안내 대상 고객사). 메일 프로그램에서 예약한 뒤 체크한다.
 // 승인은 보내기 전 단계라 따로 줄을 두지 않고, 승인 전 메일은 체크 칸을 잠근다(승인 없이 나간 메일이 없게, AGENTS.md 0-7).
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -13,23 +14,23 @@ import { closeRun, getCloseCheck, reopenRun } from "../../lib/api/core";
 import type { CloseCheck, CloseMail, Run } from "../../lib/types/core";
 
 const TEXT = {
-  title: "보낼 메일 체크 · 이번 주 마감",
-  desc: "메일 프로그램에서 보낸 메일을 하나씩 체크해 주세요. 모두 체크하고 마감하면 다음 주가 열려요.",
-  due: (d: string) => `메일 보내는 날(${d})이 됐어요. 보낸 메일을 체크하고 마감해 주세요.`,
+  title: "예약한 메일 체크 · 이번 주 마감",
+  desc: "메일 프로그램에서 예약 발송한 메일을 하나씩 체크해 주세요. 금요일에 모두 체크하고 마감하면 돼요. 다음 주는 날짜가 되면 저절로 열려요.",
+  due: (d: string) => `마감하는 날(${d})이에요. 메일을 예약하고 체크한 뒤 마감해 주세요.`,
   staff: "담당자용 요약 메일",
   customer: (name: string) => `${name} 안내 메일`,
-  sent: "보냄",
-  approved: "승인됨 · 보내면 체크",
+  sent: "예약함",
+  approved: "승인됨 · 예약하면 체크",
   notApproved: "승인 전",
   goApprove: "승인하러 가기",
   empty: "아직 만든 메일 초안이 없어요.",
   goDrafts: "보고서·메일로",
-  close: "마감하고 다음 주 열기",
+  close: "이번 주 마감",
   closing: "마감하는 중…",
   closedTitle: "마감된 주차",
   closedBy: (by: string, at: string) => `${by} · ${at.slice(0, 16).replace("T", " ")} 마감`,
   reopen: "마감 풀기",
-  reopenHelp: "마감을 풀어도 이미 열린 다음 주는 그대로 있어요.",
+  reopenHelp: "마감은 기록이라 풀어도 다른 주차에는 영향이 없어요.",
   loadFailed: "체크리스트를 불러오지 못했습니다",
   failed: "바꾸지 못했습니다",
 };
@@ -45,11 +46,11 @@ function md(d: Date): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${DAYS[d.getDay()]})`;
 }
 
-/** 오늘이 메일 보내는 날(보고 기간 다음 월요일) 이후인지 */
+/** 오늘이 마감하는 날(표기 끝 금요일, 서버가 준 shown_end) 이후인지 */
 export function isMailDue(run: Run): boolean {
-  const send = addDays(run.period_start, 7);
+  const closeDay = addDays(run.shown_end, 0);
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate()) >= send;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()) >= closeDay;
 }
 
 function mailName(m: CloseMail, names: Record<string, string>): string {
@@ -59,7 +60,7 @@ function mailName(m: CloseMail, names: Record<string, string>): string {
 }
 
 export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, string> }) {
-  const { reload, select } = useRunStatus();
+  const { reload } = useRunStatus();
   const [check, setCheck] = useState<CloseCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -119,7 +120,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
     <section className="white-card" style={{ marginBottom: 20, padding: "18px 24px" }}>
       <h2 style={{ margin: "0 0 6px", fontSize: 18 }}>{TEXT.title}</h2>
       <p style={{ margin: "0 0 14px", color: due ? color.warning : color.muted }}>
-        {due ? TEXT.due(md(addDays(run.period_start, 7))) : TEXT.desc}
+        {due ? TEXT.due(md(addDays(run.shown_end, 0))) : TEXT.desc}
       </p>
       {error && <ErrorState message={error} />}
       {check && check.mails.length === 0 && (
@@ -172,7 +173,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
         className="primary"
         onClick={() => {
           setClosing(true);
-          void act(() => closeRun(run.id), () => select(null)).finally(() => setClosing(false));
+          void act(() => closeRun(run.id), reload).finally(() => setClosing(false));
         }}
         disabled={!check?.ready || busy}
       >
