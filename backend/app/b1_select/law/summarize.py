@@ -12,7 +12,10 @@ from typing import Any
 from app.b1_select.food_type.normalize import find_food_types
 from app.core.schema import Crosscheck, LawChange
 
-DETAIL_URL = "https://www.law.go.kr/DRF/lawService.do?target=admrul&ID={serial}&type=HTML"
+# 사람이 여는 원문 링크는 국가법령정보센터 공개 화면으로 둔다 (12-07).
+# DRF/lawService.do는 OPEN API라 OC 없이 브라우저로 열면 "사용자 인증에 실패"가 뜨고,
+# OC를 붙이면 우리 API 아이디가 메일·화면에 노출된다.
+DETAIL_URL = "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq={serial}"
 LAW_URL = "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={mst}"
 
 
@@ -102,8 +105,11 @@ def from_law(row: dict[str, Any], detail: dict[str, Any] | None) -> LawChange:
 
 
 def _url(link: str | None, serial: str) -> str | None:
-    """응답에 절대 링크(행정규칙상세링크)가 있으면 그것을, 없으면 일련번호로 만든 링크."""
-    if link and link.startswith("http"):
+    """절대 링크가 있으면 그것을, 없으면 일련번호로 만든 공개 화면 링크.
+
+    OPEN API 주소(/DRF/, OC 포함)는 브라우저로 못 열고 OC가 노출되므로 링크로 쓰지 않는다.
+    """
+    if link and link.startswith("http") and "/DRF/" not in link:
         return link
     return DETAIL_URL.format(serial=serial) if serial else None
 
