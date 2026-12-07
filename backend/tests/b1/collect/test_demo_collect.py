@@ -19,11 +19,11 @@ DEMO_SOURCES = [
     "mfds_notice",
     "gyeongin_newsletter",
 ]
-START, END = date(2026, 11, 16), date(2026, 11, 22)
+START, END = date(2026, 11, 14), date(2026, 11, 20)  # 토~금 (12/7 KHW 금요일 마감)
 
 
 def _run(client: TestClient, h: dict[str, str]) -> int:
-    res = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h)
+    res = client.post("/api/core/runs", json={"reference_date": "2026-11-18"}, headers=h)
     return int(res.json()["id"])
 
 

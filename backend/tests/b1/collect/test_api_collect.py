@@ -75,7 +75,7 @@ DATAGO_OK = {
 
 
 def _run(client: TestClient, h: dict[str, str]) -> int:
-    res = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h)
+    res = client.post("/api/core/runs", json={"reference_date": "2026-11-18"}, headers=h)
     return int(res.json()["id"])
 
 

@@ -135,7 +135,7 @@ def test_collect_puts_only_api_data_on_drive(
     calls = _fake_drive(monkeypatch)
     h = auth_headers
 
-    run = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()
+    run = client.post("/api/core/runs", json={"reference_date": "2026-11-18"}, headers=h).json()
     res = client.post(
         f"/api/b1/runs/{run['id']}/collect",
         json={"sources": ["impfood_unfit", "mfds_notice", "impfood_inspection"]},
