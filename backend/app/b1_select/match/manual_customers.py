@@ -198,15 +198,40 @@ def status() -> StoreStatus:
     )
 
 
+def merged_text(r: ManualInput) -> str:
+    """취급 품목·식품유형·키워드를 한 키워드 글로 합친다 (12-07 사용자 결정: 화면 칸 하나로).
+
+    예전에 칸을 나눠 저장한 등록도 그대로 읽힌다.
+    """
+    return "\n".join(x for x in [r.products.strip(), *r.food_types, *r.words] if x.strip())
+
+
+def terms(text: str) -> list[str]:
+    """글자 비교에 쓸 단어: "주류(과실주, 위스키)" → 주류, 과실주, 위스키."""
+    out: list[str] = []
+    for part in _split_top(text):
+        m = re.fullmatch(r"(.+?)\s*[(（](.*)[)）]", part)
+        words = [m.group(1), *re.split(r"[,、/]", m.group(2))] if m else [part]
+        out.extend(w.strip() for w in words)
+    return _clean(out)
+
+
 def _to_customer(r: ManualCustomer) -> Customer:
+    """키워드 하나를 두 가지로 쓴다 (12-07).
+
+    - 식품유형·재질로: 분류표 상하위까지 비교 (품목 규칙·원산지+식품유형 규칙)
+    - 글자로: 제품명·식품유형·본문에 나오면 '검토 필요' (키워드 규칙). 제품명·상표도 여기서 잡힌다
+    """
+    text = merged_text(r)
+    one = r.model_copy(update={"products": text, "food_types": [], "words": []})
     return Customer(
         customer_id=r.customer_id,
         display_name=r.display_name,
-        keywords=keywords_of(r),
+        keywords=keywords_of(one),
         makers=list(r.makers),
-        words=list(r.words),
+        words=terms(text),
         manual=True,
-        products=r.products,
+        products=text,
         base_id=r.base_id,
         domain=r.domain.value if r.domain else None,
         origins=list(r.origins),

@@ -69,8 +69,10 @@ def test_new_fields_become_match_data() -> None:
         words=["옥수수"],
     )
     c = manual_customers.add(body)
-    assert [(k.origin_country, k.food_type) for k in c.keywords] == [("중국", "전분")]
-    assert c.makers == ["Virtual Starch Co."] and c.words == ["옥수수"]
+    # 12-07 키워드 칸 하나: 식품유형·키워드 칸 값이 모두 유형 비교와 글자 비교에 같이 쓰인다
+    keys = [(k.origin_country, k.food_type) for k in c.keywords]
+    assert keys == [("중국", "전분"), ("중국", "옥수수")]
+    assert c.makers == ["Virtual Starch Co."] and c.words == ["전분", "옥수수"]
     assert c.domain == "additive" and c.food_types == ["전분"]
     [m] = service.judge(
         ExtractedInfo(item_id="x", food_type_raw="전분", origin_country="중국"), [c]
