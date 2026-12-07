@@ -79,6 +79,63 @@ def test_status_counts_and_todos(client: TestClient, auth_headers: dict[str, str
     assert todo["href"] == "/collect/?label=review_needed"
 
 
+def test_week_summary_counts_and_todo_mails(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """12/6 현황 화면: 이번 주 한눈에 숫자(관련만) + 메일 할 일에 어느 메일인지."""
+    run_id = client.post("/api/core/runs", json={}, headers=auth_headers).json()["id"]
+    _seed(run_id)  # 검토 필요 검사지시·무관은 세지 않는다
+    with local_db.connect() as conn:
+        for item_id, cat in (
+            ("manual:u1", "unfit"),
+            ("manual:u2", "unfit"),
+            ("manual:i1", "inspection_order"),
+        ):
+            conn.execute(
+                "INSERT INTO raw_item (id, run_id, source, title, body, collected_at)"
+                " VALUES (?, ?, 'manual', '가상 항목', '본문', '2026-11-25T09:00:00+09:00')",
+                (item_id, run_id),
+            )
+            conn.execute(
+                "INSERT INTO selection (item_id, ai_label, ai_category) VALUES (?, 'relevant', ?)",
+                (item_id, cat),
+            )
+        for item_id, cid, matched in (
+            ("manual:u1", "C001", 1),
+            ("manual:u2", "C001", 1),
+            ("manual:i1", "C002", 1),
+            ("manual:u2", "C003", 0),
+        ):
+            conn.execute(
+                "INSERT INTO customer_match"
+                " (item_id, customer_id, ai_matched, rule, confidence, reason)"
+                " VALUES (?, ?, ?, 'origin_food_type', 'high', '가상 근거')",
+                (item_id, cid, matched),
+            )
+        for kind, cid, warnings, st in (
+            ("staff_summary", None, "[]", "draft"),
+            ("customer", "C001", '["경고1", "경고2"]', "draft"),
+            ("customer", "C002", "[]", "approved"),
+        ):
+            conn.execute(
+                "INSERT INTO mail_draft (run_id, kind, customer_id, subject, ai_body, warnings,"
+                " status, updated_at) VALUES (?, ?, ?, '제목', '본문', ?, ?, '2026-11-25')",
+                (run_id, kind, cid, warnings, st),
+            )
+    status = client.get(f"/api/core/runs/{run_id}/status", headers=auth_headers).json()
+    c = status["counts"]
+    assert (c["unfit"], c["inspection"], c["customers"], c["laws"]) == (2, 1, 2, 1)
+    todos = {t["key"]: t for t in status["todos"]}
+    warn = todos["draft_warnings"]["mails"]
+    assert [(m["customer_id"], m["warnings"]) for m in warn] == [("C001", 2)]
+    waiting = todos["approval_waiting"]["mails"]
+    assert [(m["kind"], m["customer_id"]) for m in waiting] == [
+        ("staff_summary", None),  # 담당자용이 먼저
+        ("customer", "C001"),
+    ]
+    assert todos["review_needed"]["mails"] == []
+
+
 def test_notices_read_and_dismiss(client: TestClient, auth_headers: dict[str, str]) -> None:
     run = client.post("/api/core/runs", json={}, headers=auth_headers).json()
     url = f"/api/core/runs/{run['id']}/notices"

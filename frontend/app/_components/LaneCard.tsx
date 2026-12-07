@@ -9,8 +9,15 @@ const TEXT = {
   allDone: "모든 단계 완료",
   waiting: "자료를 기다리는 중",
   resume: "이어서 하기",
+  result: "결과 보기", // 모든 단계가 끝났을 때 (12/6: 이어서 할 일이 없어서)
   failed: (n: number) => `수집 실패 ${n}곳 → 직접 올리기`,
 };
+
+/** 그 칸의 마지막 단계 화면 (다 끝난 칸의 [결과 보기]) */
+function lastHref(group: StepGroup): string {
+  const steps = stepsOf(group);
+  return steps[steps.length - 1]?.href ?? stepHref(null, group);
+}
 
 const MARK = { done: "✓", current: "●", waiting: "○" } as const;
 const MARK_LABEL = { done: "완료", current: "진행·확인 중", waiting: "대기" } as const;
@@ -74,9 +81,20 @@ export function LaneCard({ group, status }: { group: StepGroup; status: RunStatu
         </p>
       )}
       <div style={{ display: "flex", alignItems: "center", marginTop: 18, paddingTop: 14, borderTop: `1px solid ${color.border}` }}>
-        <Link href={stepHref(currentKey, group)} className="button-link" style={{ marginLeft: "auto" }}>
-          {TEXT.resume}
-        </Link>
+        {currentKey === null ? (
+          // 다 끝난 칸은 마지막 단계 화면을 흰 버튼으로 연다 (할 일이 남은 칸만 파란 [이어서 하기])
+          <Link
+            href={lastHref(group)}
+            className="button-link"
+            style={{ marginLeft: "auto", background: color.surface, color: color.primary, boxShadow: "none" }}
+          >
+            {TEXT.result}
+          </Link>
+        ) : (
+          <Link href={stepHref(currentKey, group)} className="button-link" style={{ marginLeft: "auto" }}>
+            {TEXT.resume}
+          </Link>
+        )}
       </div>
     </section>
   );

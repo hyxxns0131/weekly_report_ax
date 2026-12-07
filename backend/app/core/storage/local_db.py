@@ -143,6 +143,10 @@ class RunCounts(BaseModel):
     extracted: int = 0
     empty_fields: int = 0
     matches: int = 0
+    # 이번 주 한눈에 (12/6, 현황 화면): 메일에 들어가는 '관련' 건 수·관련 고객사 수
+    unfit: int = 0
+    inspection: int = 0
+    customers: int = 0
     laws: int = 0
     law_mismatch: int = 0
     report_done: bool = False
@@ -156,6 +160,7 @@ class RunCounts(BaseModel):
 
 def run_counts(run_id: int) -> RunCounts:
     label = "COALESCE(s.final_label, s.ai_label)"
+    category = "COALESCE(s.final_category, s.ai_category)"
     empties = _empties_sql()
     q: dict[str, str] = {
         "raw_items": "SELECT COUNT(*) FROM raw_item WHERE run_id = :r",
@@ -173,6 +178,13 @@ def run_counts(run_id: int) -> RunCounts:
         " JOIN raw_item r ON r.id = e.item_id JOIN selection s ON s.item_id = e.item_id"
         f" WHERE r.run_id = :r AND {label} = 'relevant'",
         "matches": "SELECT COUNT(*) FROM customer_match m JOIN raw_item r ON r.id = m.item_id"
+        " WHERE r.run_id = :r AND COALESCE(m.final_matched, m.ai_matched) = 1",
+        "unfit": "SELECT COUNT(*) FROM selection s JOIN raw_item r ON r.id = s.item_id"
+        f" WHERE r.run_id = :r AND {label} = 'relevant' AND {category} = 'unfit'",
+        "inspection": "SELECT COUNT(*) FROM selection s JOIN raw_item r ON r.id = s.item_id"
+        f" WHERE r.run_id = :r AND {label} = 'relevant' AND {category} = 'inspection_order'",
+        "customers": "SELECT COUNT(DISTINCT m.customer_id) FROM customer_match m"
+        " JOIN raw_item r ON r.id = m.item_id"
         " WHERE r.run_id = :r AND COALESCE(m.final_matched, m.ai_matched) = 1",
         "laws": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r",
         "law_mismatch": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r"
@@ -196,6 +208,35 @@ def run_counts(run_id: int) -> RunCounts:
         report_done=out["report_done"] > 0,
         evaluated=out["evaluated"] > 0,
     )
+
+
+class RunMail(BaseModel):
+    """현황 화면 '사람이 확인할 일'에서 메일마다 보여 줄 것 (12/6). 본문·제목은 넣지 않는다."""
+
+    id: int
+    kind: str
+    customer_id: str | None = None
+    status: str
+    warnings: int = 0
+
+
+def run_mails(run_id: int) -> list[RunMail]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, kind, customer_id, status, json_array_length(warnings) AS w"
+            " FROM mail_draft WHERE run_id = ? ORDER BY kind DESC, customer_id, id",
+            (run_id,),
+        ).fetchall()
+    return [
+        RunMail(
+            id=r["id"],
+            kind=r["kind"],
+            customer_id=r["customer_id"],
+            status=r["status"],
+            warnings=int(r["w"] or 0),
+        )
+        for r in rows
+    ]
 
 
 # ── 알림 (C-06, DESIGN.md 3-2) ───────────────────────
