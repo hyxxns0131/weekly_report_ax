@@ -4,6 +4,8 @@
 → Supabase 공개 DB(pub_law_change).
 법제처는 sources.json law_targets 기준으로 고시 이름 검색 + 식약처 고시 넓게 찾기
 + 법령(법률·시행령·시행규칙) 세 가지를 받는다.
+고르는 기준은 new_in_force.py (12-08 공포·고시일 기준): 이번 주 공포된 새 안내 + 시행일이 다가오는
+재안내 후보. 공포가 오래전인 개정은 law/watch.py 기록에서도 꺼낸다.
 
 - sources.json law_api의 mode="demo"면 samples/b1_input/demo/law_api/*.json
   (저장해 둔 응답)만 읽는다.
@@ -28,8 +30,8 @@ from app.b1_select.law import (
     law_api,
     new_in_force,
     notices,
-    reported,
     summarize,
+    watch,
 )
 from app.core.config import REPO_ROOT, get_settings
 from app.core.gmail_client import GoogleAuthError
@@ -92,13 +94,15 @@ def _key(text: str) -> str:
     return "".join(text.split())
 
 
-def _in_window(row: dict[str, Any], lo: date, hi: date) -> bool:
-    d = summarize._date(row.get("시행일자"))
-    return d is not None and lo <= d <= hi
+def _in_window(row: dict[str, Any], start: date, end: date) -> bool:
+    """새 안내(발령·공포일이 기간 안) 또는 곧 시행(시행일이 다가옴)인 검색 행인가."""
+    prom = summarize._date(row.get("발령일자") or row.get("공포일자"))
+    eff = summarize._date(row.get("시행일자"))
+    return new_in_force.keep_dates(prom, eff, start, end)
 
 
 def _admrul(row: dict[str, Any], lo: date, hi: date, errors: list[str]) -> LawChange:
-    """기간 안 행정규칙만 본문(제개정 이유)을 부른다. 기간 밖은 검색 행만으로 만든다."""
+    """고를 행정규칙만 본문(제개정 이유)을 부른다. 나머지는 검색 행만으로 만든다."""
     detail = None
     serial = str(row.get("행정규칙일련번호") or "")
     if serial and _in_window(row, lo, hi):
@@ -123,7 +127,7 @@ def _admrul_by_name(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
 def _admrul_by_org(
     cfg: dict[str, Any], lo: date, hi: date, seen: set[str], errors: list[str]
 ) -> list[LawChange]:
-    """소관부처 고시를 발령일로 넓게 받아, 종류·이름 단어·시행일로 거른다."""
+    """소관부처 고시를 발령일로 넓게 받아, 종류·이름 단어·공포일·시행일로 거른다."""
     org = str(cfg.get("org") or "")
     if not org:
         return []
@@ -149,20 +153,27 @@ def _admrul_by_org(
 
 
 def _laws(cfg: dict[str, Any], lo: date, hi: date, errors: list[str]) -> list[LawChange]:
-    """법령(법률·시행령·시행규칙): 소관부처 + 시행일 범위로 받아 대상 이름이 든 것만."""
+    """법령(법률·시행령·시행규칙): 소관부처 + (공포일이 기간 안 | 시행일이 다가옴)으로 받아
+    대상 이름이 든 것만. lo~hi는 보고 기간."""
     org = str(cfg.get("org") or "")
     names = [_key(str(n)) for n in cfg.get("law") or [] if str(n).strip()]
     if not (org and names):
         return []
     try:
-        rows = law_api.search_law_in_force(org, lo, hi)
+        rows = law_api.search_law_promulgated(org, lo, hi)
+        rows += law_api.search_law_in_force(org, lo, new_in_force.upcoming_end(hi))
     except law_api.LawApiError as e:
         errors.append(f"법제처 법령: {e}")
         return []
     out: list[LawChange] = []
+    seen: set[str] = set()
     for row in rows:
         if not any(n in _key(str(row.get("법령명한글") or "")) for n in names):
             continue
+        key = str(row.get("법령일련번호") or row.get("법령ID") or "")
+        if key in seen:
+            continue
+        seen.add(key)
         detail = None
         mst = str(row.get("법령일련번호") or "")
         if mst:
@@ -175,7 +186,7 @@ def _laws(cfg: dict[str, Any], lo: date, hi: date, errors: list[str]) -> list[La
 
 
 def _from_law_api(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
-    """법제처: 고시 이름 검색 → 소관부처 고시 넓게 찾기 → 법령. lo~hi는 시행일 창."""
+    """법제처: 고시 이름 검색 → 소관부처 고시 넓게 찾기 → 법령. lo~hi는 보고 기간."""
     if not get_settings().law_api_oc:
         return []  # 법제처 API를 안 쓰면(OC 비움) 조용히 건너뛴다. 드라이브 폴더가 기본 출처
     cfg = law_targets()
@@ -230,10 +241,13 @@ def fetch(run_id: int) -> LawFetchResult:
     if cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id):
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
-        found = {c.id: c for c in _from_law_api(*new_in_force.window(start, end), errors)}
+        found = {c.id: c for c in _from_law_api(start, end, errors)}
         for c in _from_drive(errors, notes) + _from_supabase(errors):
             found.setdefault(c.id, c)
-    picked = new_in_force.pick(list(found.values()), start, end, reported.reported_ids())
+    picked = new_in_force.pick(list(found.values()), start, end)
+    # 공포가 오래전(검색 범위 밖)이라 못 찾은 개정도 시행일이 다가오면 기록에서 꺼낸다 (12-08)
+    picked += watch.upcoming(start, end, {c.id for c in picked})
+    watch.remember(picked)
     picked = crosscheck.crosscheck(picked, notices=[])
     # 식약처 공지도 법령 묶음으로 (12-08). 공지를 읽었으면 법제처와 이름으로 대조한다 (B1-14)
     raws = notices.raw_notices(run_id)

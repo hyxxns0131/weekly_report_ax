@@ -60,8 +60,8 @@ const TEXT = {
   laws: "📜 최신 법령",
   lawWaitCount: (n: number) => `(△ ${n}건 고객사 확인 전)`,
   reannounce: "재안내",
-  lawHint: "법령도 부적합처럼 고객사로 정합니다. ✔ 관련 고객사가 있으면 메일로 가고, 없으면 보내지 않습니다. 이번 주 법령이 위, 재안내 후보가 아래입니다",
-  reannounceHint: "재안내 a/b = 기간 밖 지난 개정 b건 중 [재안내]를 켠 수. 켜고 ✔ 관련 고객사가 있어야 메일로 갑니다",
+  lawHint: "이번 주 법령 = 보고 기간에 공포·고시된 개정. 부적합처럼 고객사로 정합니다: ✔ 관련 고객사가 있으면 메일로 가고, 없으면 보내지 않습니다. 이번 주 법령이 위, 재안내 후보가 아래입니다",
+  reannounceHint: "재안내 a/b = 시행일이 14일 안으로 다가온 지난 개정 b건 중 [재안내]를 켠 수. 켜고 ✔ 관련 고객사가 있어야 메일로 갑니다",
   lawIn: "✔ 메일로",
   lawWait: "△ 고객사 확인",
   lawNoCustomer: "관련 고객사가 없습니다 · 메일로 안 감",
@@ -71,8 +71,8 @@ const TEXT = {
   allow: "재안내",
   allowOn: "재안내 ✔",
   allowOff: "누르면 재안내 허용을 취소합니다",
-  allowHint: "기간 밖 지난 개정. [재안내]를 켜면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
-  lawNone: "이번 보고 기간 법령 개정 없음",
+  allowHint: "곧 시행되는 지난 개정(시행 14일 안). [재안내]를 켜면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
+  lawNone: "이번 주 공포·고시된 법령과 곧 시행되는 법령이 없습니다",
   effective: "시행",
   promulgated: "공포·고시",
   edit: "✏️ 수정",
@@ -121,9 +121,11 @@ function inLawSection(r: ItemRow, l: Label): boolean {
   return r.raw.source === NOTICE_SOURCE && l !== "irrelevant";
 }
 
+/** 이번 주 새 법령인가 (12-08 기업 미팅: 공포·고시일 기준, backend result.py in_period).
+ *  공포일이 없으면 시행일, 둘 다 없으면 이번 주. 아니면 재안내 후보(시행일이 14일 안으로 다가온 개정)다. */
 function lawInPeriod(law: LawChange, run: Run): boolean {
-  const eff = law.effective_at;
-  return eff === null || (run.period_start <= eff && eff <= run.period_end.slice(0, 10));
+  const d = law.promulgated_at ?? law.effective_at;
+  return d === null || (run.period_start <= d && d <= run.period_end.slice(0, 10));
 }
 
 /** 법령 판정 (12-08, backend law/customers.py state = classify/by_customer.label_from).
@@ -160,13 +162,15 @@ export function lawCounts(
   return { inside: inLaws.length, toMail, wait, out: out.length, allowed, mail: toMail + outMail, total: laws.length };
 }
 
-/** 정렬 (12-08): 이번 주 법령(법제처 + 식약처 공지)을 공포·고시일 최신순으로 위에, 재안내 후보는 시행일 최신순으로 아래에. 따로 나누지는 않는다 */
+/** 정렬 (12-08): 이번 주 법령(법제처 + 식약처 공지)을 공포·고시일 최신순으로 위에,
+ *  재안내 후보(곧 시행)는 시행일이 가까운 순으로 아래에. 따로 나누지는 않는다 */
 function sortLaws(laws: LawChange[], run: Run): LawChange[] {
-  const key = (l: LawChange) => (lawInPeriod(l, run) ? (l.promulgated_at ?? l.effective_at ?? "") : (l.effective_at ?? ""));
   return [...laws].sort((a, b) => {
     const ia = lawInPeriod(a, run) ? 0 : 1;
     const ib = lawInPeriod(b, run) ? 0 : 1;
-    return ia !== ib ? ia - ib : key(b).localeCompare(key(a));
+    if (ia !== ib) return ia - ib;
+    if (ia === 0) return (b.promulgated_at ?? b.effective_at ?? "").localeCompare(a.promulgated_at ?? a.effective_at ?? "");
+    return (a.effective_at ?? "").localeCompare(b.effective_at ?? "");
   });
 }
 
@@ -427,7 +431,7 @@ function LawCard({
           {l.law_name ?? TEXT.missing} {l.change_type ?? ""}
           <small style={{ fontWeight: 400, color: color.muted }}>
             {" "}
-            · {TEXT.effective} {md(l.effective_at)}
+            · {TEXT.promulgated} {md(l.promulgated_at)} · {TEXT.effective} {md(l.effective_at)}
           </small>{" "}
           <HelpTip lines={tip} />
         </span>
