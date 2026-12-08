@@ -115,7 +115,7 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
           <>
             고객사:{" "}
             <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
-              {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{customerLabel(r)} ({r.customer_id})</option>)}
+              {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{customerLabel(r)}</option>)}
             </select>
             <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
             {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}

@@ -93,6 +93,18 @@ function lawToMail(law: LawChange, run: Run): boolean {
   return lawInPeriod(law, run) && !!law.final_summary?.trim();
 }
 
+/** 법령 수 세기 (12-08): 메일로 가는 것 = 기간 안 [확인] + 기간 밖 [재안내 허용] (backend law/customers.py for_mail과 같음) */
+export function lawCounts(
+  laws: LawChange[],
+  run: Run,
+  allowedIds: string[],
+): { inside: number; toMail: number; out: number; allowed: number; mail: number; total: number } {
+  const out = laws.filter((l) => !lawInPeriod(l, run));
+  const allowed = out.filter((l) => allowedIds.includes(l.id)).length;
+  const toMail = laws.filter((l) => lawToMail(l, run)).length;
+  return { inside: laws.length - out.length, toMail, out: out.length, allowed, mail: toMail + allowed, total: laws.length };
+}
+
 function Section({
   label,
   rows,
@@ -271,15 +283,23 @@ function Laws({
   }, [run.id, laws]);
   const savedLaw = (lawId: string, rows: LawMatchRow[]) =>
     setLawMatches((all) => [...all.filter((m) => m.item_id !== lawId), ...rows]);
+  const n = lawCounts(laws, run, allowedIds);
+  // 접기·펴기 (12-08). 기간 안인데 확인 전인 법령이 있으면 펼친 채로 시작한다 (놓치지 않게).
+  const [open, setOpen] = useState(n.inside > n.toMail);
   return (
     <section style={{ marginTop: space.lg }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "baseline", gap: space.sm, width: "100%" }}
+      >
         <span style={{ fontSize: 17, fontWeight: 700 }}>
-          {TEXT.laws} {laws.filter((l) => lawInPeriod(l, run)).length}건 · {TEXT.lawIn} {laws.filter((l) => lawToMail(l, run)).length}건 ·{" "}
-          {TEXT.lawAllowed} {laws.filter((l) => !lawInPeriod(l, run) && allowedIds.includes(l.id)).length}건
+          {open ? "▾" : "▸"} {TEXT.laws} {n.inside}건 · {TEXT.lawIn} {n.toMail}건 · {TEXT.lawAllowed} {n.allowed}/{n.out}건
         </span>
         <small style={{ color: color.muted }}>{TEXT.lawHint}</small>
-      </div>
+      </button>
+      {open && (
       <div style={{ display: "grid", gap: space.xs, marginTop: space.sm }}>
         {laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
         {laws.map((l) => {
@@ -335,12 +355,21 @@ function Laws({
                 onSaved={savedLaw}
               />
               {!inside && (
-                <AllowReannounce runId={run.id} lawId={l.id} on={allowedIds.includes(l.id)} onToggled={setAllowedIds} />
+                <AllowReannounce
+                  runId={run.id}
+                  lawId={l.id}
+                  on={allowedIds.includes(l.id)}
+                  onToggled={(ids) => {
+                    setAllowedIds(ids);
+                    void onChanged(); // 카드의 "법령(메일로) n/전체" 숫자도 다시 센다
+                  }}
+                />
               )}
             </div>
           );
         })}
       </div>
+      )}
     </section>
   );
 }

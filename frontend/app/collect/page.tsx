@@ -12,7 +12,7 @@ import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
-import { buildSummaries, fetchLaw, getLaw, getSummaries } from "../../lib/api/b1/law";
+import { buildSummaries, fetchLaw, getLaw, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
 import { createRun, getLatestRun } from "../../lib/api/core";
@@ -27,7 +27,7 @@ import { customerLabel } from "./_components/customerLabel";
 import { Modal } from "./_components/Modal";
 import { HelpTip } from "./_components/HelpTip";
 import { buildLines } from "./_components/OneClickResult";
-import { GoDrafts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
+import { GoDrafts, lawCounts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
 
@@ -194,7 +194,7 @@ function CustomerCard({ data, customers, onOpen }: { data: OneClickData | null; 
   );
 }
 
-function Chip({ text, n, fg }: { text: string; n: number; fg: string }) {
+function Chip({ text, n, fg }: { text: string; n: number | string; fg: string }) {
   return (
     <span style={{ padding: "2px 10px", borderRadius: 8, border: `1px solid ${fg}55`, background: `${fg}12`, color: fg, fontWeight: 700 }}>
       <small>
@@ -208,6 +208,19 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
   const counts = data && run ? reviewCounts(data, run) : null;
   const left = counts ? counts.by.review_needed.length : 0;
   const lawsWait = counts ? counts.lawsWait : 0;
+  // 법령(메일로) 메일로 가는 수/전체 (12-08): 기간 밖 [재안내 허용]도 메일로 가므로 허용 목록을 읽는다
+  const [allowedIds, setAllowedIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!run) return;
+    let alive = true;
+    getReannounceAllowed(run.id)
+      .then((r) => alive && setAllowedIds(r.allowed_ids))
+      .catch(() => undefined); // 못 읽으면 기간 안 [확인]만 센다
+    return () => {
+      alive = false;
+    };
+  }, [run, data]);
+  const laws = data && run ? lawCounts(data.laws, run, allowedIds) : null;
   return (
     <BoardCard tag={TEXT.reviewTag} icon="📝" title={TEXT.reviewCard} style={{ minHeight: CARD_HEIGHT }}>
       {!counts ? (
@@ -219,7 +232,7 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
             <Chip text={TEXT.count.relevant} n={counts.by.relevant.length} fg={color.success} />
             <Chip text={TEXT.count.review} n={left} fg={color.warning} />
             <Chip text={TEXT.count.irrelevant} n={counts.by.irrelevant.length} fg={color.muted} />
-            <Chip text={TEXT.count.laws} n={counts.lawsIn} fg={color.info} />
+            <Chip text={TEXT.count.laws} n={laws ? `${laws.mail}/${laws.total}건` : counts.lawsIn} fg={color.info} />
           </div>
           <small style={{ fontWeight: 700, color: left + lawsWait > 0 ? color.warning : color.success }}>
             {left + lawsWait > 0 ? `△ ${TEXT.left(left, lawsWait)}` : TEXT.allDone}
