@@ -65,7 +65,10 @@ CELL_STYLE = (
     "border:1px solid #999;padding:4px 6px;vertical-align:middle;text-align:center;"
     f"max-width:{CELL_MAX}px"
 )
-HEAD_STYLE = CELL_STYLE + f";background:{HEAD_BG};font-weight:bold;white-space:nowrap"
+HEAD_STYLE = CELL_STYLE + f";background-color:{HEAD_BG};font-weight:bold;white-space:nowrap"
+# 받는 쪽(네이버·다음·Outlook 등)이 style을 덜 읽어도 표 모양이 남게 예전 방식 속성도 같이 단다
+# (12/8 2단계 복사 안정화). 바탕색은 짧은 background 대신 background-color로 쓴다.
+TABLE_ATTRS = ' border="1" cellpadding="4" cellspacing="0"'
 BODY_STYLE = "font-family:'Malgun Gothic',sans-serif;font-size:10pt;line-height:1.6"
 TITLE_STYLE = "font-size:12pt;font-weight:bold"
 
@@ -141,7 +144,7 @@ def _deco(text: str, urls: list[Link]) -> str:
         inner = _deco(m.group(2), urls)
         mark = m.group(1)
         if mark == "==":
-            out.append(f'<span style="background:{HIGHLIGHT}">{inner}</span>')
+            out.append(f'<span style="background-color:{HIGHLIGHT}">{inner}</span>')
         elif mark == "**":
             out.append(f"<b>{inner}</b>")
         else:
@@ -190,20 +193,23 @@ def _td(
     m = _HL_CELL.match(cell)
     if m:
         cell = m.group(1).strip()
-    style = CELL_STYLE + (f";background:{HIGHLIGHT}" if m or row_hl else "")
+    hl = bool(m or row_hl)
+    style = CELL_STYLE + (f";background-color:{HIGHLIGHT}" if hl else "")
     if same_maker:
         style += f";color:{SAME_MAKER_TEXT}"
     width = f' width="{CELL_MAX}"' if wide and cs == 1 else ""
-    return f'<td style="{style}"{_span(rs, cs)}{width}>{_cell_html(cell)}</td>'
+    bg = f' bgcolor="{HIGHLIGHT}"' if hl else ""
+    return f'<td{bg} style="{style}"{_span(rs, cs)}{width}>{_cell_html(cell)}</td>'
 
 
 def _th(cell: str, rs: int = 1, cs: int = 1) -> str:
     """머리줄 칸. 칸 전체 형광펜이면 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
-    style = HEAD_STYLE + (f";background:{HIGHLIGHT}" if m else "")
+    style = HEAD_STYLE + (f";background-color:{HIGHLIGHT}" if m else "")
     text = m.group(1).strip() if m else cell
     inner = "<br>".join(html.escape(_plain(p)) for p in text.split(CELL_BR))
-    return f'<th style="{style}"{_span(rs, cs)}>{inner}</th>'
+    bg = HIGHLIGHT if m else HEAD_BG
+    return f'<th bgcolor="{bg}" style="{style}"{_span(rs, cs)}>{inner}</th>'
 
 
 def _cell_html(cell: str) -> str:
@@ -299,7 +305,7 @@ def _table(rows: list[str]) -> str:
     grid = [_cells(r) for r in body]
     owner, span = _merge(grid, head)
     wide = _wide_cols(grid, head, owner)
-    parts = [f'<table style="{TABLE_STYLE}">']
+    parts = [f'<table{TABLE_ATTRS} style="{TABLE_STYLE}">']
     for i, row in enumerate(grid):
         same = i >= head and bool(_SAME_MAKER.search(body[i]))
         cells: list[str] = []
