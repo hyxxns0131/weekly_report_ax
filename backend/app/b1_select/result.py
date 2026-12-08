@@ -18,6 +18,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
+from app.b1_select.law import notices
 from app.b1_select.law.summarize import tidy_excerpt
 from app.core.schema import Label, LawChange, SelectedItem, Selection, WeeklySelection
 from app.core.storage import local_db, repo
@@ -67,7 +68,8 @@ def build(run_id: int) -> WeeklySelection:
     items = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if sel is None or not to_mail(sel):
+        # 식약처 공지는 항목이 아니라 법령으로 간다 (12-08, law/notices.py)
+        if sel is None or not to_mail(sel) or notices.in_law_section(raw):
             continue
         items.append(
             SelectedItem(
@@ -90,7 +92,7 @@ def build(run_id: int) -> WeeklySelection:
                     "ai_summary": tidy_excerpt(law.ai_summary),  # 예전에 저장된 발췌도 정리
                 }
             )
-            for law in repo.list_law(run_id)
+            for law in notices.live_laws(run_id)
             if in_period(law, run.period_start, run.period_end) and confirmed(law)
         ],
     )
@@ -101,6 +103,8 @@ def review_left(run_id: int) -> int:
     n = 0
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
+        if notices.in_law_section(raw):
+            continue  # 법령 묶음에서 [확인]으로 정한다
         if sel is not None and (sel.final_label or sel.ai_label) == Label.review_needed:
             n += 1
     return n
@@ -114,7 +118,7 @@ def laws_unconfirmed(run_id: int) -> int:
         return 0
     return sum(
         1
-        for law in repo.list_law(run_id)
+        for law in notices.live_laws(run_id)
         if in_period(law, run.period_start, run.period_end) and not confirmed(law)
     )
 

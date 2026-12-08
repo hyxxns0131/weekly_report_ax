@@ -1,21 +1,17 @@
 "use client";
-// 법령 카드의 🏢 관련 고객사 (LSH, B1-13 · 12-07 기업 요청). 부적합 카드(ReviewItem)의 고객사 칸과 같은 모양.
+// 법령 카드의 🏢 관련 고객사 (LSH, B1-13 · 12-07 기업 요청). 12-08부터 한 줄 칩 모양.
 // - AI 후보: 법령명·요지·조문에 나온 식품유형·담당자 키워드 → 늘 △ 검토 필요 (backend law/customers.py)
-// - [+ 고객사 추가 ▾] · [고객사 전체에 넣기] · [제외] · [다시 포함]
+// - [+ 추가 ▾](전체 포함) · 칩 ✕ = 제외 · 제외한 칩 누르기 = 다시 포함
 // - 메일로 가는 건 법령을 [✔ 확인](기간 안)·[재안내 허용](기간 밖)한 뒤, 제외하지 않은 고객사 (b2가 GET /law/customers로 읽음)
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
 import { setLawCustomers } from "../../../lib/api/b1/law";
 import type { CustomerSetting, LawMatchRow } from "../../../lib/types/b1";
-import { customerLabel, customerTags } from "./customerLabel";
-import { HelpTip } from "./HelpTip";
+import { ALL, CustomerAdd } from "./CustomerAdd";
 import { matchTipLines } from "./ruleGuide";
 
 const TEXT = {
-  title: "🏢 관련 고객사",
-  none: "AI가 찾은 고객사 없음 · 필요하면 직접 추가",
-  add: "+ 고객사 추가",
-  addAll: (n: number, skipped: number) => `고객사 전체에 넣기 (${n}곳 추가${skipped ? ` · 가상 ${skipped}곳 제외` : ""})`,
+  none: "AI 후보 없음",
   exclude: "제외",
   include: "다시 포함",
   sure: "✔ 관련",
@@ -25,7 +21,6 @@ const TEXT = {
   mailHint: "법령을 [✔ 확인](기간 안)하거나 [재안내 허용](기간 밖)하면, 제외하지 않은 고객사 메일에 들어갑니다",
   saving: "저장 중…",
 };
-const ALL = "__all__";
 
 type State = "sure" | "maybe" | "off";
 
@@ -70,56 +65,74 @@ export function LawCustomers({
     }
   }
 
+  // 12-08 B6: 줄마다 쓰던 상태 글자 대신 칩 하나. 점 색 = 상태(초록 ✔ 관련 · 주황 △ AI 후보),
+  // ✕ = 제외, 제외한 칩(취소선)을 누르면 다시 포함. 판단 근거는 칩에 마우스를 올리면 보인다.
   return (
-    <section style={{ border: `1px solid ${color.border}`, borderRadius: 8, padding: space.sm }}>
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, marginBottom: 4 }}>
-        <strong style={{ fontSize: 13 }}>{TEXT.title}</strong>
-        <HelpTip lines={[TEXT.mailHint]} />
-        {busy && <small style={{ color: color.muted }}>{TEXT.saving}</small>}
-        {error && <small role="alert" style={{ color: color.danger }}>✖ {error}</small>}
-      </div>
+    <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
+      <span title={TEXT.mailHint} style={{ fontSize: 13 }}>
+        🏢
+      </span>
       {rows.length === 0 && <small style={{ color: color.muted }}>{TEXT.none}</small>}
       {rows.map((m) => {
         const st = stateOf(m);
-        const fg = st === "sure" ? color.success : st === "maybe" ? color.warning : color.muted;
+        const dot = st === "sure" ? color.success : st === "maybe" ? color.warning : color.border;
         const c = customers.find((x) => x.customer_id === m.customer_id);
+        const tip = [
+          st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : `${TEXT.excluded} · ${TEXT.include}`,
+          ...(m.final_matched === true && !m.ai_matched ? [TEXT.added] : []),
+          ...matchTipLines(m),
+        ].join("\n");
         return (
-          <div key={m.customer_id} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: "4px 0", borderTop: `1px dashed ${color.border}` }}>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
-              <strong style={{ textDecoration: st === "off" ? "line-through" : undefined, color: st === "off" ? color.muted : color.text }}>
-                {[c ? customerTags(c) : "", m.customer_name].filter(Boolean).join(" ")}
-              </strong>{" "}
-              <HelpTip lines={matchTipLines(m)} />{" "}
-              <small style={{ color: fg, fontWeight: 700 }}>{st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : TEXT.excluded}</small>
-              {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}
-            </div>
-            <button type="button" disabled={busy} onClick={() => void save([m.customer_id], st === "off")}>
-              {st === "off" ? TEXT.include : TEXT.exclude}
+          <span
+            key={m.customer_id}
+            title={tip}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              padding: "1px 8px",
+              borderRadius: 999,
+              border: `1px solid ${color.border}`,
+              background: color.surface,
+              fontSize: 13,
+            }}
+          >
+            <button
+              type="button"
+              disabled={busy || st !== "off"}
+              onClick={() => void save([m.customer_id], true)}
+              style={{
+                all: "unset",
+                cursor: st === "off" ? "pointer" : "default",
+                textDecoration: st === "off" ? "line-through" : undefined,
+                color: st === "off" ? color.muted : c?.manual ? color.primary : color.text,
+              }}
+            >
+              <span style={{ color: dot }}>●</span> {m.customer_name}
             </button>
-          </div>
+            {st !== "off" && (
+              <button
+                type="button"
+                aria-label={`${m.customer_name} ${TEXT.exclude}`}
+                disabled={busy}
+                onClick={() => void save([m.customer_id], false)}
+                style={{ all: "unset", cursor: "pointer", color: color.muted, fontSize: 11 }}
+              >
+                ✕
+              </button>
+            )}
+          </span>
         );
       })}
-      {(addable.length > 0 || toAll.length > 0) && (
-        <select
-          aria-label={TEXT.add}
-          disabled={busy}
-          value=""
-          onChange={(ev) => {
-            const id = ev.target.value;
-            if (id === ALL) void save(toAll.map((c) => c.customer_id), true);
-            else if (id) void save([id], true);
-          }}
-          style={{ marginTop: space.xs, maxWidth: "100%" }}
-        >
-          <option value="">{TEXT.add}</option>
-          {toAll.length > 0 && <option value={ALL}>{TEXT.addAll(toAll.length, skipped)}</option>}
-          {addable.map((c) => (
-            <option key={c.customer_id} value={c.customer_id}>
-              {customerLabel(c)}
-            </option>
-          ))}
-        </select>
-      )}
-    </section>
+      <CustomerAdd
+        addable={addable}
+        toAll={toAll}
+        skipped={skipped}
+        disabled={busy}
+        onPick={(id) => void save(id === ALL ? toAll.map((c) => c.customer_id) : [id], true)}
+      />
+      {busy && <small style={{ color: color.muted }}>{TEXT.saving}</small>}
+      {error && <small role="alert" style={{ color: color.danger }}>✖ {error}</small>}
+    </div>
   );
 }

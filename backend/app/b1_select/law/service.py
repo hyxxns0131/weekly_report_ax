@@ -27,6 +27,7 @@ from app.b1_select.law import (
     drive_law,
     law_api,
     new_in_force,
+    notices,
     reported,
     summarize,
 )
@@ -234,6 +235,12 @@ def fetch(run_id: int) -> LawFetchResult:
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end, reported.reported_ids())
     picked = crosscheck.crosscheck(picked, notices=[])
+    # 식약처 공지도 법령 묶음으로 (12-08). 공지를 읽었으면 법제처와 이름으로 대조한다 (B1-14)
+    raws = notices.raw_notices(run_id)
+    if raws:
+        for c in picked:
+            c.crosscheck_note = notices.NOTE_API_ONLY
+    picked = notices.merge(picked, raws)
     existing = {c.id: c for c in repo.list_law(run_id)}
     for c in picked:
         old = existing.get(c.id)

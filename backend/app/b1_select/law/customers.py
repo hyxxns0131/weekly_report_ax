@@ -14,13 +14,13 @@
 import json
 from pathlib import Path
 
-from app.b1_select.law import reannounce
+from app.b1_select.law import notices, reannounce
 from app.b1_select.match.customers import Customer, load_customers
 from app.b1_select.match.service import judge
 from app.b1_select.result import confirmed, in_period
 from app.core.config import get_settings
 from app.core.schema import Category, Confidence, CustomerMatch, ExtractedInfo, LawChange, MatchRule
-from app.core.storage import local_db, repo
+from app.core.storage import local_db
 
 MANUAL_REASON = "담당자가 직접 추가"
 
@@ -94,7 +94,7 @@ def matches(run_id: int, law: LawChange, customers: list[Customer]) -> list[Cust
 
 def run_matches(run_id: int) -> list[CustomerMatch]:
     customers = load_customers()
-    return [m for law in repo.list_law(run_id) for m in matches(run_id, law, customers)]
+    return [m for law in notices.live_laws(run_id) for m in matches(run_id, law, customers)]
 
 
 def to_mail(run_id: int, law: LawChange) -> bool:
@@ -111,7 +111,7 @@ def for_mail(run_id: int) -> dict[str, list[str]]:
     """b2용 {법령 id: [고객사 id]}. 메일로 가는 법령만, 담당자가 제외하지 않은 고객사."""
     customers = load_customers()
     out: dict[str, list[str]] = {}
-    for law in repo.list_law(run_id):
+    for law in notices.live_laws(run_id):
         if not to_mail(run_id, law):
             continue
         on = [

@@ -33,16 +33,21 @@ import { UploadPanel } from "./_components/UploadPanel";
 
 const TEXT = {
   title: "수집·선별",
-  customerKeywords: "🔑 고객사 키워드 등록",
+  customerKeywords: "🏢 고객사 관리",
   selectTag: "① 수집·분석",
   selectTitle: "이번 주 자료 모으기",
   selectDesc: "출처에서 이번 주 소식을 모으고, 수입식품 관련만 고른 뒤, 규칙대로 관련 고객사를 찾습니다.",
   selectHelp: [
     "① 출처 수집: 공식 Open API, API가 없는 정보마루·식약처·경인청 게시판은 화면 읽기. 못 받은 출처는 수동 업로드",
-    "② 선별: 순서형 규칙 Q1~Q4로 관련·무관·검토 필요",
-    "③ 고객사 찾기: 같은 제조사 → HS 코드 → 원산지+식품유형 → 식품유형만",
+    "② 선별: 순서형 규칙 Q1~Q4로 관련·무관·검토 필요. 이어서",
+    "  고객사 찾기: 같은 제조사 → HS 코드 → 원산지+식품유형 → 식품유형만",
+    "③ 법령 확인: 법제처에서 이번 보고 기간 전후로 시행된 개정을 가져옵니다",
   ],
-  steps: ["① 출처 수집", "② 수입식품 선별", "③ 고객사 찾기"],
+  // 실제로 서버를 부르는 순서 그대로 (12-08 진행 막대). 선별과 고객사 찾기는 한 번의 요청(analyze)이다.
+  steps: ["① 출처 수집", "② 선별·고객사 찾기", "③ 법령 확인"],
+  stepNow: ["출처 수집 중", "선별·고객사 찾는 중", "법령 확인 중", "결과 정리 중"],
+  source: (name: string, i: number, n: number) => ` · ${name} (${i}/${n})`,
+  failedSoFar: (n: number) => `⚠ ${n}곳 실패`,
   runAll: "이번 주 자동 수집·분석",
   rerun: "다시 수집·분석",
   // 마감한 주는 보낸 메일 내용이 바뀌지 않게 수집하지 않는다 (12/7 주차 마감)
@@ -118,7 +123,15 @@ type View =
   | { kind: "error"; message: string }
   | { kind: "ok"; data: OneClickData };
 
-async function runAll(current: Run | null): Promise<{ run: Run; data: OneClickData }> {
+/** 수집·분석 진행 (12-08). step 0~2 = TEXT.steps, 3 = 결과 정리. pct = 막대 0~100 */
+type Progress = { step: number; pct: number; note: string; failed: number };
+// 막대 비율: 출처 수집이 가장 오래 걸려서 넓게 잡는다 (대략값)
+const SPAN = { collect: [0, 60], analyze: [60, 85], law: [85, 97], read: [97, 100] } as const;
+
+async function runAll(
+  current: Run | null,
+  onProgress: (p: Progress) => void = () => undefined,
+): Promise<{ run: Run; data: OneClickData }> {
   // ① 열린 주차에만 수집한다 (12-07 KHW 요청). 수집 버튼은 새 주차를 만들지 않는다.
   //    주차는 "메일 발송 → 마감"으로만 다음 주가 열린다(core, KHW). 그래서 월요일 발송 전에 눌러도
   //    지난주에, 마감 뒤에 누르면 이번 주에 들어간다. 주차가 하나도 없을 때(처음 쓸 때)만 새로 만든다.
@@ -127,12 +140,30 @@ async function runAll(current: Run | null): Promise<{ run: Run; data: OneClickDa
   const settings = await getSources();
   const names = new Map(settings.map((s) => [s.id, s.name]));
   const ids = settings.filter((s) => s.enabled && s.mode !== "manual" && s.id !== "law_api").map((s) => s.id);
-  const collected = ids.length > 0 ? await collect(run.id, ids) : [];
-  // ③ 선별 → 추출 → 고객사 판단
+  // 출처를 하나씩 부른다 (12-08): 어느 출처를 읽는 중인지, 몇 곳 남았는지 막대로 보인다.
+  // 서버도 원래 출처를 차례로 읽으므로 걸리는 시간은 거의 같다. 한 곳이 실패해도 다음 출처로 간다.
+  const collected: Awaited<ReturnType<typeof collect>> = [];
+  let failedCount = 0;
+  for (const [i, id] of ids.entries()) {
+    const [lo, hi] = SPAN.collect;
+    onProgress({
+      step: 0,
+      pct: lo + ((hi - lo) * i) / ids.length,
+      note: TEXT.source(names.get(id) ?? id, i + 1, ids.length),
+      failed: failedCount,
+    });
+    const res = await collect(run.id, [id]);
+    collected.push(...res);
+    failedCount += res.filter((c) => c.status === "failed").length;
+  }
+  // ② 선별 → 추출 → 고객사 판단 (서버 한 번)
+  onProgress({ step: 1, pct: SPAN.analyze[0], note: "", failed: failedCount });
   await analyze(run.id);
-  // ④ 법령 개정
+  // ③ 법령 개정
+  onProgress({ step: 2, pct: SPAN.law[0], note: "", failed: failedCount });
   const law = await fetchLaw(run.id);
-  // ⑤ 결과 읽기
+  // 결과 읽기
+  onProgress({ step: 3, pct: SPAN.read[0], note: "", failed: failedCount + law.errors.length });
   const failed = [
     ...collected
       .filter((c) => c.status === "failed")
@@ -250,7 +281,57 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
 }
 
 // 맨 위 넓은 상자: 두 칸을 가로로 다 쓰고, 높이는 고객사 카드의 1.5배.
-function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: () => void }) {
+/** 단계 줄 + 진행 막대 (12-08). 누르는 동안 끝난 단계는 ✔, 지금 단계는 ●, 남은 단계는 흐리게. */
+function ProgressSteps({ progress, done }: { progress: Progress | null; done: boolean }) {
+  const at = progress?.step ?? (done ? TEXT.steps.length : -1);
+  return (
+    <InnerBox style={{ display: "grid", gap: space.xs }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: space.sm, alignItems: "center" }}>
+        {TEXT.steps.map((step, i) => {
+          const fin = i < at;
+          const now = i === at;
+          return (
+            <span key={step} style={{ display: "inline-flex", alignItems: "center", gap: space.xs }}>
+              {i > 0 && <span style={{ color: fin || now ? color.primary : color.muted }}>→</span>}
+              <span
+                style={{
+                  padding: "1px 8px",
+                  borderRadius: 6,
+                  background: now ? color.primarySoft : color.surface,
+                  border: `1px solid ${now ? color.primary : color.border}`,
+                  color: fin ? color.success : now ? color.primary : progress ? color.muted : color.text,
+                  fontWeight: now ? 700 : 400,
+                }}
+              >
+                <small>{fin ? `✔ ${step}` : now ? `● ${step}` : step}</small>
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      {progress && (
+        <>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress.pct)}
+            style={{ height: 8, borderRadius: 4, background: color.border, overflow: "hidden" }}
+          >
+            <div style={{ width: `${progress.pct}%`, height: "100%", background: color.primary, transition: "width .4s ease" }} />
+          </div>
+          <small style={{ color: color.muted }}>
+            {Math.round(progress.pct)}% · {TEXT.stepNow[progress.step]}
+            {progress.note}
+            {progress.failed > 0 && <span style={{ color: color.warning }}> · {TEXT.failedSoFar(progress.failed)}</span>}
+          </small>
+        </>
+      )}
+    </InnerBox>
+  );
+}
+
+function SelectBox({ run, view, onRun, progress }: { run: Run | null; view: View; onRun: () => void; progress: Progress | null }) {
   const done = view.kind === "ok";
   // 표기는 월~금(서버 shown_*), 실제 수집은 토~금 (12/7 KHW 금요일 마감, core/period.py)
   const footer = [
@@ -269,26 +350,10 @@ function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: (
       style={{ gridColumn: "1 / -1", minHeight: CARD_HEIGHT * 1.5 }}
     >
       <p style={{ margin: 0, color: color.muted }}>{TEXT.selectDesc}</p>
-      <InnerBox style={{ display: "flex", flexWrap: "wrap", gap: space.sm, alignItems: "center" }}>
-        {TEXT.steps.map((step, i) => (
-          <span key={step} style={{ display: "inline-flex", alignItems: "center", gap: space.xs }}>
-            {i > 0 && <span style={{ color: color.muted }}>→</span>}
-            <span
-              style={{
-                padding: "1px 8px",
-                borderRadius: 6,
-                background: color.surface,
-                border: `1px solid ${color.border}`,
-                color: done ? color.success : color.text,
-              }}
-            >
-              <small>{done ? `✔ ${step}` : step}</small>
-            </span>
-          </span>
-        ))}
-      </InnerBox>
+      <ProgressSteps progress={progress} done={done} />
       {view.kind === "ok" && view.data.sources.length > 0 && <SourceStatus rows={view.data.sources} compact />}
-      {view.kind === "loading" && <Loading />}
+      {/* 수집·분석 중에는 진행 막대가 대신한다. 저장된 결과를 읽을 때만 기본 로딩 */}
+      {view.kind === "loading" && !progress && <Loading />}
       {view.kind === "error" && <ErrorState message={view.message} onRetry={onRun} />}
       {view.kind === "ok" && view.data.failed.length > 0 && (
         <ErrorState message={`${TEXT.failedSources}: ${view.data.failed.join(", ")}`} />
@@ -318,6 +383,7 @@ export default function CollectPage() {
   const noRun = current.kind === "none";
   const [run, setRun] = useState<Run | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
+  const [progress, setProgress] = useState<Progress | null>(null); // 수집·분석 진행 막대 (12-08)
   const [customers, setCustomers] = useState<CustomerSetting[]>([]);
   const [detailsKey, setDetailsKey] = useState(0);
   const [summaries, setSummaries] = useState<Record<string, AiSummary>>({});
@@ -370,8 +436,9 @@ export default function CollectPage() {
 
   async function onRun() {
     setView({ kind: "loading" });
+    setProgress({ step: 0, pct: 0, note: "", failed: 0 });
     try {
-      const res = await runAll(run);
+      const res = await runAll(run, setProgress);
       setRun(res.run);
       void reloadStatus(); // 단계 바·현황 숫자도 새로
       setCustomers(res.data.customers);
@@ -380,6 +447,8 @@ export default function CollectPage() {
       void loadSummaries(res.run.id);
     } catch (e) {
       setView({ kind: "error", message: errorText(e) });
+    } finally {
+      setProgress(null); // 끝나면 막대는 사라지고 단계는 모두 ✔ (오류면 오류 상자)
     }
   }
 
@@ -423,7 +492,7 @@ export default function CollectPage() {
         <CustomerPopupGate onChanged={() => void customersChanged()} />
       </Suspense>
       <div style={GRID}>
-        <SelectBox run={run} view={view} onRun={onRun} />
+        <SelectBox run={run} view={view} onRun={onRun} progress={progress} />
         <CustomerCard data={data} customers={customers} onOpen={() => setPopup("customers")} />
         <ReviewCard data={data} run={run} onOpen={() => setPopup("review")} />
       </div>
