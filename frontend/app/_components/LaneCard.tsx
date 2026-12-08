@@ -41,6 +41,8 @@ export function LaneCard({ group, status }: { group: StepGroup; status: RunStatu
         </span>
       </h2>
       <p style={{ margin: "0 0 16px", fontSize: 24, fontWeight: 800, color: nowColor, letterSpacing: "-0.02em" }}>{nowText}</p>
+      {/* 12/8 KHW: 단계가 하나뿐인 칸(자료 선별·고객사 매칭)은 단계 점을 그리지 않는다. "지금: …" 한 줄로 충분 */}
+      {stepsOf(group).length > 1 && (
       <ul style={{ display: "flex", flexWrap: "wrap", gap: 10, listStyle: "none", margin: 0, padding: 0 }}>
         {stepsOf(group).map((def) => {
           const st = byKey.get(def.key)?.state ?? "waiting";
@@ -75,6 +77,7 @@ export function LaneCard({ group, status }: { group: StepGroup; status: RunStatu
           );
         })}
       </ul>
+      )}
       {group === "b1" && status.counts.collect_failed > 0 && (
         <p style={{ margin: "14px 0 0", color: color.danger, fontSize: 14 }}>
           ✖ <Link href="/collect/">{TEXT.failed(status.counts.collect_failed)}</Link>

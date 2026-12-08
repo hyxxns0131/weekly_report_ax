@@ -2,10 +2,6 @@
 import { apiFetch } from "../client";
 import type { CollectResult, ItemRow, SourceStatus, UploadRequest } from "../../types/b1";
 
-// 오늘 수집하면 쓸 보고 기간 (규칙은 backend core/period.py 한 곳)
-export const getTodayPeriod = () =>
-  apiFetch<{ period_start: string; period_end: string; week_label: string }>("/b1/collect/period/today");
-
 export const upload = (runId: number, body: UploadRequest) =>
   apiFetch<CollectResult>(`/b1/runs/${runId}/upload`, { method: "POST", body: JSON.stringify(body) });
 

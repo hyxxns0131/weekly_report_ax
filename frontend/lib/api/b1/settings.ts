@@ -19,9 +19,6 @@ export const getManualStatus = () => apiFetch<CustomerStoreStatus>(`${MANUAL}/st
 export const syncManualCustomers = () => apiFetch<CustomerStoreStatus>(`${MANUAL}/sync`, { method: "POST" });
 
 /** [키워드 추가] 팝업: 그 고객사 등록에 키워드를 더한다 (없으면 새로 만든다) */
-export const addCustomerWords = (body: ManualCustomerInput) =>
-  apiFetch<CustomerSetting>(`${MANUAL}/words`, { method: "POST", body: JSON.stringify(body) });
-
 export const addManualCustomer =(body: ManualCustomerInput) =>
   apiFetch<CustomerSetting>(MANUAL, { method: "POST", body: JSON.stringify(body) });
 

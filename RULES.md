@@ -161,7 +161,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | 경로 | 주인 | 비고 |
 |---|---|---|
 | `frontend/app/page.tsx` (이번 주 현황), `app/login/` (로그인), `app/connections/` (연결 설정) | KHS | |
-| `frontend/app/collect/`, `customers/`, `law/`, `settings/` | LSH | `_components/`에 기능별 부품 파일 (예: `UploadPanel.tsx`, `ClassifyTable.tsx`) |
+| `frontend/app/collect/`, `settings/` | LSH | `_components/`에 기능별 부품 파일 (예: `UploadPanel.tsx`, `ReviewBoard.tsx`). 12/8 `customers/`·`law/` 화면은 `collect/`로 합쳐 지움 |
 | `frontend/app/drafts/`, `evaluate/` | KHW | 같음 (예: `ReportPreview.tsx`, `DraftEditor.tsx`, `SendPanel.tsx`) |
 | `frontend/components/ui/` | KHS | 변경 요청. 바꿀 때는 LSH·KHW 둘 다 리뷰어로 (모든 화면에 영향). 단계 바(`StepBar.tsx`·`steps.ts`)와 알림(`NoticeBell.tsx`·`NoticePopup.tsx`)도 여기 |
 | `frontend/lib/api/client.ts`, `core.ts`, `lib/types/core.ts` | KHS | `types/core.ts`는 `schema.py`와 같게 |
