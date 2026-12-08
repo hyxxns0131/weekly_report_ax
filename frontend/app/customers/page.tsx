@@ -77,7 +77,7 @@ function Body({ run }: { run: Run }) {
           </select>{" "}
           <select value={addCust} onChange={(e) => setAddCust(e.target.value)}>
             <option value="">고객사 선택</option>
-            {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.display_name} ({c.customer_id})</option>)}
+            {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.display_name}</option>)}
           </select>{" "}
           <button type="button" disabled={!addItem || !addCust} onClick={async () => { await setMatch(addItem, addCust, true); await load(); }}>
             추가
