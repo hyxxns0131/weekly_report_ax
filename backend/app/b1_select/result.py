@@ -50,21 +50,21 @@ def _day(v: date | str) -> date:
 
 
 def in_period(law: LawChange, start: date | str, end: date | str) -> bool:
-    """실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
-    eff = law.effective_at
-    return eff is None or _day(start) <= eff <= _day(end)
-
-
-def confirmed(law: LawChange) -> bool:
-    """담당자가 요지를 확인([확인] 또는 [수정] 후 저장)했는지. final_summary가 있으면 확인."""
-    return bool(law.final_summary and law.final_summary.strip())
+    """이번 주 새 법령인가 (12-08 기업 미팅: 공포·고시일 기준, law/new_in_force.py).
+    공포일이 없으면 시행일, 둘 다 없으면 이번 주로 본다. 아니면 재안내 후보(곧 시행)다.
+    실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
+    d = law.promulgated_at or law.effective_at
+    return d is None or _day(start) <= d <= _day(end)
 
 
 def build(run_id: int) -> WeeklySelection:
     run = local_db.get_run(run_id)
     if run is None:
         raise KeyError(run_id)
+    from app.b1_select.law import customers as law_customers  # law.customers가 이 파일을 읽는다
+
     matches = repo.list_matches(run_id)
+    customers = law_customers.load_customers()
     items = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
@@ -92,8 +92,10 @@ def build(run_id: int) -> WeeklySelection:
                     "ai_summary": tidy_excerpt(law.ai_summary),  # 예전에 저장된 발췌도 정리
                 }
             )
+            # 기간 안 + 관련 고객사 있음 (12-08: 법령도 고객사로 판정, law/customers.py)
             for law in notices.live_laws(run_id)
-            if in_period(law, run.period_start, run.period_end) and confirmed(law)
+            if in_period(law, run.period_start, run.period_end)
+            and law_customers.state(run_id, law, customers) == Label.relevant
         ],
     )
 
@@ -104,22 +106,26 @@ def review_left(run_id: int) -> int:
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
         if notices.in_law_section(raw):
-            continue  # 법령 묶음에서 [확인]으로 정한다
+            continue  # 법령 묶음에서 고객사로 정한다
         if sel is not None and (sel.final_label or sel.ai_label) == Label.review_needed:
             n += 1
     return n
 
 
 def laws_unconfirmed(run_id: int) -> int:
-    """보고 기간 안인데 담당자가 아직 [확인]·[수정]하지 않은 법령 수 (12-03 KHW 변경 요청).
-    확인 전 법령은 메일 탭에서 빠지므로, 말없이 빠지지 않게 검토 필요처럼 막는다."""
+    """보고 기간 안인데 고객사가 AI 후보(△)뿐인 법령 수 (12-03 KHW 요청, 12-08 고객사 기준으로).
+    말없이 메일에서 빠지지 않게 검토 필요처럼 막는다. 관련 고객사가 없는 법령은 막지 않는다."""
+    from app.b1_select.law import customers as law_customers
+
     run = local_db.get_run(run_id)
     if run is None:
         return 0
+    customers = law_customers.load_customers()
     return sum(
         1
         for law in notices.live_laws(run_id)
-        if in_period(law, run.period_start, run.period_end) and not confirmed(law)
+        if in_period(law, run.period_start, run.period_end)
+        and law_customers.state(run_id, law, customers) == Label.review_needed
     )
 
 
@@ -129,10 +135,11 @@ def review_left_message(n: int, laws: int = 0) -> str:
     if n:
         parts.append(f"자료 선별에 '검토 필요' {n}건")
     if laws:
-        parts.append(f"법령 {laws}건 확인 전")
+        parts.append(f"법령 {laws}건 고객사 확인 전")
     return (
         f"{' · '.join(parts)}이 남아 있습니다. "
-        "검토 필요는 관련/무관으로 정하고, 법령은 [확인] 또는 [수정]한 뒤에 메일 탭으로 넘어갑니다."
+        "검토 필요는 관련/무관으로 정하고, 법령은 △ 고객사 후보를 넣거나 제외한 뒤에 "
+        "메일 탭으로 넘어갑니다."
     )
 
 

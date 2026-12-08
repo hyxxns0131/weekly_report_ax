@@ -8,6 +8,9 @@
 - 드라이브 원문 보관(drive_raw.FOLDER_ENV = DRIVE_REPORTS_FOLDER_ID)은 빈 값으로 꺼 둔다.
 - 고객사는 드라이브(DRIVE_CUSTOMERS_FOLDER_ID)를 끄고 가상 샘플만 쓴다.
 - 화면 입력 화주 파일은 테스트마다 빈 임시 파일이다.
+- data/ 폴더(DATA_DIR: 법령 고객사·재안내·법령 기록·요약 파일)도 테스트마다 임시 폴더다.
+  실제 data/ 파일을 읽거나 쓰지 않는다
+  (12-08: 테스트 기록이 실제 법령 고객사 파일에 섞인 일이 있었다).
 API 모드를 시험하는 테스트는 이 위에 monkeypatch로 다시 바꾼다.
 """
 
@@ -20,6 +23,7 @@ from app.b1_select.collect import api_client, drive_raw, web
 from app.b1_select.collect import service as collect_service
 from app.b1_select.law import service as law_service
 from app.b1_select.match import customers, manual_customers
+from app.core.config import get_settings
 from app.core.storage import public_db
 
 API_SOURCES = [
@@ -49,6 +53,8 @@ def demo_mode_and_no_network(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "")
     monkeypatch.setenv(drive_raw.FOLDER_ENV, "")  # 드라이브 원문 보관 꺼 둠
     monkeypatch.setenv(customers.FOLDER_ENV, "")  # 고객사는 가상 샘플로
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
     monkeypatch.setattr(collect_service, "source_config", demo_sources)
     monkeypatch.setattr(law_service, "law_source", lambda: {**law(), "mode": "demo"})
     monkeypatch.setattr(web, "get", blocked)

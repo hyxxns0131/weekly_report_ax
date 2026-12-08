@@ -40,12 +40,14 @@ def test_law_customers_ai_staff_and_mail(
     assert a["ai_matched"] and a["confidence"] == "medium" and a["final_matched"] is None
     assert a["customer_name"] == "A사"
 
-    # 확인 전 법령은 메일로 안 감 → 목록에 없음
+    # AI 후보(△)뿐이면 검토 필요 → 메일로 안 감 (12-08: 요지 확인이 아니라 고객사로 정함)
     assert client.get(f"{base}/customers", headers=h).json() == {}
 
-    # 요지 [확인] → 메일로 가는 법령, AI 후보 고객사 포함
-    client.patch("/api/b1/law/law:w1", json={"final_summary": "확인한 요지"}, headers=h)
-    assert "C001" in client.get(f"{base}/customers", headers=h).json()["law:w1"]
+    # 후보를 [✔ 넣기] → 관련 → 메일로 가는 법령
+    client.put(
+        f"{base}/law:w1/customers", json={"customer_ids": ["C001"], "matched": True}, headers=h
+    )
+    assert client.get(f"{base}/customers", headers=h).json()["law:w1"] == ["C001"]
 
     # 담당자 [제외] → 빠짐, 다른 고객사 [+ 추가] → 들어감
     client.put(
