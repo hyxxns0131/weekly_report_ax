@@ -3,6 +3,8 @@
 // - [복사]: 메일 HTML(표·"출처" 글자 링크) + 일반 글을 함께 복사한다. Gmail 새 메일에 붙이면 표·링크가 그대로 들어간다.
 // - [메일 모양 보기]: 같은 HTML을 실제 메일처럼 아래에 보여 준다.
 // HTML은 서버(send/mail_html.py)가 만든다. 본문에 있는 글을 그대로 보내므로 저장 전 고친 글도 반영된다.
+// 12/8 KHW: ② 메일 확인·승인 화면은 위쪽 버튼 줄에서 copyMail·copyResultText를 쓰고,
+//   메일 모양은 아래로 펼치지 않고 본문 칸 자리에 MailPreview로 바꿔 끼운다 (스크롤이 길어지지 않게).
 import { useEffect, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { getDraftHtml } from "../../../lib/api/b2/drafts";
@@ -66,7 +68,7 @@ async function copyPlain(text: string): Promise<boolean> {
 }
 
 /** 표·링크째 복사. 결과: "html"(표·링크째) / "text"(글자만) / "fail". */
-async function copyMail(draftId: number, body: string): Promise<"html" | "text" | "fail"> {
+export async function copyMail(draftId: number, body: string): Promise<"html" | "text" | "fail"> {
   let html: string;
   try {
     html = (await getDraftHtml(draftId, body)).html;
@@ -88,6 +90,45 @@ async function copyMail(draftId: number, body: string): Promise<"html" | "text" 
   }
   if (copyHtmlBySelection(html)) return "html";
   return (await copyPlain(body)) ? "text" : "fail";
+}
+
+/** 복사 결과 안내 문구 */
+export function copyResultText(r: "html" | "text" | "fail"): string {
+  return r === "html" ? TEXT.copied : r === "text" ? TEXT.copiedText : TEXT.copyFailed;
+}
+
+/** 메일 모양 (본문 칸과 같은 자리·같은 높이). 글을 고치면 잠깐 멈춘 뒤 다시 만든다. */
+export function MailPreview({ draftId, body, height }: { draftId: number; body: string; height: number }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      getDraftHtml(draftId, body)
+        .then((r) => {
+          if (!alive) return;
+          setHtml(r.html);
+          setError(null);
+        })
+        .catch((e: unknown) => {
+          if (alive) setError(`${TEXT.previewFailed}: ${e instanceof Error ? e.message : ""}`);
+        });
+    }, 300);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [draftId, body]);
+  const srcDoc = html ? html.replace("<head>", '<head><base target="_blank">') : "";
+  const box = { width: "100%", height, boxSizing: "border-box", border: `1px solid ${color.border}`, borderRadius: 10, background: "#fff" } as const;
+  if (error) return <div style={{ ...box, padding: 10, color: color.danger }}>{error}</div>;
+  if (!html) return <div style={{ ...box, padding: 10, color: color.muted }}>{TEXT.loading}</div>;
+  return (
+    <div>
+      <iframe title={TEXT.show} srcDoc={srcDoc} sandbox="allow-popups allow-popups-to-escape-sandbox" style={box} />
+      <p style={{ margin: "4px 0 0", fontSize: 12, color: color.muted }}>{TEXT.previewNote}</p>
+    </div>
+  );
 }
 
 export function MailCopyBar({ draftId, body }: { draftId: number; body: string }) {
@@ -124,7 +165,7 @@ export function MailCopyBar({ draftId, body }: { draftId: number; body: string }
 
   async function onCopy() {
     const r = await copyMail(draftId, body);
-    setMsg(r === "html" ? TEXT.copied : r === "text" ? TEXT.copiedText : TEXT.copyFailed);
+    setMsg(copyResultText(r));
   }
 
   // 출처 링크는 미리보기 안이 아니라 새 창으로 연다

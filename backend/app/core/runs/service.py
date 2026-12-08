@@ -66,21 +66,16 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
         # 고객사 판단·법령 정리 단계는 12/8 자료 선별(/collect/) 한 화면으로 합쳤다 (LSH 요청,
         # KHW 승인). 고객사·법령 확인은 b1 result.py 잠금(검토 필요 0 + 법령 [확인])이 맡는다.
         ("report", "b2", "보고서 조립", c.report_done, "조립됨" if c.report_done else ""),
+        # 12/8 KHW: 예전 '메일 초안'과 '승인·복사'를 '메일 확인·승인' 하나로 합쳤다.
+        # 메일을 모두 승인(또는 발송)하면 끝. 경고가 남으면 경고를 먼저 보여 준다.
         (
             "draft",
             "b2",
-            "메일 초안",
-            c.drafts > 0 and c.draft_warnings == 0,
-            f"경고 {c.draft_warnings}건"
-            if c.draft_warnings
-            else (f"{c.drafts}통" if c.drafts else ""),
-        ),
-        (
-            "send",
-            "b2",
-            "승인·복사",
+            "메일 확인·승인",
             total_mail > 0 and done_mail == total_mail,
-            f"승인 {done_mail}/{total_mail}" if total_mail else "",
+            f"경고 {c.draft_warnings}건 · 승인 {done_mail}/{total_mail}"
+            if c.draft_warnings
+            else (f"승인 {done_mail}/{total_mail}" if total_mail else ""),
         ),
         # 검증(evaluate)은 12/3 KHW 결정으로 단계에서 뺐다 (화면 /evaluate/는 개발용으로 남김)
     ]
@@ -121,7 +116,7 @@ def _todos(c: RunCounts, mails: list[RunMail]) -> list[Todo]:
             key="approval_waiting",
             text=f"승인 기다리는 메일 {c.approval_waiting}통",
             count=c.approval_waiting,
-            href="/drafts/?step=send",
+            href="/drafts/?step=draft",
             group="b2",
             mails=[m for m in mails if m.status == "draft"],
         ),
