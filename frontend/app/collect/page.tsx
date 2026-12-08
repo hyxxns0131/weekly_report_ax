@@ -239,7 +239,11 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
 // 맨 위 넓은 상자: 두 칸을 가로로 다 쓰고, 높이는 고객사 카드의 1.5배.
 function SelectBox({ run, view, onRun }: { run: Run | null; view: View; onRun: () => void }) {
   const done = view.kind === "ok";
-  const footer = [run ? `${run.week_label} (${run.period_start} ~ ${run.period_end})` : TEXT.notRun, done ? TEXT.aiNote : ""]
+  // 표기는 월~금(서버 shown_*), 실제 수집은 토~금 (12/7 KHW 금요일 마감, core/period.py)
+  const footer = [
+    run ? `${run.week_label} (${run.shown_start} ~ ${run.shown_end} · 수집 ${run.period_start} ~ ${run.period_end})` : TEXT.notRun,
+    done ? TEXT.aiNote : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
