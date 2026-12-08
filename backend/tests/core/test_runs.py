@@ -234,3 +234,26 @@ def test_empty_fields_count_only_relevant_and_fields_of_that_kind(
     add(3, Label.relevant, Category.policy_news)  # 법령·정책 소식: 세지 않음
     add(4, Label.irrelevant, Category.unfit)  # 무관: 세지 않음
     assert local_db.run_counts(run_id).empty_fields == 1
+
+
+def test_law_counts_split_in_period_and_reannounce(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """법령 개정은 기간 안 시행(시행일 없음 포함)과 기간 밖(재안내 후보)을 나눠 센다 (12/8)."""
+    run = client.post(
+        "/api/core/runs", json={"reference_date": "2026-11-25"}, headers=auth_headers
+    ).json()
+    with local_db.connect() as conn:
+        for law_id, eff in (
+            ("law:in", run["period_end"][:10]),
+            ("law:none", None),
+            ("law:old1", "2026-11-13"),
+            ("law:old2", "2026-11-06"),
+        ):
+            conn.execute(
+                "INSERT INTO law_change_work (id, run_id, law_name, change_type, effective_at)"
+                " VALUES (?, ?, '가상 고시', '일부개정', ?)",
+                (law_id, run["id"], eff),
+            )
+    c = client.get(f"/api/core/runs/{run['id']}/status", headers=auth_headers).json()["counts"]
+    assert (c["laws"], c["laws_in"], c["laws_out"]) == (4, 2, 2)
