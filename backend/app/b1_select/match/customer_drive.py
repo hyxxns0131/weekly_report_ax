@@ -19,6 +19,7 @@ MIME = "application/json"
 class DriveResult(BaseModel):
     ok: bool
     message: str = ""
+    last_id: int = 0  # 지금까지 쓴 가장 큰 화주 번호 (지운 번호를 다시 쓰지 않게, 12-08)
 
 
 def _errors() -> tuple[type[Exception], ...]:
@@ -42,13 +43,16 @@ def pull(folder_id: str) -> tuple[list[dict[str, Any]] | None, DriveResult]:
     except ValueError:
         return None, DriveResult(ok=False, message=f"드라이브 {FILE_NAME} 형식 오류")
     rows = data.get("customers", []) if isinstance(data, dict) else []
-    return rows, DriveResult(ok=True, message="드라이브에서 읽음")
+    last = data.get("last_id", 0) if isinstance(data, dict) else 0
+    return rows, DriveResult(
+        ok=True, message="드라이브에서 읽음", last_id=last if isinstance(last, int) else 0
+    )
 
 
-def push(folder_id: str, rows: list[dict[str, Any]]) -> DriveResult:
+def push(folder_id: str, rows: list[dict[str, Any]], last_id: int = 0) -> DriveResult:
     from app.core.storage import drive
 
-    body = json.dumps({"customers": rows}, ensure_ascii=False, indent=2) + "\n"
+    body = json.dumps({"last_id": last_id, "customers": rows}, ensure_ascii=False, indent=2) + "\n"
     try:
         drive.upload_file(folder_id, FILE_NAME, body, MIME, replace=True)
     except _errors() as e:

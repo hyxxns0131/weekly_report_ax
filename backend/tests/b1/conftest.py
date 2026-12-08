@@ -5,7 +5,7 @@
 - 출처 API 주소·키를 모두 빈 값으로 둔다 (.env에 실제 키가 있어도 테스트는 쓰지 않는다.
   빈 값으로 "넣어 두어야" core/config.py의 load_dotenv가 .env 값으로 덮지 않는다),
 - HTTP 요청(collect/web.get)은 "연결 실패", Supabase 쓰기는 "키 없음"으로 둔다.
-- 드라이브 원문 보관(DRIVE_RAW_FOLDER_ID)은 빈 값으로 꺼 둔다.
+- 드라이브 원문 보관(drive_raw.FOLDER_ENV = DRIVE_REPORTS_FOLDER_ID)은 빈 값으로 꺼 둔다.
 - 고객사는 드라이브(DRIVE_CUSTOMERS_FOLDER_ID)를 끄고 가상 샘플만 쓴다.
 - 화면 입력 화주 파일은 테스트마다 빈 임시 파일이다.
 API 모드를 시험하는 테스트는 이 위에 monkeypatch로 다시 바꾼다.

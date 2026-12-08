@@ -1,9 +1,11 @@
 """B1-11·B1-15 화면 입력 화주 + 품목 (2026-12 기업 피드백). 화주는 모두 가상(A사·B사)."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.b1_select.match import manual_customers, service
+from app.b1_select.match import customer_drive, manual_customers, service
 from app.b1_select.match.customers import Customer, load_customers
 from app.b1_select.match.manual_customers import ManualInput, parse_products
 from app.core.schema import Confidence, ExtractedInfo, MatchRule
@@ -84,6 +86,51 @@ def test_store_add_update_delete() -> None:
     assert [c.customer_id for c in manual_customers.load()] == ["M001"]
     with pytest.raises(manual_customers.ManualError):
         manual_customers.add(ManualInput(display_name="", products="주류"))
+
+
+def test_deleted_id_is_never_reused() -> None:
+    """지운 화주 번호를 새 화주에게 다시 주지 않는다 (12-08): 지난 기록이 ID로만 남아 있어서."""
+    manual_customers.add(ManualInput(display_name="A사", products="주류"))
+    manual_customers.add(ManualInput(display_name="B사", products="냉동새우"))
+    manual_customers.delete("M002")  # 가장 큰 번호를 지워도
+    c = manual_customers.add(ManualInput(display_name="C사", products="과자"))
+    assert c.customer_id == "M003"
+    manual_customers.delete("M003")
+    manual_customers.delete("M001")  # 다 지워도
+    assert manual_customers.add(ManualInput(display_name="D사", products="과자")).customer_id == (
+        "M004"
+    )
+
+
+def test_old_file_without_last_id() -> None:
+    """번호 기록이 없던 예전 파일도: 지우는 순간 그 번호를 기록한다."""
+    p = manual_customers.store_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    row = {"customer_id": "M005", "display_name": "A사", "products": "주류"}
+    p.write_text(json.dumps({"customers": [row]}), encoding="utf-8")
+    manual_customers.delete("M005")
+    assert manual_customers.add(ManualInput(display_name="B사", products="과자")).customer_id == (
+        "M006"
+    )
+
+
+def test_drive_last_id_kept_on_pull(monkeypatch: pytest.MonkeyPatch) -> None:
+    """다른 PC가 드라이브에 남긴 마지막 번호도 따른다."""
+    monkeypatch.setattr(manual_customers, "folder_id", lambda: "virtual-folder")
+    pushed: list[int] = []
+    monkeypatch.setattr(
+        customer_drive,
+        "pull",
+        lambda fid: ([], customer_drive.DriveResult(ok=True, last_id=7)),
+    )
+    monkeypatch.setattr(
+        customer_drive,
+        "push",
+        lambda fid, rows, last_id=0: pushed.append(last_id) or customer_drive.DriveResult(ok=True),
+    )
+    manual_customers.refresh(force=True)
+    c = manual_customers.add(ManualInput(display_name="A사", products="주류"))
+    assert c.customer_id == "M008" and pushed[-1] == 8
 
 
 def test_manual_customer_api(client: TestClient, auth_headers: dict[str, str]) -> None:

@@ -2,7 +2,8 @@
 
 출처 → (공식 API | 게시판 화면 읽기: mode=auto | 수동 업로드 | 더미: mode=demo) → RawItem
      → 로컬 DB(raw_item·collect_log)
-     └ API에서 온 것만 서버 DB(Supabase pub_source_item)와 구글 드라이브(DRIVE_RAW_FOLDER_ID)
+     ├ API에서 온 것만 서버 DB(Supabase pub_source_item)
+     └ API + 화면 읽기 모두 구글 드라이브 보고서 보관 폴더/주 폴더/수집 원문 (12-08, drive_raw.py)
 로컬 DB에 들어간 원문은 그대로 선별(B1-08) → 추출(B1-09) → 고객사 판단(B1-11)으로 이어진다.
 화면 읽기는 API가 없는 게시판만 한다(정보마루 impfood_site.py, 식약처 mfds_board.py,
 경인청 뉴스레터).
@@ -120,10 +121,14 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
             result = collector(run_id, start, end, s)
         except Exception as e:  # noqa: BLE001 - 한 출처 실패가 전체를 멈추지 않게
             result = CollectResult(source=sid, status="failed", message=f"수집 실패: {e}")
-        if result.status == "ok" and result.items and api_client.uses_api(sid, s):
+        if result.status == "ok" and result.items and s.get("mode") != "demo":
+            result = keep_in_period(result, start, end)  # 기간 밖은 드라이브에도 올리지 않는다
             notes = (
-                server_db.save(result.items),
-                drive_raw.save(run.week_label, sid, result.items),
+                # Supabase는 공식 API 자료만, 드라이브는 게시판 화면 읽기까지 (12-08)
+                server_db.save(result.items)
+                if result.items and api_client.uses_api(sid, s)
+                else "",
+                drive_raw.save(end, sid, result.items),
             )
             result.message = " · ".join(m for m in (result.message, *notes) if m)
         results.append(save(run_id, result, (start, end)))

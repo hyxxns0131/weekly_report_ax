@@ -143,13 +143,30 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _push(rows: list[dict[str, Any]]) -> None:
+def _num(customer_id: str) -> int:
+    rest = customer_id[len(ID_PREFIX) :] if customer_id.startswith(ID_PREFIX) else ""
+    return int(rest) if rest.isdigit() else 0
+
+
+def last_id(rows: list[dict[str, Any]], *recorded: Any) -> int:
+    """지금까지 쓴 가장 큰 화주 번호 (12-08).
+
+    지운 화주의 번호를 새 화주에게 다시 주면, ID로만 저장된 지난 주차 판단·법령 고객사·메일 초안이
+    다른 고객사 이름으로 보인다. 그래서 남아 있는 번호와 기록해 둔 번호 중 큰 쪽을 쓴다.
+    """
+    nums = [_num(str(r.get("customer_id", ""))) for r in rows]
+    nums += [x for x in recorded if isinstance(x, int)]
+    return max(nums, default=0)
+
+
+def _push(rows: list[dict[str, Any]], used: int = 0) -> None:
+    last = last_id(rows, _state().get("last_id", 0), used)
     fid = folder_id()
     if not fid:
-        _save_state(rows, pending=False, message=LOCAL_ONLY)
+        _save_state(rows, pending=False, message=LOCAL_ONLY, last_id=last)
         return
-    res = customer_drive.push(fid, rows)
-    meta: dict[str, Any] = {"pending": not res.ok, "message": res.message}
+    res = customer_drive.push(fid, rows, last)
+    meta: dict[str, Any] = {"pending": not res.ok, "message": res.message, "last_id": last}
     if res.ok:
         meta["synced_at"] = _now()
     _save_state(rows, **meta)
@@ -176,7 +193,8 @@ def refresh(force: bool = False) -> None:
         else:
             _save_state(local, pending=False, message=res.message)
     else:
-        _save_state(rows, pending=False, message=res.message, synced_at=_now())
+        last = last_id(rows, st.get("last_id", 0), res.last_id)
+        _save_state(rows, pending=False, message=res.message, synced_at=_now(), last_id=last)
 
 
 def _read() -> list[ManualCustomer]:
@@ -184,8 +202,8 @@ def _read() -> list[ManualCustomer]:
     return [ManualCustomer.model_validate(r) for r in _state().get("customers", [])]
 
 
-def _write(rows: list[ManualCustomer]) -> None:
-    _push([r.model_dump(mode="json") for r in rows])
+def _write(rows: list[ManualCustomer], used: int = 0) -> None:
+    _push([r.model_dump(mode="json") for r in rows], used)
 
 
 def status() -> StoreStatus:
@@ -293,11 +311,10 @@ def add_words(body: ManualInput) -> Customer:
 def add(body: ManualInput) -> Customer:
     body = _check(body)
     rows = _read()
-    used = [int(r.customer_id[1:]) for r in rows if r.customer_id[1:].isdigit()]
-    row = ManualCustomer(
-        customer_id=f"{ID_PREFIX}{max(used, default=0) + 1:03d}", **body.model_dump()
-    )
-    _write([*rows, row])
+    # 지운 번호도 다시 쓰지 않는다: 남은 번호와 기록해 둔 마지막 번호 중 큰 쪽 + 1
+    n = last_id([r.model_dump(mode="json") for r in rows], _state().get("last_id", 0)) + 1
+    row = ManualCustomer(customer_id=f"{ID_PREFIX}{n:03d}", **body.model_dump())
+    _write([*rows, row], n)
     return _to_customer(row)
 
 
@@ -317,4 +334,4 @@ def delete(customer_id: str) -> None:
     left = [r for r in rows if r.customer_id != customer_id]
     if len(left) == len(rows):
         raise KeyError(customer_id)
-    _write(left)
+    _write(left, _num(customer_id))  # 지운 번호를 기록해 다음 화주가 다시 받지 않게
