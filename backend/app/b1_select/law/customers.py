@@ -9,16 +9,20 @@
 - 법령도 부적합처럼 고객사로 판정한다 (12-08 사용자 결정, classify/by_customer.label_from):
   ✔ 확정 고객사(담당자 추가)가 있으면 관련, AI 후보(△)만 있으면 검토 필요,
   없으면 "관련 고객사 없음".
+- 12-09: 관련 고객사가 있는데 대상 제품이 '확인 필요'(law/targets.py)면 검토 필요.
+  관련 고객사가 없으면 대상 제품과 상관없이 "관련 고객사 없음".
 - 메일(b2)로 넘기는 것: 기간 안 + 관련, 기간 밖 + [재안내 허용] + 관련인 법령만,
   담당자가 제외하지 않은 고객사(AI 후보 + 담당자 추가). 요지 [확인]은 더 이상 조건이 아니다
   (요지는 담당자 수정본이 있으면 그것, 없으면 AI 요약을 b2가 쓴다).
 """
 
 import json
+import re
 from pathlib import Path
 
 from app.b1_select.classify.by_customer import label_from
-from app.b1_select.law import notices, reannounce
+from app.b1_select.food_type.hierarchy import DEMO_LEVEL, ancestors
+from app.b1_select.law import notices, reannounce, targets
 from app.b1_select.match.customers import Customer, load_customers
 from app.b1_select.match.service import judge
 from app.b1_select.result import in_period
@@ -65,15 +69,44 @@ def set_staff(run_id: int, law_id: str, customer_ids: list[str], matched: bool) 
 
 
 def _text(law: LawChange) -> str:
-    # 담당자가 요지를 고쳐도 후보가 사라지지 않게 AI 요지와 확인한 요지를 둘 다 본다
+    # 담당자가 요지를 고쳐도 후보가 사라지지 않게 AI 요지와 확인한 요지를 둘 다 본다.
+    # 대상 제품(AI 초안·담당자 수정본)도 넣어 고객사 키워드와 맞춘다 (12-09)
+    t = targets.get(law.id)
     parts = [
         law.law_name,
         law.ai_summary,
         law.final_summary,
         law.articles,
         " ".join(law.related_food_types),
+        t.products if t.products != targets.ALL_FOODS else "",
+        t.ai_products if t.ai_products != targets.ALL_FOODS else "",
     ]
     return "\n".join(p for p in parts if p)
+
+
+def _names(products: str) -> list[str]:
+    return [x.strip() for x in re.split(r"[,，、·/]", products) if x.strip()]
+
+
+def products_of(law: LawChange, customer: Customer) -> list[str]:
+    """이 법령에 걸리는 고객사 품목 키워드 (12-09, 카드 '대상 제품: A사 물엿 (당류, 식용유지류)').
+    대상 제품과 같거나, 대상 제품이 그 키워드의 상위 유형이거나, 법령 본문에 그대로 나온 것."""
+    t = targets.get(law.id)
+    wanted = {_squash(n) for n in _names(t.products)} - {_squash(targets.ALL_FOODS)}
+    text = _squash(_text(law))
+    out: list[str] = []
+    for k in customer.keywords:
+        kw = k.food_type
+        if not kw or kw in out:
+            continue
+        ups = {_squash(u) for u, lv in ancestors(kw).items() if lv < DEMO_LEVEL}
+        if _squash(kw) in wanted or ups & wanted or (len(kw) >= 2 and _squash(kw) in text):
+            out.append(kw)
+    return out
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"\s+", "", s)
 
 
 def judge_law(law: LawChange, customers: list[Customer]) -> list[CustomerMatch]:
@@ -110,8 +143,12 @@ def run_matches(run_id: int) -> list[CustomerMatch]:
 
 
 def state(run_id: int, law: LawChange, customers: list[Customer]) -> Label:
-    """관련(확정 고객사 있음) · 검토 필요(AI 후보만) · 무관(관련 고객사 없음)."""
-    return label_from(matches(run_id, law, customers))[0]
+    """관련(확정 고객사 있음) · 검토 필요(AI 후보만, 또는 대상 제품 확인 필요) ·
+    무관(관련 고객사 없음)."""
+    label = label_from(matches(run_id, law, customers))[0]
+    if label == Label.relevant and targets.get(law.id).unclear:
+        return Label.review_needed
+    return label
 
 
 def to_mail(run_id: int, law: LawChange, customers: list[Customer] | None = None) -> bool:

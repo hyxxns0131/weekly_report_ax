@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +27,7 @@ from app.core.config import get_settings
 from app.core.schema import Category, Label, RawItem
 from app.core.storage import repo
 
-PROMPT = "law_summary.v1"
+PROMPT = "law_summary.v2"  # 12-09: 대상 제품·조건 초안 추가
 PROMPT_FILE = Path(__file__).resolve().parents[3] / "prompts" / "b1" / f"{PROMPT}.md"
 NOTICE_SOURCES = {"mfds_notice", "gmail_inbox", "impfood_law_policy"}
 NOTICE_CATEGORIES = {Category.law_change, Category.policy_news}
@@ -36,16 +37,32 @@ NUMBER = re.compile(r"\d[\d.,-]*\d|\d")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
+Scope = Literal["named", "all", "unclear"]
+
+
 class Summary(BaseModel):
     text: str
     by: Literal["ai", "excerpt"]
     prompt_version: str | None = None
     unverified_numbers: list[str] = []
     src: str = ""  # 원문 지문. 바뀌면 다시 만든다
+    # 대상 제품·조건 초안 (12-08 기업 피드백, v2). 원문에 근거가 없으면 unclear("확인 필요")
+    target_scope: Scope = "unclear"
+    target_products: str = ""
+    target_evidence: str = ""  # 판단 근거 원문 문장 (원문에 실제로 있는 것만 남긴다)
+    conditions: str = ""
+
+
+class _Target(BaseModel):
+    scope: Scope = "unclear"
+    products: str = ""
+    evidence: str = ""
 
 
 class _Out(BaseModel):
     summary: str = Field(min_length=1)
+    target: _Target = Field(default_factory=_Target)
+    conditions: str = ""
 
 
 def _file() -> Path:
@@ -122,6 +139,43 @@ def _system() -> str:
     return COMMENT.sub("", PROMPT_FILE.read_text(encoding="utf-8")).strip()
 
 
+def _squash(s: str) -> str:
+    """글자·숫자만 남긴다 (띄어쓰기·「」·문장부호 차이는 보지 않는다)."""
+    return re.sub(r"[\W_]+", "", s)
+
+
+EVIDENCE_MIN = 0.8  # 근거 문장의 80% 이상이 원문에 그대로 이어져 있어야 한다
+
+
+def _quoted(evidence: str, source: str) -> bool:
+    """근거 문장이 원문에 있는가. AI가 '1)'을 '2)'로 옮기는 정도의 차이는 넘어간다 (12-09)."""
+    ev, src = _squash(evidence), _squash(source)
+    if not ev:
+        return False
+    if ev in src:
+        return True
+    m = SequenceMatcher(None, src, ev, autojunk=False).find_longest_match(0, len(src), 0, len(ev))
+    return m.size >= len(ev) * EVIDENCE_MIN
+
+
+def checked_target(t: _Target, source: str) -> _Target:
+    """근거 문장이 원문에 없으면 '확인 필요'(unclear)로 내린다 (AGENTS 0-6).
+    대상 제품도 원문에 나온 말만 남긴다. AI가 기억으로 품목을 채운 경우를 막는다."""
+    if t.scope == "unclear":
+        return _Target()
+    ev = t.evidence.strip()
+    if not _quoted(ev, source):
+        return _Target()
+    if t.scope == "all":
+        return _Target(scope="all", products="식품 전반", evidence=ev)
+    src = _squash(source)
+    names = [x.strip() for x in re.split(r"[,，、·/]", t.products) if x.strip()]
+    kept = [x for x in names if _squash(x) and _squash(x) in src]
+    if not kept:
+        return _Target()
+    return _Target(scope="named", products=", ".join(kept), evidence=ev)
+
+
 def summarize_text(text: str, name_map: dict[str, str]) -> Summary:
     src = _fingerprint(text)
     masked = masking.mask(text, name_map)
@@ -133,14 +187,32 @@ def summarize_text(text: str, name_map: dict[str, str]) -> Summary:
         except llm.AiError:
             break
         summary = masking.unmask(out.summary.strip(), name_map)
+        target = checked_target(
+            _Target(
+                scope=out.target.scope,
+                products=masking.unmask(out.target.products, name_map),
+                evidence=masking.unmask(out.target.evidence, name_map),
+            ),
+            text,
+        )
+        conditions = masking.unmask(out.conditions.strip(), name_map)
         return Summary(
             text=summary,
             by="ai",
             prompt_version=PROMPT,
-            unverified_numbers=unverified(summary, text),
+            unverified_numbers=unverified(f"{summary}\n{conditions}", text),
             src=src,
+            target_scope=target.scope,
+            target_products=target.products,
+            target_evidence=target.evidence,
+            conditions=conditions,
         )
     return Summary(text=excerpt(text), by="excerpt", src=src)
+
+
+def get(item_id: str) -> Summary | None:
+    """저장된 요약 하나 (없으면 None). 법령 판정이 대상 제품을 볼 때 쓴다."""
+    return _load().get(item_id)
 
 
 def cached(run_id: int) -> dict[str, Summary]:
@@ -157,6 +229,8 @@ def build(run_id: int) -> dict[str, Summary]:
         if k not in store
         or store[k].src != _fingerprint(text)
         or (store[k].by == "excerpt" and get_settings().llm_enabled)
+        # 예전 프롬프트(v1)로 만든 요약은 대상 제품·조건이 없어 한 번 다시 만든다
+        or (store[k].by == "ai" and store[k].prompt_version != PROMPT)
     }
     if todo:
         name_map = names()

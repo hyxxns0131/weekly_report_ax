@@ -26,6 +26,14 @@ from app.core.storage import local_db, repo
 MISSING = "확인 필요"
 
 
+def _target(law_id: str) -> dict[str, str | None]:
+    from app.b1_select.law import targets  # 순환 import 피하기
+
+    t = targets.get(law_id)
+    products = None if t.unclear or not t.products else t.products
+    return {"target_products": products, "conditions": t.conditions or None}
+
+
 class ReannounceItem(BaseModel):
     """칸 값은 원문 값 그대로(없으면 None), text는 그 값으로 만든 완성 글.
     메일 탭이 자기 양식(고정 문장 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)으로 다시 쓸 수 있게
@@ -43,6 +51,9 @@ class ReannounceItem(BaseModel):
     ai_summary: str | None  # 확인한 요지가 없을 때 text에 대신 쓴 AI 발췌
     source_url: str | None
     text: str  # 재안내 칸에 넣을 글
+    # 대상 제품·조건 (12-09, law/targets.py): 담당자 수정본 → AI 초안. 확인 필요면 None
+    target_products: str | None = None
+    conditions: str | None = None
 
 
 def _file() -> Path:
@@ -131,6 +142,7 @@ def items(run_id: int) -> list[ReannounceItem]:
             ai_summary=tidy_excerpt(law.ai_summary),
             source_url=law.source_url,
             text=text(run_id, law),
+            **_target(law.id),
         )
         for law in repo.list_law(run_id)
         if law.id in on and out_of_period(run_id, law)

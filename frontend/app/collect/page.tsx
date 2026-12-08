@@ -12,7 +12,7 @@ import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
-import { buildSummaries, fetchLaw, getLaw, getLawMatches, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
+import { buildSummaries, fetchLaw, getLaw, getLawMatches, getLawTargets, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
 import { createRun, getLatestRun } from "../../lib/api/core";
@@ -175,15 +175,16 @@ async function runAll(
 
 // 로컬 DB에 저장된 결과 읽기 (수집·분석은 다시 하지 않는다).
 async function readResults(run: Run, failed: string[]): Promise<OneClickData> {
-  const [items, matches, laws, lawMatches, customers, sources] = await Promise.all([
+  const [items, matches, laws, lawMatches, lawTargets, customers, sources] = await Promise.all([
     getItems(run.id),
     getMatches(run.id),
     getLaw(run.id),
     getLawMatches(run.id).catch(() => []), // 못 읽으면 법령은 모두 '관련 고객사 없음'으로 보인다
+    getLawTargets(run.id).catch(() => ({})),
     getCustomers(),
     getSourceStatus(run.id),
   ]);
-  return { items, matches, laws, lawMatches, customers, failed, sources };
+  return { items, matches, laws, lawMatches, lawTargets, customers, failed, sources };
 }
 
 // 화면을 다시 열었을 때: 이번 실행에 이미 결과가 있으면 그대로 보여 준다.
@@ -398,6 +399,9 @@ export default function CollectPage() {
     setSummarizing(true);
     try {
       setSummaries(await buildSummaries(runId));
+      // 새 요약의 대상 제품으로 법령 판정·고객사 후보가 바뀔 수 있어 같이 다시 읽는다 (12-09)
+      const [lawTargets, lawMatches] = await Promise.all([getLawTargets(runId), getLawMatches(runId)]);
+      setView((v) => (v.kind === "ok" ? { ...v, data: { ...v.data, lawTargets, lawMatches } } : v));
     } catch {
       // 요약 실패는 원문 보기로 대신한다
     } finally {
