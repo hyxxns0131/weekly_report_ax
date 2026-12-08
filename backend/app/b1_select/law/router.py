@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.law import ai_summary, reannounce, service
+from app.b1_select.law import ai_summary, notices, reannounce, service
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
 from app.b1_select.match.customers import names
@@ -106,7 +106,7 @@ def list_law(run_id: int) -> list[LawChange]:
                 "ai_summary": tidy_excerpt(law.ai_summary),
             }
         )
-        for law in repo.list_law(run_id)
+        for law in notices.live_laws(run_id)
     ]
 
 
