@@ -374,9 +374,7 @@ weekly_report/
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
-│  │  ├─ collect/      page.tsx  _components/   LSH  수집·선별 (B1-01~09)
-│  │  ├─ customers/    page.tsx  _components/   LSH  고객사 판단 (B1-11)
-│  │  ├─ law/          page.tsx  _components/   LSH  법령 개정 (B1-12~14)
+│  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
 │  │  ├─ settings/     page.tsx  _components/   LSH  설정 (B1-15)
 │  │  ├─ drafts/       page.tsx  _components/   KHW  보고서·메일 (B2-01~05)
 │  │  └─ evaluate/     page.tsx  _components/   KHW  검증 (B2-06)
@@ -408,8 +406,8 @@ weekly_report/
 | B1-08 | `b1_select/classify/` | `tests/b1/classify/` | `app/collect/` | `lib/api/b1/classify.ts` |
 | B1-09 | `b1_select/extract/` | `tests/b1/extract/` | `app/collect/` | `lib/api/b1/extract.ts` |
 | B1-10 | `b1_select/food_type/` | `tests/b1/food_type/` | — | — |
-| B1-11 | `b1_select/match/` | `tests/b1/match/` | `app/customers/` | `lib/api/b1/match.ts` |
-| B1-12~14 | `b1_select/law/` | `tests/b1/law/` | `app/law/` | `lib/api/b1/law.ts` |
+| B1-11 | `b1_select/match/` | `tests/b1/match/` | `app/collect/` | `lib/api/b1/match.ts` |
+| B1-12~14 | `b1_select/law/` | `tests/b1/law/` | `app/collect/` | `lib/api/b1/law.ts` |
 | B1-15 | `b1_select/settings/` | `tests/b1/settings/` | `app/settings/` | `lib/api/b1/settings.ts` |
 | B2-01 | `b2_mail/report/` | `tests/b2/report/` | `app/drafts/` | `lib/api/b2/report.ts` |
 | B2-02~04 | `b2_mail/draft/` | `tests/b2/draft/` | `app/drafts/` | `lib/api/b2/drafts.ts` |
@@ -418,7 +416,7 @@ weekly_report/
 | B2-07 | `b2_mail/tips/` | `tests/b2/tips/` | `app/drafts/` | `lib/api/b2/tips.ts` |
 | C-01~06 | `core/` | `tests/core/` | `app/page.tsx` | `lib/api/core.ts` |
 
-`app/collect/`처럼 한 화면에 여러 기능이 모이면, 기능별 부품을 `_components/` 안에 기능 이름으로 나눈다(예: `UploadPanel.tsx`, `ClassifyTable.tsx`, `ExtractPanel.tsx`).
+`app/collect/`처럼 한 화면에 여러 기능이 모이면, 기능별 부품을 `_components/` 안에 기능 이름으로 나눈다(예: `UploadPanel.tsx`, `ReviewBoard.tsx`, `CustomerSummary.tsx`).
 
 ### 4-3. 기존 도구 대응표
 
@@ -786,7 +784,7 @@ frontend/app/layout.tsx에 DESIGN.md 1-0 사이드바·맨 위 줄·알림 종, 
 **LSH — 선별·고객사 판단 P0**
 ```
 AGENTS.md 0장을 지킨다. 이번 작업은 기능 ID <B1-xx> 하나다. AGENTS.md 4-2 표에서 그 기능의 폴더·테스트·화면·화면 API 파일만 고친다.
-(예: B1-11이면 backend/app/b1_select/match/, tests/b1/match/, frontend/app/customers/, lib/api/b1/match.ts)
+(예: B1-11이면 backend/app/b1_select/match/, tests/b1/match/, frontend/app/collect/_components/의 고객사 부품, lib/api/b1/match.ts)
 P0 연결 순서는 B1-01(collect/sources/manual_upload.py) → B1-08(classify/) → B1-09(extract/) → B1-11(match/)이고, 연결은 b1_select/pipeline.py에서 한다.
 고객사 판단 규칙은 match/rules/에 규칙 1개 = 파일 1개로 두고, config/b1/customers/sample_*.json 키워드로 매칭한다. 판단마다 match/reason.py로 근거 문장을 남긴다.
 LLM은 core/llm.py만 쓰고 프롬프트는 prompts/b1/classify.v1.md. 애매하면 review_needed.
@@ -795,7 +793,7 @@ LLM은 core/llm.py만 쓰고 프롬프트는 prompts/b1/classify.v1.md. 애매�
 
 **LSH — 법령 개정**
 ```
-AGENTS.md 0-6을 지킨다. 고칠 곳은 backend/app/b1_select/law/, tests/b1/law/, frontend/app/law/, lib/api/b1/law.ts뿐이다.
+AGENTS.md 0-6을 지킨다. 고칠 곳은 backend/app/b1_select/law/, tests/b1/law/, frontend/app/collect/_components/의 법령 부품, lib/api/b1/law.ts뿐이다.
 law/law_api.py는 기존 도구 law_data/law_api.py의 search_admrul·admrul_detail 방식을 따른다.
 보고 기간은 core/period.py를 쓰고, law/new_in_force.py는 그 기간에 "새로 시행된" 개정만 고르고, law/reported.py로 이미 보고한 개정은 뺀다.
 law/summarize.py는 LawChange를 만든다.

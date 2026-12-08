@@ -1,5 +1,6 @@
 "use client";
 // 단계 바 (KHS, DESIGN.md 1-0). 순서대로 안내하지만 막지 않는다: 아무 단계나 눌러 이동할 수 있다.
+// 12/8 KHW: 단계가 하나뿐인 칸(b1)은 layout.tsx가 이 바를 그리지 않는다. 지금은 보고서·메일(b2)에서만 보인다.
 // 상태·건수는 GET /api/core/runs/{run_id}/status (RunStatusContext)에서 읽는다.
 import Link from "next/link";
 import type { StepGroup, StepStatus } from "../../lib/types/core";

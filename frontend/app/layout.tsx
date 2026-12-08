@@ -11,7 +11,7 @@ import { NoticeBell } from "../components/ui/NoticeBell";
 import { RunStatusProvider, useRunStatus } from "../components/ui/RunStatusContext";
 import { StepBar } from "../components/ui/StepBar";
 import { WeekPicker } from "../components/ui/WeekPicker";
-import { groupOfPath, stepOfLocation } from "../components/ui/steps";
+import { groupOfPath, stepOfLocation, stepsOf } from "../components/ui/steps";
 import { color } from "../components/ui/tokens";
 import "./globals.css";
 import { getToken } from "../lib/api/client";
@@ -160,7 +160,8 @@ function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean 
 function PageStepBar({ pathname }: { pathname: string }) {
   const params = useSearchParams();
   const loc = stepOfLocation(pathname, params.get("step"));
-  if (!loc) return null;
+  // 12/8 KHW: 단계가 하나뿐인 칸(자료 선별·고객사 매칭)은 단계 바를 그리지 않는다. 화면 하나로 합쳤기 때문.
+  if (!loc || stepsOf(loc.group).length < 2) return null;
   return <StepBar group={loc.group} current={loc.key} />;
 }
 
