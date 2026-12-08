@@ -12,9 +12,12 @@
 """
 
 import re
+from collections.abc import Callable
+from datetime import date
 
+from app.b1_select.law import new_in_force
 from app.core.schema import Crosscheck, Label, LawChange, RawItem, Source
-from app.core.storage import repo
+from app.core.storage import local_db, repo
 
 SOURCE = Source.mfds_notice
 KIND = "식약처 공지"
@@ -84,10 +87,29 @@ def dropped(law: LawChange) -> bool:
     return is_notice(law) and _label(law.id) == Label.irrelevant
 
 
+def _fits_rule(run_id: int) -> Callable[[LawChange], bool]:
+    """지금 고르는 기준(새 안내 = 공포일, 곧 시행 = 시행일 14일 안, new_in_force.py)에 맞는가.
+
+    법령을 다시 가져와도 예전 기준으로 저장된 행은 지워지지 않는다(저장소에 지우기가 없고 DB는
+    PM 담당). 그래서 읽을 때 거른다 (12-08: 지난 시행일 법령이 재안내 후보로 보이던 문제).
+    식약처 공지는 게시일로 들어온 것이라 거르지 않는다.
+    """
+    run = local_db.get_run(run_id)
+    if run is None:
+        return lambda c: True
+    start, end = date.fromisoformat(run.period_start[:10]), date.fromisoformat(run.period_end[:10])
+    return lambda c: (
+        is_notice(c)
+        or new_in_force.is_new(c, start, end)
+        or new_in_force.is_upcoming(c, start, end)
+    )
+
+
 def live_laws(run_id: int) -> list[LawChange]:
-    """이 회차 법령 목록. 무관으로 뺀 공지와, 나중에 법제처에 같은 이름이 생겨 겹친 공지는 뺀다.
-    법령을 읽는 곳은 repo.list_law 대신 이것을 쓴다."""
-    laws = repo.list_law(run_id)
+    """이 회차 법령 목록. 무관으로 뺀 공지, 나중에 법제처에 같은 이름이 생겨 겹친 공지,
+    지금 기준에 맞지 않는 예전 행은 뺀다. 법령을 읽는 곳은 repo.list_law 대신 이것을 쓴다."""
+    fits = _fits_rule(run_id)
+    laws = [c for c in repo.list_law(run_id) if fits(c)]
     names = {c.law_name for c in laws if not is_notice(c) and c.law_name}
     return [c for c in laws if not dropped(c) and not (is_notice(c) and c.law_name in names)]
 
