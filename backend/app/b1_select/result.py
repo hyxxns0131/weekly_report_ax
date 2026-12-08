@@ -50,9 +50,11 @@ def _day(v: date | str) -> date:
 
 
 def in_period(law: LawChange, start: date | str, end: date | str) -> bool:
-    """실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
-    eff = law.effective_at
-    return eff is None or _day(start) <= eff <= _day(end)
+    """이번 주 새 법령인가 (12-08 기업 미팅: 공포·고시일 기준, law/new_in_force.py).
+    공포일이 없으면 시행일, 둘 다 없으면 이번 주로 본다. 아니면 재안내 후보(곧 시행)다.
+    실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
+    d = law.promulgated_at or law.effective_at
+    return d is None or _day(start) <= d <= _day(end)
 
 
 def build(run_id: int) -> WeeklySelection:

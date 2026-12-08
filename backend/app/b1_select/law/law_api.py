@@ -94,6 +94,11 @@ def search_law_in_force(org: str, lo: date, hi: date) -> list[dict[str, Any]]:
     return _pages("law", {"org": org, "efYd": _ymd_range(lo, hi)}, "LawSearch", "law")
 
 
+def search_law_promulgated(org: str, lo: date, hi: date) -> list[dict[str, Any]]:
+    """법령(법률·시행령·시행규칙) 중 소관부처가 org이고 공포일이 lo~hi인 것 (12-08 공포일 기준)."""
+    return _pages("law", {"org": org, "ancYd": _ymd_range(lo, hi)}, "LawSearch", "law")
+
+
 def search_admrul_issued(org: str, lo: date, hi: date) -> list[dict[str, Any]]:
     """행정규칙 중 소관부처가 org이고 발령일이 lo~hi인 것.
 
