@@ -77,3 +77,8 @@ def keyword_reason(word: str, where: str, customer: str) -> str:
 
 def body_food_type_reason(food_type: str, customer: str) -> str:
     return f"본문에 '{food_type}' 언급 ({customer}) · 검토 필요"
+
+
+def body_parent_reason(parent: str, keyword: str, customer: str) -> str:
+    """본문의 상위 유형이 고객사 키워드를 품는다 (12-09, 예: 당류 ⊃ 물엿)."""
+    return f"본문에 상위 유형 '{parent}' 언급, '{keyword}' 포함 ({customer}) · 검토 필요"

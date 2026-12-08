@@ -29,7 +29,13 @@ def test_law_customers_ai_staff_and_mail(
         effective_at=date(2026, 12, 2),
         ai_summary="위스키 등 증류주의 표시 기준을 바꾼다.",
     )
-    outside = LawChange(id="law:w2", law_name="가상 옛 고시", effective_at=date(2026, 11, 20))
+    # 재안내 후보: 예전에 공포, 시행일이 14일 안 (12-08 공포일 기준)
+    outside = LawChange(
+        id="law:w2",
+        law_name="가상 옛 고시",
+        promulgated_at=date(2026, 6, 1),
+        effective_at=date(2026, 12, 10),
+    )
     repo.save_law(run["id"], inside)
     repo.save_law(run["id"], outside)
     base = f"/api/b1/runs/{run['id']}/law"

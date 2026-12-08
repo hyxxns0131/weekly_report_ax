@@ -7,8 +7,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
 import { getReannounceAllowed, saveLaw, setReannounceAllowed } from "../../../lib/api/b1/law";
-import type { AiSummary, CustomerSetting, ItemRow, LawMatchRow, OneClickData } from "../../../lib/types/b1";
+import type { AiSummary, CustomerSetting, ItemRow, LawMatchRow, LawTarget, OneClickData } from "../../../lib/types/b1";
 import { LawCustomers } from "./LawCustomers";
+import { LawTargetBox } from "./LawTargetBox";
 import { AiSummaryBox, plainText } from "./AiSummaryBox";
 import type { Category, Label, LawChange, Run } from "../../../lib/types/core";
 import { HelpTip } from "./HelpTip";
@@ -58,12 +59,13 @@ const TEXT = {
     },
   } satisfies Record<Label, { icon: string; title: string; hint: string; empty: string; note: string }>,
   laws: "📜 최신 법령",
-  lawWaitCount: (n: number) => `(△ ${n}건 고객사 확인 전)`,
+  lawWaitCount: (n: number) => `(△ ${n}건 확인 전)`,
   reannounce: "재안내",
   lawHint: "이번 주 법령 = 보고 기간에 공포·고시된 개정. 부적합처럼 고객사로 정합니다: ✔ 관련 고객사가 있으면 메일로 가고, 없으면 보내지 않습니다. 이번 주 법령이 위, 재안내 후보가 아래입니다",
   reannounceHint: "재안내 a/b = 시행일이 14일 안으로 다가온 지난 개정 b건 중 [재안내]를 켠 수. 켜고 ✔ 관련 고객사가 있어야 메일로 갑니다",
   lawIn: "✔ 메일로",
   lawWait: "△ 고객사 확인",
+  lawWaitTarget: "△ 대상 제품 확인",
   lawNoCustomer: "관련 고객사가 없습니다 · 메일로 안 감",
   lawBody: "📢 공지 내용",
   lawCustomers: "🏢 고객사 판단",
@@ -129,10 +131,11 @@ function lawInPeriod(law: LawChange, run: Run): boolean {
 }
 
 /** 법령 판정 (12-08, backend law/customers.py state = classify/by_customer.label_from).
- *  ✔ 확정 고객사(담당자가 넣음)가 있으면 관련, △ AI 후보만 있으면 검토 필요, 없으면 무관(관련 고객사 없음). */
-function lawState(rows: LawMatchRow[]): Label {
+ *  ✔ 확정 고객사(담당자가 넣음)가 있으면 관련, △ AI 후보만 있으면 검토 필요, 없으면 무관(관련 고객사 없음).
+ *  12-09: 확정 고객사가 있어도 대상 제품이 '확인 필요'면 검토 필요. 고객사가 없으면 대상 제품과 상관없이 무관. */
+function lawState(rows: LawMatchRow[], target?: LawTarget): Label {
   const sure = (m: LawMatchRow) => (m.final_matched !== null ? m.final_matched : m.ai_matched && m.confidence === "high");
-  if (rows.some(sure)) return "relevant";
+  if (rows.some(sure)) return target?.unclear ? "review_needed" : "relevant";
   if (rows.some((m) => (m.final_matched ?? m.ai_matched) && !sure(m))) return "review_needed";
   return "irrelevant";
 }
@@ -141,9 +144,13 @@ function lawRows(data: OneClickData, lawId: string): LawMatchRow[] {
   return data.lawMatches.filter((m) => m.item_id === lawId);
 }
 
+function lawStateOf(data: OneClickData, lawId: string): Label {
+  return lawState(lawRows(data, lawId), data.lawTargets[lawId]);
+}
+
 /** 메일 탭으로 가는 법령: ✔ 관련 고객사가 있고, 기간 안이거나 기간 밖이면 [재안내]를 켠 것 (backend law/customers.py to_mail) */
-function lawToMail(law: LawChange, run: Run, rows: LawMatchRow[], allowedIds: string[]): boolean {
-  return lawState(rows) === "relevant" && (lawInPeriod(law, run) || allowedIds.includes(law.id));
+function lawToMail(law: LawChange, run: Run, st: Label, allowedIds: string[]): boolean {
+  return st === "relevant" && (lawInPeriod(law, run) || allowedIds.includes(law.id));
 }
 
 /** 법령 수 세기: inside = 이번 주, toMail = 이번 주 중 메일로, out = 재안내 후보, allowed = [재안내] 켠 수, mail = 메일로 가는 전부 */
@@ -155,9 +162,9 @@ export function lawCounts(
   const { laws } = data;
   const inLaws = laws.filter((l) => lawInPeriod(l, run));
   const out = laws.filter((l) => !lawInPeriod(l, run));
-  const toMail = inLaws.filter((l) => lawToMail(l, run, lawRows(data, l.id), allowedIds)).length;
-  const outMail = out.filter((l) => lawToMail(l, run, lawRows(data, l.id), allowedIds)).length;
-  const wait = inLaws.filter((l) => lawState(lawRows(data, l.id)) === "review_needed").length;
+  const toMail = inLaws.filter((l) => lawToMail(l, run, lawStateOf(data, l.id), allowedIds)).length;
+  const outMail = out.filter((l) => lawToMail(l, run, lawStateOf(data, l.id), allowedIds)).length;
+  const wait = inLaws.filter((l) => lawStateOf(data, l.id) === "review_needed").length;
   const allowed = out.filter((l) => allowedIds.includes(l.id)).length;
   return { inside: inLaws.length, toMail, wait, out: out.length, allowed, mail: toMail + outMail, total: laws.length };
 }
@@ -343,6 +350,7 @@ function Laws({
               summarizing={summarizing}
               onChanged={onChanged}
               matches={lawRows(data, l.id)}
+              target={data.lawTargets[l.id]}
               allowed={allowedIds.includes(l.id)}
               onAllowed={(ids) => {
                 setAllowedIds(ids); // 보드의 메일로 [법령 n] 칩도 같이 바뀐다
@@ -374,6 +382,7 @@ function LawCard({
   summarizing,
   onChanged,
   matches,
+  target,
   allowed,
   onAllowed,
 }: {
@@ -384,19 +393,21 @@ function LawCard({
   summarizing: boolean;
   onChanged: () => Promise<void>;
   matches: LawMatchRow[];
+  target: LawTarget | undefined;
   allowed: boolean;
   onAllowed: (ids: string[]) => void;
 }) {
   const inside = lawInPeriod(l, run);
-  const st = lawState(matches);
-  const toMail = lawToMail(l, run, matches, allowed ? [l.id] : []);
+  const st = lawState(matches, target);
+  const waitTarget = st === "review_needed" && lawState(matches) === "relevant"; // 고객사는 확정, 대상 제품이 애매
+  const toMail = lawToMail(l, run, st, allowed ? [l.id] : []);
   const [opened, setOpen] = useState(false);
   const open = inside || opened;
   const tone = toMail ? color.success : st === "review_needed" ? color.warning : color.border;
   const status = toMail
     ? { text: TEXT.lawIn, fg: color.success }
     : st === "review_needed"
-      ? { text: TEXT.lawWait, fg: color.warning }
+      ? { text: waitTarget ? TEXT.lawWaitTarget : TEXT.lawWait, fg: color.warning }
       : st === "irrelevant"
         ? { text: TEXT.lawNoCustomer, fg: color.muted }
         : null; // 관련인데 재안내를 안 켠 지난 개정: [재안내] 버튼만
@@ -460,6 +471,7 @@ function LawCard({
               url={null}
             />
             <LawSummaryEdit law={l} current={l.final_summary ?? summary?.text ?? l.ai_summary ?? ""} onChanged={onChanged} />
+            <LawTargetBox lawId={l.id} target={target} rows={matches} making={summarizing} hasCustomers={lawState(matches) !== "irrelevant"} onSaved={onChanged} />
           </section>
           {/* 🏢 고객사 판단: 넣기·제외·추가 */}
           <section style={{ border: `1px solid ${color.border}`, borderRadius: 8, padding: space.sm }}>

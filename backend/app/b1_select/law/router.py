@@ -1,13 +1,16 @@
 """B1-12~14 법령 개정 엔드포인트."""
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.law import ai_summary, notices, reannounce, service
+from app.b1_select.law import ai_summary, notices, reannounce, service, targets
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
-from app.b1_select.match.customers import names
+from app.b1_select.match.customers import load_customers, names
 from app.b1_select.result import clean_articles
+from app.core.auth.deps import require_login
 from app.core.schema import CustomerMatch, LawChange
 from app.core.storage import repo
 
@@ -46,6 +49,7 @@ def put_reannounce(run_id: int, law_id: str, body: ReannouncePatch) -> Reannounc
 
 class LawMatchRow(CustomerMatch):
     customer_name: str
+    products: list[str] = []  # 이 법령에 걸리는 고객사 품목 키워드 (12-09, 예: 물엿)
 
 
 class LawCustomersPatch(BaseModel):
@@ -57,10 +61,15 @@ class LawCustomersPatch(BaseModel):
 def list_law_matches(run_id: int) -> list[LawMatchRow]:
     """법령 카드의 🏢 관련 고객사 (12-07): AI 후보(늘 검토 필요) + 담당자 추가·제외."""
     n = names()
-    return [
-        LawMatchRow(**m.model_dump(), customer_name=n.get(m.customer_id, m.customer_id))
-        for m in law_customers.run_matches(run_id)
-    ]
+    by_id = {c.customer_id: c for c in load_customers()}
+    laws = {law.id: law for law in notices.live_laws(run_id)}
+    rows: list[LawMatchRow] = []
+    for m in law_customers.run_matches(run_id):
+        c, law = by_id.get(m.customer_id), laws.get(m.item_id)
+        products = law_customers.products_of(law, c) if c and law else []
+        name = n.get(m.customer_id, m.customer_id)
+        rows.append(LawMatchRow(**m.model_dump(), customer_name=name, products=products))
+    return rows
 
 
 @router.put("/runs/{run_id}/law/{law_id}/customers", response_model=list[LawMatchRow])
@@ -122,6 +131,28 @@ def patch_law(law_id: str, body: LawPatch) -> LawChange:
         law.related_food_types = body.related_food_types
     repo.save_law(run_id, law)
     return law
+
+
+class TargetPatch(BaseModel):
+    products: str = ""
+    conditions: str = ""
+
+
+@router.get("/runs/{run_id}/law/targets", response_model=dict[str, targets.LawTarget])
+def list_targets(run_id: int) -> dict[str, targets.LawTarget]:
+    """법령 카드의 대상 제품·조건 (12-09): 담당자 수정본이 있으면 그것, 없으면 AI 초안."""
+    return targets.for_laws([law.id for law in notices.live_laws(run_id)])
+
+
+@router.put("/law/{law_id}/target", response_model=targets.LawTarget)
+def put_target(
+    law_id: str, body: TargetPatch, user: Annotated[str, Depends(require_login)]
+) -> targets.LawTarget:
+    """대상 제품·조건 수정. 둘 다 비우면 AI 초안으로 돌아간다."""
+    if repo.get_law(law_id) is None:
+        raise HTTPException(status_code=404, detail="법령 개정 항목을 찾을 수 없습니다.")
+    targets.save(law_id, body.products, body.conditions, user)
+    return targets.get(law_id)
 
 
 @router.get("/runs/{run_id}/summaries", response_model=dict[str, ai_summary.Summary])

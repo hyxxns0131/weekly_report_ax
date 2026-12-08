@@ -49,6 +49,7 @@ export interface MatchRow extends CustomerMatch {
 /** 법령 카드의 관련 고객사 (12-07, backend law/router.py LawMatchRow). item_id = 법령 id */
 export interface LawMatchRow extends CustomerMatch {
   customer_name: string;
+  products: string[]; // 이 법령에 걸리는 고객사 품목 키워드 (12-09, 예: 물엿)
 }
 
 export interface LawFetchResult {
@@ -115,6 +116,7 @@ export interface OneClickData {
   matches: MatchRow[];
   laws: LawChange[];
   lawMatches: LawMatchRow[]; // 법령 → 관련 고객사 (12-08: 법령도 고객사로 메일로 갈지 정한다)
+  lawTargets: Record<string, LawTarget>; // 법령 대상 제품·조건 (12-09)
   customers: CustomerSetting[];
   failed: string[];
   sources: SourceStatus[]; // 출처별 수집 상태·업데이트 날짜
@@ -127,4 +129,23 @@ export interface AiSummary {
   prompt_version: string | null;
   unverified_numbers: string[];
   src: string;
+  target_scope: "named" | "all" | "unclear";
+  target_products: string;
+  target_evidence: string;
+  conditions: string;
+}
+
+/** 법령 대상 제품·조건 (backend b1_select/law/targets.py LawTarget). 담당자 수정본 → AI 초안 */
+export interface LawTarget {
+  law_id: string;
+  products: string;
+  conditions: string;
+  scope: "named" | "all" | "unclear";
+  evidence: string;
+  source: "staff" | "ai" | "none"; // none = 아직 요약 전
+  unclear: boolean; // 대상 제품 확인 필요 (관련 고객사가 있으면 법령이 검토 필요)
+  ai_products: string;
+  ai_conditions: string;
+  edited_by: string | null;
+  edited_at: string | null;
 }

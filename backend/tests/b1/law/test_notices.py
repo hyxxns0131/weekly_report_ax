@@ -60,6 +60,7 @@ def test_irrelevant_notice_leaves_law_section(monkeypatch: pytest.MonkeyPatch) -
     gone = notices.from_raw(raw("mfds_notice:2", "「가상 고시 나」 일부개정"))
     labels = {"mfds_notice:1": Label.review_needed, "mfds_notice:2": Label.irrelevant}
     monkeypatch.setattr(notices.repo, "list_law", lambda run_id: [kept, gone])
+    monkeypatch.setattr(notices.local_db, "get_run", lambda run_id: None)
     monkeypatch.setattr(
         notices.repo, "get_selection", lambda i: sel(i, labels[i]) if i in labels else None
     )
@@ -67,3 +68,20 @@ def test_irrelevant_notice_leaves_law_section(monkeypatch: pytest.MonkeyPatch) -
     assert notices.in_law_section(raw("mfds_notice:1", "x"))
     assert not notices.in_law_section(raw("mfds_notice:2", "x"))  # 무관 → 항목 카드(✖ 무관)로
     assert not notices.in_law_section(raw("impfood_unfit:1", "x", Source.impfood_unfit))
+
+
+def test_old_rows_outside_rule_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """예전 기준(시행일 2주 전까지)으로 저장된 행은 지금 기준에 안 맞으면 읽을 때 뺀다 (12-08)."""
+    from types import SimpleNamespace
+
+    new = LawChange(id="law:new", promulgated_at=date(2026, 12, 8), effective_at=date(2027, 4, 4))
+    soon = LawChange(
+        id="law:soon", promulgated_at=date(2026, 6, 1), effective_at=date(2026, 12, 20)
+    )
+    old = LawChange(id="law:old", promulgated_at=date(2026, 5, 26), effective_at=date(2026, 11, 27))
+    notice = notices.from_raw(raw("mfds_notice:9", "「가상 고시」 일부개정"))
+    run = SimpleNamespace(period_start="2026-12-05", period_end="2026-12-11")
+    monkeypatch.setattr(notices.local_db, "get_run", lambda run_id: run)
+    monkeypatch.setattr(notices.repo, "list_law", lambda run_id: [new, soon, old, notice])
+    monkeypatch.setattr(notices.repo, "get_selection", lambda i: None)
+    assert [c.id for c in notices.live_laws(1)] == ["law:new", "law:soon", "mfds_notice:9"]

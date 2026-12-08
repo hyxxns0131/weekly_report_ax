@@ -85,6 +85,25 @@ def test_collect_merges_site_and_api(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "식품유형/품목명: 폴리프로필렌" in body
 
 
+def test_url_opens_page_where_row_was_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-08: 원문 링크는 그 글을 읽은 쪽 + 행 위치. 2쪽 글이 1쪽으로 열리지 않는다."""
+    page1 = _row(
+        "202600000003", "가상 새 컵", "기구또는용기.포장", "유리제", "중국", "GASANG", "2026-11-27"
+    )
+    page2 = _row(
+        "202600000002", "가상 젖병", "기구또는용기.포장", "고무제", "중국", "GASANG", "2026-11-24"
+    )
+    old = _row(
+        "202600000001", "가상 옛 컵", "기구또는용기.포장", "유리제", "중국", "GASANG", "2026-11-10"
+    )
+    pages = {"1": page1, "2": page2 + old}
+    monkeypatch.setattr(impfood_site, "get_html", lambda path, params=None: pages[params["page"]])
+    rows, _ = U.site_rows(date(2026, 11, 21), date(2026, 11, 27), ["6"])
+    url = {r["title"]: r["url"] for r in rows}
+    assert url["가상 새 컵"].endswith("getList?page=1&limit=50&srchClassCd=6#202600000003")
+    assert url["가상 젖병"].endswith("getList?page=2&limit=50&srchClassCd=6#202600000002")
+
+
 def test_material_words_found_in_notice_text() -> None:
     text = "「기구 및 용기·포장의 기준 및 규격」 일부개정: 불소수지 및 폴리프로필렌 용출 규격 개정"
     assert {"불소수지", "폴리프로필렌"} <= set(find_food_types(text))
