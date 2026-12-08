@@ -2,6 +2,7 @@
 
 import re
 
+from app.b2_mail.report.section1_unfit import LINK_MISSING
 from app.core.period import shown_period
 from app.core.schema import WeeklySelection
 
@@ -34,7 +35,8 @@ def corpus(ws: WeeklySelection) -> str:
 
 def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> list[str]:
     warnings: list[str] = []
-    missing = body.count("출처: 확인 필요")
+    # "출처: 확인 필요" 줄 + 링크를 걸 주소가 없던 제조사명·검사지시 제목 (12/8 미팅)
+    missing = body.count("출처: 확인 필요") + body.count(LINK_MISSING)
     if missing:
         warnings.append(f"{MISSING_SOURCE} {missing}건")
     for name in other_customer_names:

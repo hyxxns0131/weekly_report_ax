@@ -13,7 +13,7 @@ export const saveDraft = (draftId: number, finalBody: string) =>
 
 export const getHistory = (draftId: number) => apiFetch<DraftHistoryRow[]>(`/b2/drafts/${draftId}/history`);
 
-// [복사]·[메일 모양 보기]: 본문 글(저장 전이어도 됨)을 메일 HTML로 (표·"출처" 글자 링크)
+// [복사]·[메일 모양 보기]: 본문 글(저장 전이어도 됨)을 메일 HTML로 (표·글자 링크: "[글자](주소)"와 "출처")
 export const getDraftHtml = (draftId: number, body?: string) =>
   apiFetch<{ html: string; text: string }>(`/b2/drafts/${draftId}/html`, {
     method: "POST",

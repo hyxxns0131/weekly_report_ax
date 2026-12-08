@@ -2,7 +2,8 @@
 
 - 새 개정이 있으면 소개 문장("주간 검역 관련 법령의 개정 소식을 안내 드립니다.", 과거 메일) 뒤에
   항목마다 "# 「법령·고시명」 구분 (번호 · 공포·고시일 · 시행일)" 제목 줄, 주요 내용(개정 요지),
-  관련 식품유형, 출처. 조문 원문(주요 개정 조항)은 메일에 넣지 않는다(과거 메일에 없음, 12/5 대조).
+  관련 식품유형. 원문 링크는 따로 "출처:" 줄을 두지 않고 # 제목 글자에 건다(12/8 미팅).
+  조문 원문(주요 개정 조항)은 메일에 넣지 않는다(과거 메일에 없음, 12/5 대조).
 - 법령명·번호·날짜·조항은 입력(b1, 원문) 값만 쓰고, 빈 칸은 "확인 필요".
 - 개정 요지는 담당자 수정본(final_summary)이 있으면 그것을, 없으면 AI 요약을 쓴다.
 - b1이 "새로 시행된 개정, 이미 보고한 것 제외"로 거른 목록은 본문에 모두 넣는다(누락 방지).
@@ -19,6 +20,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.b2_mail.report.section1_unfit import linked, unlink
 from app.core.schema import Crosscheck, Label, LawChange, SelectedItem
 
 LAW_NAME = re.compile(r"「([^」]+)」")
@@ -50,6 +52,14 @@ def same_day(text: str) -> str:
     return re.sub(r"(\d{4})-(\d{2})-(\d{2})", r"\1.\2.\3.", text)
 
 
+def head_key(line: str) -> str:
+    """법령 글 첫 줄 비교용: 링크를 벗기고 날짜 모양을 맞춘다 (화면 ReannouncePanel의 headKey).
+
+    12/8 미팅 뒤 제목에 원문 링크가 붙었다. 그 전에 저장한 글(링크 없음)과도 같은 법령으로 본다.
+    """
+    return same_day(unlink(line.strip()))
+
+
 def _text() -> dict[str, Any]:
     from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
@@ -78,11 +88,14 @@ def line(c: LawChange) -> str:
     foods = ", ".join(c.related_food_types) or MISSING
     return "\n".join(
         [
-            f"   # 「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)} · "
-            f"공포·고시 {day(c.promulgated_at)} · 시행 {day(c.effective_at)})",
+            "   # "
+            + linked(
+                f"「{_v(c.law_name)}」 {_v(c.change_type)} ({_v(c.number)} · "
+                f"공포·고시 {day(c.promulgated_at)} · 시행 {day(c.effective_at)})",
+                c.source_url,
+            ),
             _field("주요 내용", summary_of(c)),
             f"   관련 식품유형: {foods}",
-            f"   출처: {_v(c.source_url)}",
         ]
     )
 
@@ -156,7 +169,8 @@ def check_lines(
     )
     if reannounce and allowed_heads is not None:
         # 날짜 모양을 맞춰 비교한다: #101 전에 저장한 글은 "2026-11-27" 모양이다 (#101 리뷰)
-        stale = [h for h in law_heads(reannounce) if same_day(h) not in allowed_heads]
+        allowed = {head_key(a) for a in allowed_heads}
+        stale = [unlink(h) for h in law_heads(reannounce) if head_key(h) not in allowed]
         out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
@@ -164,13 +178,51 @@ def check_lines(
 
 
 # 재안내 고르기 글 첫 줄 "# 「법령명」 … (… · 공포·고시 … · 시행 …)"
+# 12/8부터는 "# [「법령명」 …](링크)"처럼 제목에 링크가 붙는다. 둘 다 알아본다.
 # (화면 ReannouncePanel의 isLawHead와 같은 모양)
-_LAW_HEAD = re.compile(r"^#\s*「[^」]+」.*공포·고시 .*시행 ")
+_LAW_HEAD = re.compile(r"^#\s*\[?「[^」]+」.*공포·고시 .*시행 ")
 
 
 def law_heads(text: str) -> list[str]:
     """재안내 글 안의 법령 글 첫 줄들."""
     return [ln.strip() for ln in text.splitlines() if _LAW_HEAD.match(ln.strip())]
+
+
+_SOURCE_LINE = re.compile(r"^\s*출처\s*:\s*(?P<url>\S.*?)\s*$")
+_HEAD_PARTS = re.compile(r"^(?P<lead>\s*#\s*)(?P<text>「.*)$")
+
+
+def link_heads(text: str) -> str:
+    """12/8 전에 저장한 재안내 글: 법령 덩어리의 "출처: 주소" 줄을 # 제목 링크로 옮긴다.
+
+    12/8 미팅 뒤 고르기 글은 처음부터 "# [「법령명」 …](주소)" 모양이지만, 그 전에 저장한 글은
+    제목 아래 "출처:" 줄이 따로 있다. 메일에는 새 모양으로 나가게 한다.
+    - 이미 링크가 걸린 제목, 법령 덩어리 밖의 "출처:" 줄(직접 쓴 글)은 그대로 둔다.
+    - 출처 값이 주소가 아니면("확인 필요" 등) 제목 뒤에 "(출처 확인 필요)"를 붙이고 줄을 뺀다.
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        m = _HEAD_PARTS.match(ln)
+        if not (m and _LAW_HEAD.match(ln.strip())):
+            out.append(ln)
+            i += 1
+            continue
+        end = i + 1
+        while end < len(lines) and not _LAW_HEAD.match(lines[end].strip()):
+            end += 1
+        block = lines[i + 1 : end]
+        found = [(k, s) for k, b in enumerate(block) if (s := _SOURCE_LINE.match(b))]
+        if not found:
+            out += [ln, *block]
+        else:
+            k, s = found[0]
+            url = s.group("url") if re.match(r"https?://\S+$", s.group("url")) else None
+            out += [m.group("lead") + linked(m.group("text"), url), *block[:k], *block[k + 1 :]]
+        i = end
+    return "\n".join(out)
 
 
 def _keep(law_id: str | None, customer_id: str, law_customers: dict[str, list[str]]) -> bool:
@@ -229,6 +281,7 @@ def render(changes: list[LawChange], reannounce: str | None = None) -> str:
     - 둘 다 없으면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 9번).
     """
     t = _text()
+    reannounce = link_heads(reannounce) if reannounce else reannounce
     again = [f"   {ln}" for ln in reannounce.splitlines()] if reannounce else []
     if changes:
         body = [f"   {t['law_intro']}", "", "\n\n".join(line(c) for c in changes)]
@@ -260,11 +313,10 @@ def _s(raw: dict[str, Any], key: str) -> str | None:
 def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     """b1 재안내 항목 → 과거 메일(4·6·8·10번) 모양의 글.
 
-    # 「법령명」 구분 (번호 · 공포·고시 날짜 · 시행 날짜)
+    # [「법령명」 구분 (번호 · 공포·고시 날짜 · 시행 날짜)](링크)  ← 제목에 원문 링크 (12/8)
     1. 대상 제품: 확인 필요      ← b1에 없는 칸. 담당자가 원문을 읽고 채운다
     2. 조건: 확인 필요
     # 요약 : 확인한 요지 (없으면 AI 발췌)
-    출처: 링크
 
     첫 안내 문장("이번주는 … 재안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
     # 요약 줄은 과거 메일 10번처럼 노란 형광펜(==…==)으로 둔다. 담당자가 형광펜 버튼으로 끌 수 있다.
@@ -279,12 +331,15 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     rows = [r.strip() for r in (body or MISSING).splitlines() if r.strip()]
     head = t["reannounce_summary"]
     lines = [
-        f"# 「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
-        f"공포·고시 {day(_s(raw, 'promulgated_at'))} · 시행 {day(_s(raw, 'effective_at'))})",
+        "# "
+        + linked(
+            f"「{_v(_s(raw, 'law_name'))}」{kind} ({_v(_s(raw, 'number'))} · "
+            f"공포·고시 {day(_s(raw, 'promulgated_at'))} · 시행 {day(_s(raw, 'effective_at'))})",
+            _s(raw, "source_url"),
+        ),
         *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
         f"=={head} : {rows[0]}==" if len(rows) == 1 else f"=={head} :==",
         *(f"  =={r}==" for r in (rows if len(rows) > 1 else [])),
-        f"출처: {_v(_s(raw, 'source_url'))}",
     ]
     return ReannounceOption(
         law_id=str(raw.get("law_id", "")),

@@ -28,12 +28,14 @@ RAW: dict[str, Any] = {
 def test_form_follows_past_mail() -> None:
     opt = reannounce_option(RAW)
     lines = opt.text.splitlines()
+    # 원문 링크는 # 제목 글자에 건다 (12/8 미팅: "출처" 두 글자 대신)
     assert lines[0] == (
-        "# 「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026.06.30. · 시행 2026.12.31.)"
+        "# [「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026.06.30. · "
+        "시행 2026.12.31.)](https://www.law.go.kr/x)"
     )
     assert lines[1:3] == ["1. 대상 제품: 확인 필요", "2. 조건: 확인 필요"]
     assert lines[3] == "==# 요약 : 최종 제품에 유전자변형 DNA가 남아 있지 않아도 표시해야 한다.=="
-    assert lines[4] == "출처: https://www.law.go.kr/x"
+    assert len(lines) == 4 and "출처:" not in opt.text
     assert not opt.ai_used
 
 
@@ -53,7 +55,7 @@ def test_ai_summary_is_flagged() -> None:
 def test_missing_values_are_check_needed() -> None:
     opt = reannounce_option({"law_id": "law:2"})
     assert "「확인 필요」" in opt.text and "==# 요약 : 확인 필요==" in opt.text
-    assert "출처: 확인 필요" in opt.text and not opt.ai_used
+    assert opt.text.splitlines()[0].endswith(") (출처 확인 필요)") and not opt.ai_used
 
 
 def test_report_puts_intro_once() -> None:
@@ -64,7 +66,7 @@ def test_report_puts_intro_once() -> None:
         "   이번주는 법령 행정예고/개정 사항이 없어, 이전에 안내드린 「식품등의 표시기준」의 "
         "개정사항에 대하여 재안내드립니다."
     )
-    assert body.splitlines()[1].startswith("   # 「식품등의 표시기준」")
+    assert body.splitlines()[1].startswith("   # [「식품등의 표시기준」")
 
 
 def test_intro_names_every_picked_law() -> None:
@@ -81,7 +83,7 @@ def test_options_api(
     res = client.get("/api/b2/runs/1/report/reannounce/options", headers=auth_headers)
     assert res.status_code == 200
     [opt] = res.json()
-    assert opt["law_id"] == "law:1" and opt["text"].startswith("# 「식품등의 표시기준」")
+    assert opt["law_id"] == "law:1" and opt["text"].startswith("# [「식품등의 표시기준」")
 
 
 def test_options_api_b1_error(
@@ -133,3 +135,31 @@ def test_old_dash_dates_are_not_flagged_stale() -> None:
     period = (date(2026, 11, 30), date(2026, 12, 6))
     lines = check_lines([], period, old, allowed_heads={text.splitlines()[0]})
     assert not any("허용 목록에 없는" in ln for ln in lines)
+
+
+def test_old_saved_text_moves_source_to_heading() -> None:
+    """12/8 전에 저장한 재안내 글("출처:" 줄 따로)도 메일에는 # 제목 링크로 나간다 (12/8 미팅)."""
+    from app.b2_mail.report.section2_law import link_heads
+
+    old = (
+        "# 「가상 고시」 일부개정 (제2026-1호 · 공포·고시 2026.12.04. · 시행 2026.12.04.)\n"
+        "1. 대상 제품: 확인 필요\n"
+        "==# 요약 : 가상 요지==\n"
+        "출처: https://example.com/law/1\n"
+        "\n"
+        "# 「가상 법률」 일부개정 (1 · 공포·고시 2026.05.26. · 시행 2026.11.27.)\n"
+        "출처: 확인 필요"
+    )
+    new = link_heads(old).splitlines()
+    assert new[0] == (
+        "# [「가상 고시」 일부개정 (제2026-1호 · 공포·고시 2026.12.04. · 시행 2026.12.04.)]"
+        "(https://example.com/law/1)"
+    )
+    assert "출처:" not in "\n".join(new)
+    assert new[-1].endswith("시행 2026.11.27.) (출처 확인 필요)")
+    # 이미 새 모양인 글·법령 밖 직접 쓴 출처 줄은 그대로
+    assert link_heads("\n".join(new)) == "\n".join(new)
+    assert link_heads("직접 쓴 글\n출처: https://example.com/x") == (
+        "직접 쓴 글\n출처: https://example.com/x"
+    )
+    assert "](https://example.com/law/1)" in render([], old)

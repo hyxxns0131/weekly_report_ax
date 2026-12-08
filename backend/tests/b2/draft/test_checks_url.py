@@ -30,3 +30,18 @@ def test_made_up_number_outside_link_is_still_caught(
     found = checks.check("검출량 0.35 mg/kg https://example.com/A01B02", ws, [])
     assert "원문에 없는 숫자: 0.35" in found
     assert not any("01" in w or "02" in w for w in found)
+
+
+def test_missing_link_counts_as_missing_source(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """12/8 미팅: 제조사명·검사지시 제목에 걸 주소가 없으면 "(출처 확인 필요)".
+
+    출처 누락으로 센다.
+    """
+    run_id = _run(client, auth_headers)
+    _, ws = build(run_id, None, "sample")
+    body = "| 가상 회사 (출처 확인 필요) |\n   # 제목 (출처 확인 필요)\n   출처: 확인 필요"
+    assert "출처 누락 3건" in checks.check(body, ws, [])
+    linked = "| [가상 회사](https://example.com/sample/unfit/1) |"
+    assert not any(w.startswith("출처 누락") for w in checks.check(linked, ws, []))

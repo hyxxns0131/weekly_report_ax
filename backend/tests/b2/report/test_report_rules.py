@@ -95,7 +95,7 @@ def test_category_changed_by_staff_moves_group(build: Build) -> None:
     s1 = _section1(build(ws).text)
     unfit, insp = s1.split("2. 통관단계 검사지시 안내")
     assert _rows(unfit) == 1
-    assert insp.count("   # ") == 2 and "# [가상] 과실주 부적합" in insp
+    assert insp.count("   # ") == 2 and "# [[가상] 과실주 부적합](" in insp  # 제목에 원문 링크
 
 
 def test_customer_added_by_staff_goes_to_body_and_mail(build: Build) -> None:
