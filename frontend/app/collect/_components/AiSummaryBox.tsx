@@ -1,6 +1,7 @@
 "use client";
 // 법령 개정·식약처 공문 요약 칸 (LSH, /collect ② 확인·수정 · B1-13, 12-03).
 // 위: 🤖 AI 요약(담당자 확인 전) → 아래: [원문 펼치기] + 원문 링크. 요약은 backend law/ai_summary.py.
+import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
 import type { AiSummary } from "../../../lib/types/b1";
 
@@ -13,7 +14,14 @@ const TEXT = {
   original: "원문 펼치기",
   open: "원문 보기 ↗",
   noOriginal: "원문 내용 없음",
+  // compact(법령 카드, 12-08 B6): 짧은 머리말 + 3줄까지
+  aiShort: "🤖 확인 전",
+  staffShort: "✏️ 담당자 요지",
+  more: "더보기 ▾",
+  less: "접기 ▴",
 };
+const CLAMP_LINES = 3;
+const NL = "\n";
 
 const TAG = /<[^>]*>/g;
 const BLANKS = /\n\s*\n+/g;
@@ -29,14 +37,19 @@ export function AiSummaryBox({
   making,
   original,
   url,
+  compact = false,
 }: {
   summary: AiSummary | undefined;
   staffText?: string | null; // 담당자가 고친 요지(final_summary)가 있으면 그것을 먼저
   making: boolean;
   original: string;
   url: string | null;
+  compact?: boolean;
 }) {
-  const head = staffText ? TEXT.staff : summary?.by === "ai" ? TEXT.ai : summary ? TEXT.excerpt : null;
+  const [full, setFull] = useState(false);
+  const head = staffText
+    ? compact ? TEXT.staffShort : TEXT.staff
+    : summary?.by === "ai" ? (compact ? TEXT.aiShort : TEXT.ai) : summary ? TEXT.excerpt : null;
   const body = staffText ?? summary?.text ?? null;
   const tone = staffText ? color.warning : summary?.by === "ai" ? color.info : color.muted;
   return (
@@ -44,7 +57,23 @@ export function AiSummaryBox({
       {body ? (
         <div style={{ borderLeft: `3px solid ${tone}`, paddingLeft: space.sm }}>
           <small style={{ color: tone, fontWeight: 700 }}>{head}</small>
-          <div style={{ fontSize: 13, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{body}</div>
+          <div
+            style={{
+              fontSize: 13,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+              ...(compact && !full
+                ? { display: "-webkit-box", WebkitLineClamp: CLAMP_LINES, WebkitBoxOrient: "vertical" as const, overflow: "hidden" }
+                : {}),
+            }}
+          >
+            {body}
+          </div>
+          {compact && body.split(NL).length + body.length / 80 > CLAMP_LINES && (
+            <button type="button" onClick={() => setFull((v) => !v)} style={{ all: "unset", cursor: "pointer", fontSize: 12, color: color.primary }}>
+              {full ? TEXT.less : TEXT.more}
+            </button>
+          )}
           {!staffText && summary && summary.unverified_numbers.length > 0 && (
             <small style={{ color: color.danger }}>{TEXT.numbers(summary.unverified_numbers)}</small>
           )}
