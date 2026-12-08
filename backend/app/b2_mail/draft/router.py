@@ -23,6 +23,9 @@ class HtmlIn(BaseModel):
     """body: 글상자에 지금 있는 글(저장 전이어도 됨). 비우면 저장된 본문(final_body 우선)."""
 
     body: str | None = None
+    # 메일 모양에서 바로 고치기(3단계): 줄·표 칸마다 위치 표시(data-…)를 붙인다.
+    # 복사에는 쓰지 않는다.
+    marks: bool = False
 
 
 class HtmlOut(BaseModel):
@@ -73,4 +76,4 @@ def draft_html(draft_id: int, req: HtmlIn) -> HtmlOut:
     if d is None:
         raise HTTPException(status_code=404, detail=f"초안 {draft_id}이 없습니다")
     text = req.body if req.body is not None else (d.final_body or d.ai_body)
-    return HtmlOut(html=mail_html.to_html(text), text=mail_html.to_plain(text))
+    return HtmlOut(html=mail_html.to_html(text, marks=req.marks), text=mail_html.to_plain(text))

@@ -1,5 +1,7 @@
 """B2-05 본문 글 → HTML 변환 (표·이스케이프·링크)."""
 
+import re
+
 from app.b2_mail.send.mail_html import to_html, to_plain
 
 BODY = """수신자 제위
@@ -283,3 +285,43 @@ def test_plain_copy_has_no_marks() -> None:
     plain = to_plain(body)
     assert "[「가상 고시」 일부개정]" not in plain and "==" not in plain and "**" not in plain
     assert "「가상 고시」 일부개정 (https://example.com/law/1)" in plain
+
+
+def test_marks_put_positions_on_lines_and_cells() -> None:
+    """3단계 메일 모양에서 바로 고치기: 미리보기에만 줄·칸 위치 표시. 복사용에는 없다."""
+    body = "안내\n\n| 국가 | 회사 |\n|---|---|\n| 중국 | A사 |\n| ^ | B사 |\n끝"
+    marked = to_html(body, marks=True)
+    assert '<span data-line="0">안내</span><br>' in marked
+    assert '<span data-line="1">&nbsp;</span><br>' in marked  # 빈 줄도 누를 수 있게
+    assert '<span data-line="6">끝</span>' in marked
+    assert 'data-start="2" data-heads="1"' in marked
+    assert ' data-r="0" data-c="1" style=' in marked  # 머리줄
+    assert ' data-r="1" data-c="0" style=' in marked and 'rowspan="2"' in marked
+    assert 'data-r="2" data-c="0"' not in marked  # 합쳐진 칸은 그리지 않는다
+    assert ' data-r="2" data-c="1" style=' in marked
+    plain = to_html(body)
+    assert "data-" not in plain
+    # 위치 표시만 다르고 나머지 모양은 같다
+    stripped = re.sub(r'<span data-line="\d+">(.*?)</span>', r"\1", marked)
+    stripped = re.sub(r' data-[a-z]+="\d+"', "", stripped).replace("&nbsp;<br>", "<br>")
+    assert stripped == plain
+
+
+def test_stray_placeholder_char_does_not_break_render() -> None:
+    # 붙여넣기 등으로 자리표 글자(\x00)가 본문에 섞여도 메일 모양이 멈추지 않는다 (12/8 리뷰)
+    html = to_html("가\x007\x00나 https://a.kr", marks=True)
+    assert "가7나" in html
+    assert 'href="https://a.kr"' in html
+
+
+def test_double_pipes_count_like_screen() -> None:
+    # "|| a | b ||"는 화면(tableText.splitCells)과 같이 2칸 (12/8 리뷰)
+    html = to_html("|| 가 | 나 ||\n|---|---|\n| 1 | 2 |", marks=True)
+    assert 'data-c="1"' in html
+    assert 'data-c="2"' not in html
+
+
+def test_photo_placeholder_line_becomes_box() -> None:
+    out = to_html("   [사진: 위반 제품 사진]")
+    assert "📷 사진 넣을 자리: 위반 제품 사진" in out
+    assert "dashed" in out

@@ -1,9 +1,9 @@
 "use client";
 // B2-04·05 본문 수정·저장·승인·복사 (KHW). AI 초안과 수정본 나란히 보기.
 // 12/8 KHW: ② 메일 초안과 ③ 승인·복사를 '② 메일 확인·승인' 하나로 합쳤다.
-// - 버튼은 본문 위 한 줄에 하는 순서대로: [고치기 | 메일 모양] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
+// - 버튼은 본문 위 한 줄에 하는 순서대로: [메일 모양에서 고치기 | 글로 고치기] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
 // - 지금 할 차례 버튼만 파랗게. 저장 안 한 수정이 있으면 승인을 잠근다 (고치기 전 글이 승인되지 않게)
-// - 메일 모양은 아래로 펼치지 않고 본문 칸 자리에 같은 높이로 바꿔 끼운다. 승인하면 메일 모양으로 바뀐다
+// - 12/8 미팅(D-16): 기본 화면은 메일 모양 그대로 눌러서 고치기(MailEditView). 글로 고치기는 AI 초안 나란히 보기·고친 곳 표시가 필요할 때
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
@@ -12,7 +12,8 @@ import type { ArchiveRecord } from "../../../lib/types/b2";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
-import { copyMail, copyResultText, MailPreview } from "./MailCopyBar";
+import { copyMail, copyResultText } from "./MailCopyBar";
+import { MailEditView } from "./MailEditView";
 import { WarningList } from "./WarningList";
 import { type Deco, HL_COLOR, toggleDeco } from "./highlight";
 import { TableEditor } from "./TableEditor";
@@ -48,8 +49,10 @@ const TEXT = {
     "__": "밑줄을 그었어요(본문에는 __글자__로 보여요). 다시 Ctrl+U를 누르면 풀려요. [저장]을 눌러야 반영돼요.",
   } as Record<string, string>,
   highlighted: "형광펜을 칠했어요(본문에는 ==글자==로 보여요). 메일에서는 노란 바탕이에요. [저장]을 눌러야 반영돼요.",
-  viewEdit: "✏️ 고치기",
-  viewMail: "👀 메일 모양",
+  viewEdit: "📝 글로 고치기",
+  viewMail: "✏️ 메일 모양에서 고치기",
+  viewEditTitle: "본문 글(표시 기호 포함)을 직접 고쳐요. AI 초안 나란히 보기·고친 곳 표시도 여기서 봐요.",
+  viewMailTitle: "보낼 메일 모양 그대로 보면서 글·표 칸을 눌러 바로 고쳐요.",
   save: "💾 저장",
   approve: "✔ 승인",
   copy: "📋 복사",
@@ -153,7 +156,7 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
   onSaved: () => void; // 저장·승인·보관 뒤 목록을 다시 읽는다
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [view, setView] = useState<"edit" | "mail">("edit");
+  const [view, setView] = useState<"edit" | "mail">("mail");
   const [ack, setAck] = useState(false);
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -201,7 +204,7 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
   // 저장 뒤 다시 불러와도 "저장했습니다" 안내는 남기고, 다른 초안으로 바꿀 때만 지운다.
   useEffect(() => {
     setMsg(null);
-    setView("edit");
+    setView("mail");
     setAck(false);
     setMenu(false);
   }, [draft.id]);
@@ -269,8 +272,9 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
       {/* 버튼 한 줄: 스크롤해도 위에 붙어 있다 */}
       <div style={{ position: "sticky", top: 0, zIndex: 5, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: 8, border: `1px solid ${color.border}`, borderRadius: 10, background: color.surface }}>
         <span role="group" style={{ display: "inline-flex", border: `1px solid ${color.border}`, borderRadius: 8, overflow: "hidden" }}>
-          {(["edit", "mail"] as const).map((v) => (
+          {(["mail", "edit"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+              title={v === "edit" ? TEXT.viewEditTitle : TEXT.viewMailTitle}
               style={{ border: 0, borderRadius: 0, fontWeight: view === v ? 700 : 400, background: view === v ? color.primary : "transparent", color: view === v ? "#fff" : color.muted, boxShadow: "none" }}>
               {v === "edit" ? TEXT.viewEdit : TEXT.viewMail}
             </button>
@@ -290,7 +294,6 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
             <span role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 6, display: "grid", gap: 4, padding: 6, minWidth: 200, background: color.surface, border: `1px solid ${color.border}`, borderRadius: 8, boxShadow: "0 6px 20px rgba(30,70,140,.15)" }}>
               <button type="button" role="menuitem" disabled={sent || body === draft.ai_body} onClick={() => {
                 setMenu(false);
-                setView("edit");
                 setBody(draft.ai_body);
                 setMsg(TEXT.loadedAi);
               }}>{TEXT.loadAi}</button>
@@ -311,7 +314,9 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
           : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span> : null}
       </p>
       {view === "mail" ? (
-        <MailPreview draftId={draft.id} body={body} height={Number(BOX.height)} />
+        <MailEditView key={draft.id} draftId={draft.id} kind={draft.kind} body={body} disabled={sent} height={Number(BOX.height)}
+          onChange={(next, m) => { setBody(next); setTableLines(null); setMsg(m); }}
+          onMessage={setMsg} pasteExcel={pasteExcel} />
       ) : (
       <>
       <label><input type="checkbox" checked={side} onChange={(e) => setSide(e.target.checked)} /> AI 초안 나란히 보기</label>
