@@ -21,6 +21,10 @@ const TEXT = {
   manualHint: (n: number) => `화면에서 등록한 고객사 ${n}곳`,
   all: "📋 전체 고객사 키워드",
   allHint: (n: number) => `고객사 ${n}곳 · 매칭에 쓰는 원산지·식품유형`,
+  tabManual: "등록/수정",
+  tabAll: "전체 키워드",
+  manualNote: "화면에서 입력한 화주 ([등록/수정] 탭에서 수정·삭제)",
+  driveNote: "읽기 전용 (원본은 구글 드라이브)",
   empty: "고객사 설정이 없습니다. 위에서 화주와 품목을 입력하거나, 구글 드라이브 고객사 폴더를 연결해 주세요.",
 };
 
@@ -76,6 +80,7 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
   const [error, setError] = useState<string | null>(null);
   const [openManual, setOpenManual] = useState(false);
   const [openAll, setOpenAll] = useState(false);
+  const [tab, setTab] = useState<"manual" | "all">("manual");
 
   const load = useCallback(() => {
     getCustomers()
@@ -103,25 +108,63 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
     // 상위 품목은 화면에서 "주류(과실주, 위스키)"처럼 입력한 품목에만 있다. 없으면 칸을 숨긴다
     ...(c?.keywords.some((k) => k.group) ? [{ key: "g", header: "상위 품목", render: (k: Kw) => k.group ?? "—" }] : []),
   ];
+  const manualBody = <ManualCustomers rows={manual} contracted={rows.filter((r) => !r.manual)} onChange={changed} bare />;
+  const allBody = !c ? (
+    <EmptyState message={TEXT.empty} />
+  ) : (
+    <>
+      고객사:{" "}
+      <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
+        {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{customerLabel(r)}</option>)}
+      </select>
+      <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
+      {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}
+      <p style={{ color: color.muted }}>{c.manual ? TEXT.manualNote : TEXT.driveNote}</p>
+    </>
+  );
+  // 팝업(🏢 고객사 관리)은 두 칸을 쌓지 않고 탭으로 나눈다 (12-08 A5)
+  if (!folded) {
+    const tabs = [
+      { id: "manual" as const, label: TEXT.tabManual, hint: TEXT.manualHint(manual.length) },
+      { id: "all" as const, label: TEXT.tabAll, hint: TEXT.allHint(rows.length) },
+    ];
+    const now = tabs.find((t) => t.id === tab) ?? tabs[0];
+    return (
+      <div>
+        <div role="tablist" style={{ display: "flex", gap: space.xs, borderBottom: `1px solid ${color.border}`, marginBottom: space.sm }}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === now.id}
+              onClick={() => setTab(t.id)}
+              style={{
+                all: "unset",
+                cursor: "pointer",
+                padding: `${space.xs}px ${space.md}px`,
+                fontWeight: t.id === now.id ? 700 : 400,
+                color: t.id === now.id ? color.primary : color.muted,
+                borderBottom: `2px solid ${t.id === now.id ? color.primary : "transparent"}`,
+                marginBottom: -1,
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+          <small style={{ marginLeft: "auto", alignSelf: "center", color: color.muted }}>{now.hint}</small>
+        </div>
+        {now.id === "manual" ? manualBody : allBody}
+      </div>
+    );
+  }
   return (
-    <div style={{ display: "grid", gap: space.sm, marginTop: folded ? space.lg : 0 }}>
+    <div style={{ display: "grid", gap: space.sm, marginTop: space.lg }}>
       <Fold title={TEXT.manual} hint={TEXT.manualHint(manual.length)} open={openManual} onToggle={() => setOpenManual((v) => !v)} folded={folded}>
-        <ManualCustomers rows={manual} contracted={rows.filter((r) => !r.manual)} onChange={changed} bare />
+        {manualBody}
       </Fold>
       <Fold title={TEXT.all} hint={TEXT.allHint(rows.length)} open={openAll} onToggle={() => setOpenAll((v) => !v)} folded={folded}>
-        {!c ? (
-          <EmptyState message={TEXT.empty} />
-        ) : (
-          <>
-            고객사:{" "}
-            <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
-              {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{customerLabel(r)}</option>)}
-            </select>
-            <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
-            {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}
-            <p style={{ color: color.muted }}>{c.manual ? "화면에서 입력한 화주 (위에서 고치기)" : "읽기 전용 (원본은 구글 드라이브)"}</p>
-          </>
-        )}
+        {allBody}
       </Fold>
     </div>
   );
