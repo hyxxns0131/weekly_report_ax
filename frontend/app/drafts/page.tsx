@@ -1,7 +1,8 @@
 "use client";
 // 보고서·메일 (B2-01~05·07·08, KHW). DESIGN.md 8장. 자동 발송 없음: 초안 → 승인 → 발송.
-// 단계 바(KHS)의 ?step=report|draft|send에 따라 그 단계 것만 보여 준다.
-//   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 초안 만들기·고치기·이력  ③ send: 본문 보기(읽기만)·[복사]·승인·보관
+// 단계 바(KHS)의 ?step=report|draft에 따라 그 단계 것만 보여 준다.
+//   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 메일 확인·승인 (초안 만들기·고치기·메일 모양·승인·복사·보관·이력)
+// 12/8 KHW: 예전 ③ send(승인·복사)는 화면이 ②와 거의 같아 ②로 합쳤다. 예전 주소 ?step=send는 ②로 연다.
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -19,26 +20,21 @@ import type { ArchiveState, ReportOut, SectionId } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
-import { DraftView } from "./_components/DraftView";
 import { HistoryPanel } from "./_components/HistoryPanel";
 import { ReannouncePanel } from "./_components/ReannouncePanel";
 import { ReportPreview } from "./_components/ReportPreview";
 import { SectionOrderPanel } from "./_components/SectionOrderPanel";
 import { SendPanel } from "./_components/SendPanel";
 import { TipPanel } from "./_components/TipPanel";
-import { WarningList } from "./_components/WarningList";
 
 const TEXT = {
   title: "보고서·메일",
   report: "보고서 조립",
   drafts: "메일 초안 만들기",
   empty: "아직 초안이 없습니다. [메일 초안 만들기]를 눌러 주세요. 보고서를 다시 조립한 뒤 초안을 만듭니다.",
-  emptySend: "아직 초안이 없습니다. ② 메일 초안에서 초안을 먼저 만들어 주세요.",
   reportHint: "[보고서 조립]을 누르면 이번 주 보고서 미리보기가 나옵니다.",
-  draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 이미 고친 본문은 지우지 않습니다.",
-  nextDraft: "다음: ② 메일 초안 →",
-  nextSend: "다음: ③ 승인·복사 →",
-  prevDraft: "← 본문 고치기 (② 메일 초안)",
+  draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 이미 고친 본문은 지우지 않습니다. 메일마다 고치고 [저장] → [승인] → [복사]해서 메일 프로그램에서 보내 주세요.",
+  nextDraft: "다음: ② 메일 확인·승인 →",
   currentMail: "📧 지금 보는 메일:",
   unsaved: "본문에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   confirmed: "보고서 확정 (드라이브 보관함)",
@@ -67,8 +63,8 @@ function BlockedNotice({ message, busy, onRecheck }: { message: string; busy: bo
 
 // 발송 설정을 못 읽으면 발송을 막아 둔다
 
-type Step = "report" | "draft" | "send";
-const STEP_KEYS: Step[] = ["report", "draft", "send"];
+type Step = "report" | "draft";
+const STEP_KEYS: Step[] = ["report", "draft"];
 
 /** 오른쪽에 지금 어느 메일을 보고 있는지 (왼쪽 목록의 하늘색 칸과 같은 이름) */
 function CurrentMail({ name }: { name: string }) {
@@ -251,7 +247,7 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
           {archive?.report?.link && <> · <a href={archive.report.link} target="_blank" rel="noreferrer">{TEXT.reportLink}</a></>}
         </span>
       </div>
-      {blocked !== null && step !== "send" && (
+      {blocked !== null && (
         <BlockedNotice message={blocked} busy={busy} onRecheck={() => void act(checkReady)} />
       )}
       {error && <ErrorState message={error} />}
@@ -279,38 +275,17 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
               {current && (
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <CurrentMail name={draftName(current, names)} />
-                  <DraftEditor draft={current} onSaved={load} onDirtyChange={setDirty} />
-                  <WarningList warnings={current.warnings} />
+                  <DraftEditor key={current.id} draft={current} onSaved={load} onDirtyChange={setDirty}
+                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? null} />
+                  <SendPanel draft={current} archive={archive?.drafts[String(current.id)] ?? null} />
                   <HistoryPanel draft={current} dirty={dirty} onRestored={load} />
                 </div>
               )}
             </div>
           )}
-          {drafts.length > 0 && <NextLink href="/drafts/?step=send" label={TEXT.nextSend} />}
         </>
       )}
 
-      {step === "send" && (
-        drafts.length === 0 ? (
-          <EmptyState message={TEXT.emptySend} />
-        ) : (
-          <>
-            <div style={{ display: "flex", gap: 16 }}>
-              <DraftList drafts={drafts} names={names} selected={selected} onSelect={selectDraft} />
-              {current && (
-                <div style={{ flex: 1 }}>
-                  <CurrentMail name={draftName(current, names)} />
-                  <DraftView draft={current} />
-                  <WarningList warnings={current.warnings} />
-                  <SendPanel key={current.id} draft={current} onChanged={load}
-                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? null} />
-                  <p style={{ marginTop: 12 }}><Link href="/drafts/?step=draft">{TEXT.prevDraft}</Link></p>
-                </div>
-              )}
-            </div>
-          </>
-        )
-      )}
     </>
   );
 }
@@ -319,7 +294,8 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
 function StepBody({ run }: { run: Run }) {
   const params = useSearchParams();
   const raw = params.get("step");
-  const step: Step = STEP_KEYS.find((k) => k === raw) ?? "report";
+  // 예전 ③ 승인·복사 주소(?step=send)는 합친 ②로 연다 (12/8)
+  const step: Step = raw === "send" ? "draft" : STEP_KEYS.find((k) => k === raw) ?? "report";
   const draft = Number(params.get("draft"));
   return <Body run={run} step={step} initialDraft={Number.isInteger(draft) && draft > 0 ? draft : null} />;
 }

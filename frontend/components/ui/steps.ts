@@ -19,8 +19,8 @@ export const STEPS: StepDef[] = [
   { key: "match", group: "b1", name: "고객사 판단", href: "/customers/" },
   { key: "law", group: "b1", name: "법령 정리", href: "/law/" },
   { key: "report", group: "b2", name: "보고서 조립", href: "/drafts/?step=report" },
-  { key: "draft", group: "b2", name: "메일 초안", href: "/drafts/?step=draft" },
-  { key: "send", group: "b2", name: "승인·복사", href: "/drafts/?step=send" },
+  // 12/8 KHW: 예전 ② 메일 초안 + ③ 승인·복사를 하나로 합쳤다 (화면이 거의 같아서)
+  { key: "draft", group: "b2", name: "메일 확인·승인", href: "/drafts/?step=draft" },
   // ④ 검증(/evaluate/)은 12/3 KHW 결정으로 단계에서 뺐다. 화면은 개발용으로 주소로만 연다.
 ];
 
@@ -36,7 +36,7 @@ const PAGE_STEPS: Record<string, { group: StepGroup; keys: string[] }> = {
   "/collect/": { group: "b1", keys: ["select"] },
   "/customers/": { group: "b1", keys: ["match"] },
   "/law/": { group: "b1", keys: ["law"] },
-  "/drafts/": { group: "b2", keys: ["report", "draft", "send"] },
+  "/drafts/": { group: "b2", keys: ["report", "draft"] },
   "/evaluate/": { group: "b2", keys: ["evaluate"] },
 };
 

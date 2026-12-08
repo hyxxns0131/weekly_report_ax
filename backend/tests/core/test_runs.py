@@ -20,8 +20,7 @@ def test_create_run_and_status(client: TestClient, auth_headers: dict[str, str])
         "match",
         "law",
         "report",
-        "draft",
-        "send",
+        "draft",  # 12/8: 메일 초안 + 승인·복사 = 메일 확인·승인
     ]
     assert status["current"] == {"b1": "select", "b2": "report"}
     assert status["materials_ready"] is False
@@ -141,6 +140,10 @@ def test_week_summary_counts_and_todo_mails(
     c = status["counts"]
     assert (c["unfit"], c["inspection"], c["customers"], c["laws"]) == (2, 1, 2, 1)
     todos = {t["key"]: t for t in status["todos"]}
+    assert todos["approval_waiting"]["href"] == "/drafts/?step=draft"
+    draft = next(st for st in status["steps"] if st["key"] == "draft")
+    assert (draft["name"], draft["done"]) == ("메일 확인·승인", False)
+    assert draft["note"] == "경고 2건 · 승인 1/3"
     warn = todos["draft_warnings"]["mails"]
     assert [(m["customer_id"], m["warnings"]) for m in warn] == [("C001", 2)]
     waiting = todos["approval_waiting"]["mails"]

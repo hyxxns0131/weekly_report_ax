@@ -158,7 +158,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
                   <span style={{ fontSize: 13, color: color.success }}>✔ {TEXT.sent}</span>
                 ) : locked ? (
                   <span style={{ fontSize: 13, color: color.muted }}>
-                    {TEXT.notApproved} · <Link href={`/drafts/?step=send&draft=${m.draft_id}`}>{TEXT.goApprove}</Link>
+                    {TEXT.notApproved} · <Link href={`/drafts/?step=draft&draft=${m.draft_id}`}>{TEXT.goApprove}</Link>
                   </span>
                 ) : (
                   <span style={{ fontSize: 13, color: color.muted }}>{TEXT.approved}</span>

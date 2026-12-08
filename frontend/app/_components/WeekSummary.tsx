@@ -46,7 +46,7 @@ function tiles(c: RunCounts): Tile[] {
       label: "메일",
       value: c.drafts,
       unit: TEXT.unit.mail,
-      href: "/drafts/?step=send",
+      href: "/drafts/?step=draft",
       sub: c.drafts ? TEXT.approved(done, c.drafts) : TEXT.noMail,
     },
   ];

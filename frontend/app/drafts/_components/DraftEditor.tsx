@@ -1,11 +1,19 @@
 "use client";
-// B2-04 본문 수정·저장·복사 (KHW). AI 초안과 수정본 나란히 보기.
+// B2-04·05 본문 수정·저장·승인·복사 (KHW). AI 초안과 수정본 나란히 보기.
+// 12/8 KHW: ② 메일 초안과 ③ 승인·복사를 '② 메일 확인·승인' 하나로 합쳤다.
+// - 버튼은 본문 위 한 줄에 하는 순서대로: [고치기 | 메일 모양] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
+// - 지금 할 차례 버튼만 파랗게. 저장 안 한 수정이 있으면 승인을 잠근다 (고치기 전 글이 승인되지 않게)
+// - 메일 모양은 아래로 펼치지 않고 본문 칸 자리에 같은 높이로 바꿔 끼운다. 승인하면 메일 모양으로 바뀐다
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
+import { approve, archiveDraft } from "../../../lib/api/b2/send";
+import type { ArchiveRecord } from "../../../lib/types/b2";
 import type { MailDraft } from "../../../lib/types/core";
+import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
-import { MailCopyBar } from "./MailCopyBar";
+import { copyMail, copyResultText, MailPreview } from "./MailCopyBar";
+import { WarningList } from "./WarningList";
 import { type Deco, HL_COLOR, toggleDeco } from "./highlight";
 import { TableEditor } from "./TableEditor";
 import { cleanCell, findTables, headerForPaste, insertTableAt, lineAt, looksLikeHeader, parseTsv, replaceTable } from "./tableText";
@@ -40,6 +48,24 @@ const TEXT = {
     "__": "밑줄을 그었어요(본문에는 __글자__로 보여요). 다시 Ctrl+U를 누르면 풀려요. [저장]을 눌러야 반영돼요.",
   } as Record<string, string>,
   highlighted: "형광펜을 칠했어요(본문에는 ==글자==로 보여요). 메일에서는 노란 바탕이에요. [저장]을 눌러야 반영돼요.",
+  viewEdit: "✏️ 고치기",
+  viewMail: "👀 메일 모양",
+  save: "💾 저장",
+  approve: "✔ 승인",
+  copy: "📋 복사",
+  more: "⋯",
+  moreTitle: "그 밖의 기능",
+  loadAi: "↩ AI 초안 불러오기",
+  archive: "🗂 드라이브에 보관",
+  archiveAgain: "🗂 드라이브에 다시 보관",
+  archiveOk: "드라이브에 보관했습니다.",
+  archiveNeedApproval: "먼저 [승인]해 주세요. 승인한 뒤 드라이브에 보관할 수 있습니다.",
+  archiveNoFolder: "드라이브 보관 폴더가 아직 정해지지 않았어요. 관리자에게 문의해 주세요.",
+  needSave: "먼저 [저장]해 주세요. 저장한 글이 승인됩니다.",
+  needAck: "경고를 확인하고 아래 체크를 하면 [승인]이 열려요.",
+  ack: "경고를 확인했습니다",
+  approveOk: "승인했어요. 보낼 모습 그대로 마지막으로 보고 [복사]해서 메일 프로그램에 붙여 넣어 주세요.",
+  failed2: "실패",
   pastedGuess: (g: string) => `엑셀 내용을 새 표로 넣었어요. 복사한 칸에 열 이름이 없어 '${g}' 열 이름을 붙였어요. 다르면 [표 고치기]에서 고쳐 주세요. [저장]을 눌러야 반영돼요.`,
 };
 
@@ -120,11 +146,17 @@ const BOX: CSSProperties = {
   resize: "none",
 };
 
-export function DraftEditor({ draft, onSaved, onDirtyChange }: {
+export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange }: {
   draft: MailDraft;
-  onSaved: () => void;
+  archive: ArchiveRecord | null; // B2-08 드라이브 보관 기록
+  folderSet: boolean | null; // 보관 폴더가 정해졌는지 (모르면 null)
+  onSaved: () => void; // 저장·승인·보관 뒤 목록을 다시 읽는다
   onDirtyChange: (dirty: boolean) => void;
 }) {
+  const [view, setView] = useState<"edit" | "mail">("edit");
+  const [ack, setAck] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [body, setBody] = useState("");
   const [side, setSide] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -169,6 +201,9 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   // 저장 뒤 다시 불러와도 "저장했습니다" 안내는 남기고, 다른 초안으로 바꿀 때만 지운다.
   useEffect(() => {
     setMsg(null);
+    setView("edit");
+    setAck(false);
+    setMenu(false);
   }, [draft.id]);
   // 저장 안 한 수정이 있는지 화면(page.tsx)에 알린다. 다른 초안으로 넘어가기 전에 물어보는 데 쓴다.
   const dirty = body !== (draft.final_body ?? draft.ai_body);
@@ -197,9 +232,88 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
     setMsg(r[1]);
   }
 
+  const sent = draft.status === "sent";
+  const dropped = isDropped(draft);
+  const needAck = draft.warnings.length > 0 && !ack;
+  const canApprove = !busy && !dropped && draft.status === "draft" && !dirty && !needAck;
+  const canArchive = !dropped && (draft.status === "approved" || sent);
+  // 지금 할 차례: 고쳤으면 저장, 저장했으면 승인, 승인했으면 복사
+  const next = dirty ? "save" : canApprove ? "approve" : draft.status !== "draft" && !dropped ? "copy" : null;
+
+  async function act(fn: () => Promise<unknown>, ok: string, after?: () => void) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn();
+      setMsg(ok);
+      after?.();
+      onSaved();
+    } catch (e) {
+      setMsg(`${TEXT.failed2}: ${e instanceof Error ? e.message : ""}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSave() {
+    if (!dirty) {
+      setMsg(TEXT.unchanged);
+      return;
+    }
+    await act(() => saveDraft(draft.id, body), draft.status === "approved" ? TEXT.savedRevoked : TEXT.saved);
+  }
+
   return (
     <div>
-      <p><strong>제목:</strong> {draft.subject}</p>
+      <p style={{ margin: "0 0 8px" }}><strong>제목:</strong> {draft.subject}</p>
+      {/* 버튼 한 줄: 스크롤해도 위에 붙어 있다 */}
+      <div style={{ position: "sticky", top: 0, zIndex: 5, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: 8, border: `1px solid ${color.border}`, borderRadius: 10, background: color.surface }}>
+        <span role="group" style={{ display: "inline-flex", border: `1px solid ${color.border}`, borderRadius: 8, overflow: "hidden" }}>
+          {(["edit", "mail"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+              style={{ border: 0, borderRadius: 0, fontWeight: view === v ? 700 : 400, background: view === v ? color.primary : "transparent", color: view === v ? "#fff" : color.muted, boxShadow: "none" }}>
+              {v === "edit" ? TEXT.viewEdit : TEXT.viewMail}
+            </button>
+          ))}
+        </span>
+        <button type="button" className={next === "save" ? "primary" : undefined} disabled={busy || sent} onClick={() => void onSave()}>{TEXT.save}</button>
+        <span aria-hidden style={{ color: color.muted }}>→</span>
+        <button type="button" className={next === "approve" ? "primary" : undefined} disabled={!canApprove}
+          title={dirty ? TEXT.needSave : needAck ? TEXT.needAck : undefined}
+          onClick={() => void act(() => approve(draft.id, ack), TEXT.approveOk, () => setView("mail"))}>{TEXT.approve}</button>
+        <span aria-hidden style={{ color: color.muted }}>→</span>
+        <button type="button" className={next === "copy" ? "primary" : undefined} disabled={dropped}
+          onClick={async () => setMsg(copyResultText(await copyMail(draft.id, body)))}>{TEXT.copy}</button>
+        <span style={{ marginLeft: "auto", position: "relative" }}>
+          <button type="button" aria-haspopup="menu" aria-expanded={menu} title={TEXT.moreTitle} onClick={() => setMenu((v) => !v)}>{TEXT.more}</button>
+          {menu && (
+            <span role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 6, display: "grid", gap: 4, padding: 6, minWidth: 200, background: color.surface, border: `1px solid ${color.border}`, borderRadius: 8, boxShadow: "0 6px 20px rgba(30,70,140,.15)" }}>
+              <button type="button" role="menuitem" disabled={sent || body === draft.ai_body} onClick={() => {
+                setMenu(false);
+                setView("edit");
+                setBody(draft.ai_body);
+                setMsg(TEXT.loadedAi);
+              }}>{TEXT.loadAi}</button>
+              <button type="button" role="menuitem" disabled={busy || !canArchive || folderSet === false}
+                title={!canArchive ? TEXT.archiveNeedApproval : folderSet === false ? TEXT.archiveNoFolder : undefined}
+                onClick={() => {
+                  setMenu(false);
+                  void act(() => archiveDraft(draft.id), TEXT.archiveOk);
+                }}>{archive?.name ? TEXT.archiveAgain : TEXT.archive}</button>
+            </span>
+          )}
+        </span>
+      </div>
+      <p style={{ margin: "6px 2px", minHeight: 20, fontSize: 13 }}>
+        {dirty && <span style={{ color: color.warning, marginRight: 8 }}>{TEXT.dirty}</span>}
+        {msg ? <span style={{ color: color.muted }}>{msg}</span>
+          : dirty ? <span style={{ color: color.muted }}>{TEXT.needSave}</span>
+          : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span> : null}
+      </p>
+      {view === "mail" ? (
+        <MailPreview draftId={draft.id} body={body} height={Number(BOX.height)} />
+      ) : (
+      <>
       <label><input type="checkbox" checked={side} onChange={(e) => setSide(e.target.checked)} /> AI 초안 나란히 보기</label>
       <label style={{ marginLeft: 16 }}><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} /> {TEXT.showMarks}</label>
       <span style={{ marginLeft: 12, fontSize: 13, color: color.muted }}>
@@ -241,7 +355,7 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
               <Marked text={body} marks={marks ? diff.editChanged : new Set<number>()} bg={EDIT_MARK} showText={false} focus={tableLines} />
             </div>
           )}
-          <textarea ref={editRef} value={body} onChange={(e) => { setBody(e.target.value); setTableLines(null); }}
+          <textarea ref={editRef} aria-label={TEXT.editLabel} value={body} onChange={(e) => { setBody(e.target.value); setTableLines(null); }}
             onMouseUp={markCursor} onKeyUp={markCursor}
             onKeyDown={(e) => {
               // 메일에 쓰는 꾸밈 단축키: Ctrl+B 굵게, Ctrl+U 밑줄
@@ -254,27 +368,14 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
             style={{ ...BOX, position: "relative", width: "100%", background: marks || tableLines || hasHl ? "transparent" : color.surface }} />
         </div>
       </div>
-      <button type="button" disabled={draft.status === "sent"} onClick={async () => {
-        if (body === (draft.final_body ?? draft.ai_body)) {
-          setMsg(TEXT.unchanged);
-          return;
-        }
-        try {
-          await saveDraft(draft.id, body);
-          setMsg(draft.status === "approved" ? TEXT.savedRevoked : TEXT.saved);
-          onSaved();
-        } catch (e) {
-          setMsg(`${TEXT.failed}: ${e instanceof Error ? e.message : ""}`);
-        }
-      }}>저장</button>{" "}
-      <button type="button" disabled={draft.status === "sent" || body === draft.ai_body} onClick={() => {
-        setBody(draft.ai_body);
-        setMsg(TEXT.loadedAi);
-      }}>AI 초안 불러오기</button>{" "}
-      {dirty && <span style={{ color: color.warning, marginLeft: 8 }}>{TEXT.dirty}</span>}
-      {msg && <span style={{ color: color.muted, marginLeft: 8 }}>{msg}</span>}
-      {/* [복사]·[메일 모양 보기]: 본문에 있는 글 그대로(저장 전이어도) 메일 모양으로 */}
-      <MailCopyBar draftId={draft.id} body={body} />
+      </>
+      )}
+      <WarningList warnings={draft.warnings} />
+      {!dropped && draft.warnings.length > 0 && draft.status === "draft" && (
+        <label style={{ display: "block", color: color.warning, marginBottom: 8 }}>
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> {TEXT.ack}
+        </label>
+      )}
     </div>
   );
 }
