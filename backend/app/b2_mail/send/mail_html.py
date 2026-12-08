@@ -65,7 +65,16 @@ CELL_STYLE = (
     "border:1px solid #999;padding:4px 6px;vertical-align:middle;text-align:center;"
     f"max-width:{CELL_MAX}px"
 )
-HEAD_STYLE = CELL_STYLE + f";background:{HEAD_BG};font-weight:bold;white-space:nowrap"
+HEAD_STYLE = CELL_STYLE + f";background-color:{HEAD_BG};font-weight:bold;white-space:nowrap"
+# 받는 쪽(네이버·다음·Outlook 등)이 style을 덜 읽어도 표 모양이 남게 예전 방식 속성도 같이 단다
+# (12/8 2단계 복사 안정화). 바탕색은 짧은 background 대신 background-color로 쓴다.
+TABLE_ATTRS = ' border="1" cellpadding="4" cellspacing="0"'
+# 사진 자리 줄 "[사진: 무슨 사진]" → 점선 상자 (이미지는 Gmail에서 직접 넣는다, 12/9 KHW)
+PHOTO = re.compile(r"^\[사진(?:\s*:\s*([^\]]*))?\]$")
+PHOTO_STYLE = (
+    "display:inline-block;border:1px dashed #999999;padding:6px 10px;"
+    "color:#666666;background-color:#f5f5f5"
+)
 BODY_STYLE = "font-family:'Malgun Gothic',sans-serif;font-size:10pt;line-height:1.6"
 TITLE_STYLE = "font-size:12pt;font-weight:bold"
 
@@ -88,6 +97,8 @@ def _mask_urls(text: str) -> tuple[str, list[Link]]:
     다만 "==출처 https://a.kr==" 처럼 앞에서 열린 꾸밈이 주소 바로 뒤에서 닫히면,
     그 닫는 표시는 주소가 아니라 꾸밈으로 본다.
     """
+    # 자리표 글자(\x00)가 본문에 섞이면(붙여넣기 등) 없는 주소 번호를 찾다 멈추니 먼저 지운다
+    text = text.replace("\x00", "")
     urls: list[Link] = []
     out: list[str] = []
     pos = 0
@@ -141,7 +152,7 @@ def _deco(text: str, urls: list[Link]) -> str:
         inner = _deco(m.group(2), urls)
         mark = m.group(1)
         if mark == "==":
-            out.append(f'<span style="background:{HIGHLIGHT}">{inner}</span>')
+            out.append(f'<span style="background-color:{HIGHLIGHT}">{inner}</span>')
         elif mark == "**":
             out.append(f"<b>{inner}</b>")
         else:
@@ -180,7 +191,13 @@ def _span(rs: int, cs: int) -> str:
 
 
 def _td(
-    cell: str, row_hl: bool, same_maker: bool = False, rs: int = 1, cs: int = 1, wide: bool = False
+    cell: str,
+    row_hl: bool,
+    same_maker: bool = False,
+    rs: int = 1,
+    cs: int = 1,
+    wide: bool = False,
+    pos: str = "",
 ) -> str:
     """표 칸 하나. 칸 전체 형광펜이거나 행 전체 형광펜이면 칸 바탕을 칠한다.
 
@@ -190,20 +207,23 @@ def _td(
     m = _HL_CELL.match(cell)
     if m:
         cell = m.group(1).strip()
-    style = CELL_STYLE + (f";background:{HIGHLIGHT}" if m or row_hl else "")
+    hl = bool(m or row_hl)
+    style = CELL_STYLE + (f";background-color:{HIGHLIGHT}" if hl else "")
     if same_maker:
         style += f";color:{SAME_MAKER_TEXT}"
     width = f' width="{CELL_MAX}"' if wide and cs == 1 else ""
-    return f'<td style="{style}"{_span(rs, cs)}{width}>{_cell_html(cell)}</td>'
+    bg = f' bgcolor="{HIGHLIGHT}"' if hl else ""
+    return f'<td{bg}{pos} style="{style}"{_span(rs, cs)}{width}>{_cell_html(cell)}</td>'
 
 
-def _th(cell: str, rs: int = 1, cs: int = 1) -> str:
+def _th(cell: str, rs: int = 1, cs: int = 1, pos: str = "") -> str:
     """머리줄 칸. 칸 전체 형광펜이면 바탕을 칠한다."""
     m = _HL_CELL.match(cell)
-    style = HEAD_STYLE + (f";background:{HIGHLIGHT}" if m else "")
+    style = HEAD_STYLE + (f";background-color:{HIGHLIGHT}" if m else "")
     text = m.group(1).strip() if m else cell
     inner = "<br>".join(html.escape(_plain(p)) for p in text.split(CELL_BR))
-    return f'<th style="{style}"{_span(rs, cs)}>{inner}</th>'
+    bg = HIGHLIGHT if m else HEAD_BG
+    return f'<th bgcolor="{bg}"{pos} style="{style}"{_span(rs, cs)}>{inner}</th>'
 
 
 def _cell_html(cell: str) -> str:
@@ -292,14 +312,20 @@ def _merge(grid: list[list[str]], head: int) -> tuple[list[list[Pos]], dict[Pos,
     return owner, span
 
 
-def _table(rows: list[str]) -> str:
+def _table(rows: list[str], start: int | None = None) -> str:
+    """표 한 개. start(표 첫 줄의 본문 줄 번호)를 주면 미리보기용 위치 표시를 붙인다.
+
+    data-start: 표 첫 줄 번호, 칸마다 data-r·data-c: 구분 줄을 뺀 행 번호(머리줄 0부터)·열 번호
+    (화면 tableText.findTables의 [header, ...rows] 번호와 같다).
+    """
     body, head = _split_table(rows)
     if not body:
         return ""
     grid = [_cells(r) for r in body]
     owner, span = _merge(grid, head)
     wide = _wide_cols(grid, head, owner)
-    parts = [f'<table style="{TABLE_STYLE}">']
+    mark = f' data-start="{start}" data-heads="{head}"' if start is not None else ""
+    parts = [f'<table{TABLE_ATTRS}{mark} style="{TABLE_STYLE}">']
     for i, row in enumerate(grid):
         same = i >= head and bool(_SAME_MAKER.search(body[i]))
         cells: list[str] = []
@@ -308,7 +334,10 @@ def _table(rows: list[str]) -> str:
                 continue  # 위·왼쪽 칸에 합쳐진 칸
             c = "" if c in (UP, LEFT) else LITERAL.get(c, c)  # 합칠 칸이 없는 기호는 빈 칸
             rs, cs = span[(i, j)]
-            cells.append(_th(c, rs, cs) if i < head else _td(c, same, same, rs, cs, j in wide))
+            pos = f' data-r="{i}" data-c="{j}"' if start is not None else ""
+            cells.append(
+                _th(c, rs, cs, pos) if i < head else _td(c, same, same, rs, cs, j in wide, pos)
+            )
         parts.append(f"<tr>{''.join(cells)}</tr>")
     parts.append("</table>")
     return "".join(parts)
@@ -325,6 +354,11 @@ def _layout() -> tuple[list[str], list[str]]:
 def _text_line(line: str) -> str:
     stripped = line.lstrip(" ")
     indent = "&nbsp;" * (len(line) - len(stripped))
+    photo = PHOTO.match(stripped.rstrip())
+    if photo:  # 사진 자리 (12/9 KHW): 붙여 넣은 뒤 Gmail에서 사진으로 바꾼다
+        what = (photo.group(1) or "").strip()
+        label = "📷 사진 넣을 자리" + (f": {html.escape(what)}" if what else "")
+        return indent + f'<span style="{PHOTO_STYLE}">{label}</span>'
     names, labels = _layout()
     head = re.match(r"\d+\.\s+(.*)$", stripped)
     if not indent and head and any(head.group(1).startswith(n) for n in names):
@@ -398,21 +432,31 @@ def to_plain(body: str) -> str:
     return "\n".join(out)
 
 
-def to_html(body: str) -> str:
-    """일반 글 본문 → HTML 문서 한 개."""
+def to_html(body: str, marks: bool = False) -> str:
+    """일반 글 본문 → HTML 문서 한 개.
+
+    marks: 메일 모양에서 바로 고치기(3단계) 화면용. 글 줄은 data-line(본문 줄 번호)을 단 span으로,
+    표는 data-start·칸마다 data-r·data-c를 단다. 모양(글자·색·표)은 그대로라 복사본과 같아 보인다.
+    """
     lines = body.replace("\r\n", "\n").split("\n")
     out: list[str] = []
     table: list[str] = []
-    for line in lines:
+    start = 0
+    for i, line in enumerate(lines):
         if line.strip().startswith("|"):
+            if not table:
+                start = i
             table.append(line)
             continue
         if table:
-            out.append(_table(table))
+            out.append(_table(table, start if marks else None))
             table = []
-        out.append(_text_line(line) + "<br>")
+        text = _text_line(line)
+        if marks:
+            text = f'<span data-line="{i}">{text or "&nbsp;"}</span>'
+        out.append(text + "<br>")
     if table:
-        out.append(_table(table))
+        out.append(_table(table, start if marks else None))
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
         f'<body><div style="{BODY_STYLE}">{"".join(out)}</div></body></html>'

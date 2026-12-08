@@ -1,5 +1,7 @@
 """B2-05 본문 글 → HTML 변환 (표·이스케이프·링크)."""
 
+import re
+
 from app.b2_mail.send.mail_html import to_html, to_plain
 
 BODY = """수신자 제위
@@ -15,7 +17,7 @@ def test_table_lines_become_html_table() -> None:
     out = to_html(BODY)
     assert out.count("<table") == 1
     assert out.count("<tr>") == 2  # 머리줄 + 1건, |---| 줄은 빠짐
-    assert '<th style="' in out and "제조국가</th>" in out
+    assert '<th bgcolor="#e2efda" style="' in out and "제조국가</th>" in out
     assert "---" not in out
 
 
@@ -100,8 +102,8 @@ def test_highlight_marks_become_yellow() -> None:
         "  이번 개정은 ==농/임/수산물 수입== 화주 참고\n"
         "| 구분 | 대상 |\n|---|---|\n| ==추가국== | ==EU 4개국== |"
     )
-    assert '<span style="background:#ffff00">농/임/수산물 수입</span>' in out
-    assert out.count('background:#ffff00">추가국</td>') == 1
+    assert '<span style="background-color:#ffff00">농/임/수산물 수입</span>' in out
+    assert out.count('background-color:#ffff00">추가국</td>') == 1
     assert "==" not in out
 
 
@@ -111,7 +113,7 @@ def test_same_maker_row_is_highlighted() -> None:
     out = to_html(body)
     same = out.split("<tr>")[2]
     other = out.split("<tr>")[3]
-    assert same.count("background:#ffff00") == 2 and "background:#ffff00" not in other
+    assert same.count("background-color:#ffff00") == 2 and "background-color:#ffff00" not in other
 
 
 def test_plain_text_drops_highlight_marks() -> None:
@@ -136,14 +138,14 @@ def test_past_mail_layout_title_heading_and_labels() -> None:
 def test_bold_and_underline_marks() -> None:
     out = to_html("  **2026년 12월 31일부터** 표시 __의무__ ==**요약**==")
     assert "<b>2026년 12월 31일부터</b>" in out and "<u>의무</u>" in out
-    assert '<span style="background:#ffff00"><b>요약</b></span>' in out
+    assert '<span style="background-color:#ffff00"><b>요약</b></span>' in out
     assert to_plain("**굵게** __밑줄__ ==**둘 다**==") == "굵게 밑줄 둘 다"
 
 
 def test_same_maker_row_red_text_and_green_head() -> None:
     body = "| 제조국가 | 관련 화주 |\n|---|---|\n| 베트남 | A사 【같은 제조사】 |"
     out = to_html(body)
-    assert "background:#e2efda" in out.split("<tr>")[1]
+    assert "background-color:#e2efda" in out.split("<tr>")[1]
     assert "color:#c00000" in out.split("<tr>")[2]
 
 
@@ -154,14 +156,14 @@ def test_marks_inside_url_are_not_decoration() -> None:
     out = to_html(f"  참고 {a} 와 {b}")
     assert f'<a href="{a}">' in out
     assert f'<a href="{b.replace("&", "&amp;")}">' in out
-    assert "<u>" not in out and "background:#ffff00" not in out
+    assert "<u>" not in out and "background-color:#ffff00" not in out
     assert to_plain(f"참고 {a} 와 {b}") == f"참고 {a} 와 {b}"
 
 
 def test_decoration_around_url_still_works() -> None:
     """꾸밈이 주소를 감싸면(주소 바로 뒤에서 닫힘) 꾸밈으로 본다."""
     out = to_html("  ==출처 https://example.com/a== 와 **https://example.com/b**")
-    assert '<span style="background:#ffff00">출처 <a href="https://example.com/a">' in out
+    assert '<span style="background-color:#ffff00">출처 <a href="https://example.com/a">' in out
     assert '<b><a href="https://example.com/b">' in out
     assert to_plain("==보기 https://example.com/a==") == "보기 https://example.com/a"
     # 앞에서 열린 꾸밈이 없으면 주소 끝 ==는 주소다
@@ -199,7 +201,7 @@ def test_merged_header_two_rows() -> None:
 def test_merged_body_rowspan() -> None:
     rows = _rows(to_html(MERGED))
     assert 'rowspan="3">농산물</td>' in rows[2]
-    assert "background:#ffff00" in rows[2] and 'rowspan="3">A사</td>' in rows[2]
+    assert "background-color:#ffff00" in rows[2] and 'rowspan="3">A사</td>' in rows[2]
     assert rows[3].count("<td") == 2  # 깐도라지 | 이산화황
     assert "^" not in "".join(rows)
     assert "<td" in rows[5] and "rowspan" not in rows[5]
@@ -262,3 +264,64 @@ def test_long_column_gets_width_for_outlook() -> None:
 
 def test_short_table_has_no_width() -> None:
     assert "width=" not in to_html("| 가 | 나 |\n|---|---|\n| 짧은 글 | [가공식품] 과자 |")
+
+
+def test_table_keeps_shape_in_other_mail_programs() -> None:
+    """2단계 복사 안정화: 받는 쪽(네이버·Outlook 등)이 style을 덜 읽어도 표 모양이 남게.
+
+    표에 border·cellpadding·cellspacing 속성, 머리줄·형광펜 칸에 bgcolor를 같이 달고,
+    바탕색은 background-color로 쓴다.
+    """
+    out = to_html("| 국가 | 회사 |\n|---|---|\n| ==중국== | A사 |")
+    assert '<table border="1" cellpadding="4" cellspacing="0" style="' in out
+    assert '<th bgcolor="#e2efda" style="' in out
+    assert '<td bgcolor="#ffff00" style="' in out
+    assert "background:" not in out
+
+
+def test_plain_copy_has_no_marks() -> None:
+    """[복사]의 글자만 버전(메모장 등)에는 꾸밈·링크 표기 기호가 남지 않는다."""
+    body = "   # [「가상 고시」 일부개정](https://example.com/law/1)\n   ==# 요약 : **가상**=="
+    plain = to_plain(body)
+    assert "[「가상 고시」 일부개정]" not in plain and "==" not in plain and "**" not in plain
+    assert "「가상 고시」 일부개정 (https://example.com/law/1)" in plain
+
+
+def test_marks_put_positions_on_lines_and_cells() -> None:
+    """3단계 메일 모양에서 바로 고치기: 미리보기에만 줄·칸 위치 표시. 복사용에는 없다."""
+    body = "안내\n\n| 국가 | 회사 |\n|---|---|\n| 중국 | A사 |\n| ^ | B사 |\n끝"
+    marked = to_html(body, marks=True)
+    assert '<span data-line="0">안내</span><br>' in marked
+    assert '<span data-line="1">&nbsp;</span><br>' in marked  # 빈 줄도 누를 수 있게
+    assert '<span data-line="6">끝</span>' in marked
+    assert 'data-start="2" data-heads="1"' in marked
+    assert ' data-r="0" data-c="1" style=' in marked  # 머리줄
+    assert ' data-r="1" data-c="0" style=' in marked and 'rowspan="2"' in marked
+    assert 'data-r="2" data-c="0"' not in marked  # 합쳐진 칸은 그리지 않는다
+    assert ' data-r="2" data-c="1" style=' in marked
+    plain = to_html(body)
+    assert "data-" not in plain
+    # 위치 표시만 다르고 나머지 모양은 같다
+    stripped = re.sub(r'<span data-line="\d+">(.*?)</span>', r"\1", marked)
+    stripped = re.sub(r' data-[a-z]+="\d+"', "", stripped).replace("&nbsp;<br>", "<br>")
+    assert stripped == plain
+
+
+def test_stray_placeholder_char_does_not_break_render() -> None:
+    # 붙여넣기 등으로 자리표 글자(\x00)가 본문에 섞여도 메일 모양이 멈추지 않는다 (12/8 리뷰)
+    html = to_html("가\x007\x00나 https://a.kr", marks=True)
+    assert "가7나" in html
+    assert 'href="https://a.kr"' in html
+
+
+def test_double_pipes_count_like_screen() -> None:
+    # "|| a | b ||"는 화면(tableText.splitCells)과 같이 2칸 (12/8 리뷰)
+    html = to_html("|| 가 | 나 ||\n|---|---|\n| 1 | 2 |", marks=True)
+    assert 'data-c="1"' in html
+    assert 'data-c="2"' not in html
+
+
+def test_photo_placeholder_line_becomes_box() -> None:
+    out = to_html("   [사진: 위반 제품 사진]")
+    assert "📷 사진 넣을 자리: 위반 제품 사진" in out
+    assert "dashed" in out

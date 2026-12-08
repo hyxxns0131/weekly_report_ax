@@ -3,6 +3,7 @@
 import re
 
 from app.b2_mail.report.section1_unfit import LINK_MISSING
+from app.b2_mail.send.mail_html import PHOTO
 from app.core.period import shown_period
 from app.core.schema import WeeklySelection
 
@@ -15,8 +16,9 @@ MISSING_SOURCE = "출처 누락"
 OTHER_CUSTOMER = "다른 고객사명 포함"
 UNKNOWN_NUMBER = "원문에 없는 숫자"
 NOT_CHECKED = "고친 본문을 검사하지 못했습니다"
+PHOTO_LEFT = "사진 자리 남음 (Gmail에 붙여 넣은 뒤 사진으로 바꿔 주세요)"
 # 본문 검사에서 나온 경고. 본문이 바뀌면 이것만 지우고 다시 검사한다 (다른 경고는 그대로).
-BODY_CHECK_PREFIXES = (MISSING_SOURCE, OTHER_CUSTOMER, UNKNOWN_NUMBER, NOT_CHECKED)
+BODY_CHECK_PREFIXES = (MISSING_SOURCE, OTHER_CUSTOMER, UNKNOWN_NUMBER, NOT_CHECKED, PHOTO_LEFT)
 
 
 def corpus(ws: WeeklySelection) -> str:
@@ -46,6 +48,9 @@ def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> li
     unknown = sorted({n for n in NUM.findall(URL.sub(" ", body)) if len(n) >= 2 and n not in src})
     if unknown:
         warnings.append(f"{UNKNOWN_NUMBER}: " + ", ".join(unknown[:5]))
+    photos = sum(1 for line in body.splitlines() if PHOTO.match(line.strip()))
+    if photos:
+        warnings.append(f"{PHOTO_LEFT} {photos}곳")
     return warnings
 
 

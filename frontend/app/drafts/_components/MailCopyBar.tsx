@@ -68,8 +68,10 @@ async function copyPlain(text: string): Promise<boolean> {
 /** 표·링크째 복사. 결과: "html"(표·링크째) / "text"(글자만) / "fail". */
 export async function copyMail(draftId: number, body: string): Promise<"html" | "text" | "fail"> {
   let html: string;
+  // 글자만 붙는 곳(메모장 등)용: 서버가 [글자](주소)·==·**·표 기호를 정리한 글 (12/8 미팅 뒤)
+  let text: string;
   try {
-    html = (await getDraftHtml(draftId, body)).html;
+    ({ html, text } = await getDraftHtml(draftId, body));
   } catch {
     return (await copyPlain(body)) ? "text" : "fail";
   }
@@ -78,7 +80,7 @@ export async function copyMail(draftId: number, body: string): Promise<"html" | 
       await navigator.clipboard.write([
         new ClipboardItem({
           "text/html": new Blob([html], { type: "text/html" }),
-          "text/plain": new Blob([body], { type: "text/plain" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
         }),
       ]);
       return "html";
@@ -87,7 +89,7 @@ export async function copyMail(draftId: number, body: string): Promise<"html" | 
     }
   }
   if (copyHtmlBySelection(html)) return "html";
-  return (await copyPlain(body)) ? "text" : "fail";
+  return (await copyPlain(text)) ? "text" : "fail";
 }
 
 /** 복사 결과 안내 문구 */

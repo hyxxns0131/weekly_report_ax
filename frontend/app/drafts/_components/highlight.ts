@@ -11,7 +11,10 @@ const whole = (m: Deco) => new RegExp(`^${esc(m)}([\\s\\S]*)${esc(m)}$`);
 
 /** 칸(또는 글) 전체가 이 꾸밈인지. 기본은 형광펜. */
 export const isMarked = (text: string, m: Deco = "==") => whole(m).test(text.trim());
-export const markCell = (text: string, m: Deco = "==") => (isMarked(text, m) ? text.trim() : `${m}${text.trim()}${m}`);
+// 감쌀 때 안쪽에 이미 있던 같은 꾸밈은 먼저 푼다: "==가 ==나== 다==" 처럼 겹치면 ==끼리 엉뚱하게 짝지어져 꾸밈이 깨진다 (12/8 KHW)
+const pairs = (m: Deco) => new RegExp(`${esc(m)}(.+?)${esc(m)}`, "g");
+const stripDeco = (text: string, m: Deco) => text.replace(pairs(m), "$1");
+export const markCell = (text: string, m: Deco = "==") => (isMarked(text, m) ? text.trim() : `${m}${stripDeco(text.trim(), m)}${m}`);
 export const unmarkCell = (text: string, m: Deco = "==") => text.trim().replace(whole(m), "$1").trim();
 
 const isTableLine = (line: string) => line.trimStart().startsWith("|");
@@ -41,6 +44,56 @@ function textLine(line: string, on: boolean, m: Deco): string {
 }
 
 /**
+ * 한 칸(또는 표가 아닌 한 줄) 안 글자 [from, to)를 꾸미거나 푼다. 글자마다 "꾸밈 있음"을 표시해 두고 다시 감싸서,
+ * 안에 꾸민 낱말이 있어도 겹치지 않는다. 고른 글자가 모두 꾸며져 있으면 풀고, 하나라도 아니면 모두 꾸민다.
+ * 결과: [새 글, 새 고른 시작, 새 고른 끝] (seg 기준 자리).
+ */
+function toggleSpan(seg: string, from: number, to: number, m: Deco): [string, number, number] {
+  const chars: string[] = [];
+  const on: boolean[] = [];
+  const at: number[] = []; // seg 자리 → 글자 번호
+  const re = pairs(m);
+  let last = 0;
+  const push = (text: string, flag: boolean, base: number) => {
+    for (let i = 0; i < text.length; i += 1) {
+      at[base + i] = chars.length;
+      chars.push(text[i]);
+      on.push(flag);
+    }
+  };
+  for (const mt of seg.matchAll(re)) {
+    const i = mt.index ?? 0;
+    push(seg.slice(last, i), false, last);
+    for (let j = 0; j < m.length; j += 1) at[i + j] = chars.length; // 여는 표시
+    push(mt[1], true, i + m.length);
+    const close = i + m.length + mt[1].length;
+    for (let j = 0; j < m.length; j += 1) at[close + j] = chars.length; // 닫는 표시
+    last = i + mt[0].length;
+  }
+  push(seg.slice(last), false, last);
+  at[seg.length] = chars.length;
+  const a = at[from];
+  const b = at[to];
+  const turnOn = !on.slice(a, b).every(Boolean);
+  for (let k = a; k < b; k += 1) on[k] = turnOn;
+  // 다시 감싸기 (꾸민 글자가 이어지는 덩어리마다 한 번). pos: 글자 번호 → 새 글 자리
+  let out = "";
+  const pos: number[] = [];
+  for (let i = 0; i < chars.length; i += 1) {
+    if (on[i] && (i === 0 || !on[i - 1])) out += m;
+    pos[i] = out.length;
+    out += chars[i];
+    if (on[i] && (i === chars.length - 1 || !on[i + 1])) out += m;
+  }
+  // 새로 고른 곳: 고른 글자 + 바로 붙은 꾸밈 표시
+  let s0 = a < chars.length ? pos[a] : out.length;
+  let s1 = b > 0 ? pos[b - 1] + 1 : 0;
+  if (out.slice(s0 - m.length, s0) === m) s0 -= m.length;
+  if (out.slice(s1, s1 + m.length) === m) s1 += m.length;
+  return [out, s0, Math.max(s0, s1)];
+}
+
+/**
  * 고른 글자 [start, end)를 꾸미거나(m: == 형광펜, ** 굵게, __ 밑줄), 이미 꾸며져 있으면 지운다.
  * - 한 줄 안 일부: 그 글자만 감싼다
  * - 여러 줄이나 표 줄: 줄마다 (표는 칸마다) 감싼다 → 표 행 전체
@@ -49,22 +102,17 @@ function textLine(line: string, on: boolean, m: Deco): string {
 export function toggleDeco(body: string, start: number, end: number, m: Deco = "=="): [string, number, number] | null {
   if (start >= end) return null;
   const picked = body.slice(start, end);
-  const n = m.length;
 
-  // 한 줄 안 일부 (표 칸 경계 "|"가 없을 때)
+  // 한 줄 안 일부 (표 칸 경계 "|"가 없을 때): 그 칸(표가 아니면 그 줄) 안에서 글자 단위로
   if (!picked.includes("\n") && !picked.includes("|")) {
-    // 이미 꾸민 글자의 안쪽을 골랐으면 지운다
-    if (body.slice(start - n, start) === m && body.slice(end, end + n) === m) {
-      return [body.slice(0, start - n) + picked + body.slice(end + n), start - n, end - n];
-    }
-    if (isMarked(picked, m)) {
-      const inner = unmarkCell(picked, m);
-      return [body.slice(0, start) + inner + body.slice(end), start, start + inner.length];
-    }
     const line = body.slice(body.lastIndexOf("\n", start - 1) + 1, end);
     if (!isTableLine(line) || picked.trim()) {
-      const marked = `${m}${picked}${m}`;
-      return [body.slice(0, start) + marked + body.slice(end), start, start + marked.length];
+      const lineEnd = body.indexOf("\n", end) < 0 ? body.length : body.indexOf("\n", end);
+      const segStart = Math.max(body.lastIndexOf("\n", start - 1), body.lastIndexOf("|", start - 1)) + 1;
+      const pipe = body.indexOf("|", end);
+      const segEnd = pipe >= 0 && pipe < lineEnd ? pipe : lineEnd;
+      const [seg, s0, s1] = toggleSpan(body.slice(segStart, segEnd), start - segStart, end - segStart, m);
+      return [body.slice(0, segStart) + seg + body.slice(segEnd), segStart + s0, segStart + s1];
     }
   }
 

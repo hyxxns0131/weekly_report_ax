@@ -43,7 +43,10 @@ export const TABLE_PRESETS: { label: string; header: string[]; subHeads?: string
     kinds: ["customer"],
     section: "검사지시",
   },
+  // 빈 표는 열 수만 골라 넣고 [+ 열]·[+ 머리줄]로 맞춘다 (12/9 KHW: 고정 표는 부적합·검사지시만)
+  { label: "빈 표 (2열)", header: ["열 1", "열 2"], kinds: ["staff_summary", "customer"] },
   { label: "빈 표 (3열)", header: ["열 1", "열 2", "열 3"], kinds: ["staff_summary", "customer"] },
+  { label: "빈 표 (4열)", header: ["열 1", "열 2", "열 3", "열 4"], kinds: ["staff_summary", "customer"] },
 ];
 
 // 부적합 표는 과거 메일에서 칸이 늘 같아 열을 넣거나 지우지 않는다 (12/3 KHW). 검사지시·빈 표는 메일마다 칸이 달라 그대로 둔다.
@@ -68,10 +71,9 @@ const SEP = /^\|(\s*:?-+:?\s*\|)+$/;
 
 const isTableLine = (line: string) => line.trimStart().startsWith("|");
 
+// 서버 mail_html._cells와 같게: 앞뒤 세로줄은 몇 개든 모두 뗀다 ("|| a | b |"도 2칸)
 function splitCells(line: string): string[] {
-  let s = line.trim();
-  if (s.startsWith("|")) s = s.slice(1);
-  if (s.endsWith("|")) s = s.slice(0, -1);
+  const s = line.trim().replace(/^\|+/, "").replace(/\|+$/, "");
   return s.split("|").map((c) => c.trim());
 }
 
@@ -146,7 +148,7 @@ export function findTables(body: string): TableBlock[] {
     const start = i;
     while (i < lines.length && isTableLine(lines[i])) i += 1;
     const raw = lines.slice(start, i);
-    const isSep = (l: string) => SEP.test(l.trim().replace(/ /g, ""));
+    const isSep = isSepLine;
     const block = raw.filter((l) => !isSep(l));
     if (block.length === 0) continue;
     const sep = raw.findIndex(isSep);
@@ -156,6 +158,35 @@ export function findTables(body: string): TableBlock[] {
     out.push({ start, end: i, indent, header, rows: block.slice(1).map(splitCells), heads, section: sectionAbove(lines, start) });
   }
   return out;
+}
+
+const isSepLine = (l: string) => SEP.test(l.trim().replace(/ /g, ""));
+
+/** 표의 r번째 줄(구분줄 빼고 센 번호, 서버 data-r과 같음)이 본문 몇째 줄인지. */
+export function rowLine(body: string, t: Pick<TableBlock, "start" | "end">, r: number): number | null {
+  const lines = body.split("\n");
+  let k = -1;
+  for (let i = t.start; i < t.end; i += 1) {
+    if (isSepLine(lines[i])) continue;
+    k += 1;
+    if (k === r) return i;
+  }
+  return null;
+}
+
+/**
+ * 표 칸 하나만 바꾼 본문. 그 행의 줄만 다시 쓰고 다른 줄·칸은 손대지 않는다
+ * (표 전체를 다시 쓰면 머리줄보다 긴 행의 칸이 잘리거나 짧은 행에 빈 칸이 생긴다, 12/8 리뷰).
+ */
+export function setCellText(body: string, t: TableBlock, r: number, c: number, value: string): string {
+  const at = rowLine(body, t, r);
+  if (at === null) return body;
+  const lines = body.split("\n");
+  const cells = splitCells(lines[at]);
+  while (cells.length <= c) cells.push("");
+  cells[c] = cleanCell(value);
+  lines[at] = `${t.indent}| ${cells.join(" | ")} |`;
+  return lines.join("\n");
 }
 
 /** 표 → 본문 줄들. 칸 수가 모자라는 줄은 빈 칸으로 채우고, 넘치는 칸은 버린다. */
@@ -211,7 +242,8 @@ export function insertTableAt(body: string, pos: number, header: string[], rows:
   const block = tableToLines({ indent: "   ", header, rows, heads });
   // 바로 위·아래가 다른 표면 빈 줄을 끼워 두 표가 하나로 붙지 않게 한다
   const before = at > 0 && isTableLine(lines[at - 1]) ? [""] : [];
-  const after = at < lines.length && isTableLine(lines[at]) ? [""] : [];
+  // 아래가 글이거나 다른 표거나 본문 끝이면 빈 줄을 한 줄 둔다 (12/9 KHW: 다음 섹션과 딱 붙어 그 사이에 줄을 넣을 수 없었음)
+  const after = at >= lines.length || lines[at].trim() !== "" ? [""] : [];
   lines.splice(at, 0, ...before, ...block, ...after);
   return [lines.join("\n"), at + before.length];
 }
