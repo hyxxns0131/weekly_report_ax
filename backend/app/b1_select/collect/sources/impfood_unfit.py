@@ -19,6 +19,7 @@ import re
 from collections.abc import Callable
 from datetime import date
 from typing import Any
+from urllib.parse import urlencode
 
 from app.b1_select.collect import api_client, impfood_site, web
 from app.b1_select.collect.base import CollectResult, make_id, rows_to_result
@@ -85,6 +86,17 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
     return rows
 
 
+def page_url(page: int, class_code: str, key: str | None) -> str:
+    """원문 링크: 그 글을 읽은 쪽 (12-08 사용자 요청: 2쪽에 있던 글이 1쪽으로 열리지 않게).
+
+    쪽당 글 수(limit)와 제품구분(srchClassCd)을 수집 때와 같게 둬야 같은 쪽이 열린다.
+    #행 번호를 붙여 그 쪽에서 해당 글 위치로 바로 내려간다. 이후 새 글이 올라오면 뒤로 밀릴 수 있다.
+    """
+    query = urlencode({"page": page, "limit": PAGE_SIZE, "srchClassCd": class_code})
+    anchor = f"#{key.removeprefix('site-')}" if key and key.startswith("site-") else ""
+    return f"{impfood_site.BASE}{LIST_PATH}?{query}{anchor}"
+
+
 def _posts(rows: list[dict[str, Any]]) -> list[impfood_site.Post]:
     """쪽 넘김 판단용 (impfood_site.list_posts가 맨 아래 글 날짜로 멈춘다)."""
     return [
@@ -103,9 +115,15 @@ def site_rows(start: date, end: date, class_codes: list[str]) -> tuple[list[dict
     seen = 0
     for code in class_codes:
         page_rows: list[dict[str, Any]] = []
+        pages = [0]  # list_posts가 1쪽부터 차례로 부른다
 
-        def parse(html: str, acc: list[dict[str, Any]] = page_rows) -> list[impfood_site.Post]:
+        def parse(
+            html: str, acc: list[dict[str, Any]] = page_rows, n: list[int] = pages, c: str = code
+        ) -> list[impfood_site.Post]:
+            n[0] += 1
             rows = parse_rows(html)
+            for r in rows:
+                r["url"] = page_url(n[0], c, r["key"])
             acc.extend(rows)
             return _posts(rows)
 
