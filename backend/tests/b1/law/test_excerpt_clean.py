@@ -52,6 +52,7 @@ def test_law_list_screen_cleans_articles(monkeypatch: pytest.MonkeyPatch) -> Non
 
     stored = LawChange(id="law:1", articles=f"제1조 개정\n{NOTICE}")
     monkeypatch.setattr(law_router.repo, "list_law", lambda run_id: [stored])
+    monkeypatch.setattr(law_router.notices.local_db, "get_run", lambda run_id: None)
     out = law_router.list_law(1)
     assert out[0].articles == "제1조 개정"
     assert stored.articles is not None and "이용하십시오" in stored.articles
