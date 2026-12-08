@@ -53,3 +53,17 @@ def test_saved_tip_used_in_report(client: TestClient, auth_headers: dict[str, st
     )
     rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
     assert "가상 표시 조건 안내" in rep["text"].split("3. ")[-1]
+
+
+def test_old_site_line_becomes_source_link() -> None:
+    """12/8 미팅: "국가법령정보센터: 주소" 줄은 메일에서 "출처: 국가법령정보센터"(이름에 링크)로."""
+    from app.b2_mail.send.mail_html import to_html
+
+    tip = "1) 가상 팁 내용\n근거: 「가상 법」 (조항 확인 필요)\n국가법령정보센터: https://www.law.go.kr/x"
+    body = s3.render(tip)
+    assert "   출처: 국가법령정보센터 https://www.law.go.kr/x" in body
+    assert "국가법령정보센터:" not in body
+    assert '출처: <a href="https://www.law.go.kr/x">국가법령정보센터</a>' in to_html(body)
+    # 출처·근거 줄과 이미 새 모양인 줄은 그대로
+    same = "1) 팁\n출처: 국가법령정보센터 https://www.law.go.kr/x"
+    assert s3.render(same).endswith("   출처: 국가법령정보센터 https://www.law.go.kr/x")
