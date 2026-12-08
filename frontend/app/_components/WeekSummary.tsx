@@ -10,6 +10,8 @@ const TEXT = {
   unit: { item: "건", customer: "곳", mail: "통" },
   approved: (n: number, total: number) => `승인 ${n}/${total}`,
   noMail: "아직 없음",
+  lawLabel: "법령 개정",
+  reannounce: (n: number) => `재안내 후보 ${n}건`,
 };
 
 interface Tile {
@@ -28,7 +30,16 @@ function tiles(c: RunCounts): Tile[] {
   return [
     { key: "unfit", label: "부적합", value: n(c.unfit), unit: TEXT.unit.item, href: "/collect/" },
     { key: "inspection", label: "통관단계 검사지시", value: n(c.inspection), unit: TEXT.unit.item, href: "/collect/" },
-    { key: "laws", label: "법령 개정", value: c.laws, unit: TEXT.unit.item, href: "/law/" },
+    {
+      // 12/8 KHW: 기간 밖(지난 개정)까지 세면 자료 선별의 '이번 주 0건'과 어긋나 나눠 보인다.
+      // 재안내 허용 수는 자료 선별 법령 묶음에서 본다 (여기는 후보 수만)
+      key: "laws",
+      label: TEXT.lawLabel,
+      value: n(c.laws_in ?? c.laws),
+      unit: TEXT.unit.item,
+      href: "/law/",
+      sub: TEXT.reannounce(n(c.laws_out)),
+    },
     { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/customers/" },
     {
       key: "mails",
@@ -46,10 +57,10 @@ export function WeekSummary({ counts }: { counts: RunCounts }) {
     <section className="white-card" aria-label={TEXT.title} style={{ marginBottom: 20, padding: "18px 24px" }}>
       <ul style={{ display: "flex", flexWrap: "wrap", gap: 12, listStyle: "none", margin: 0, padding: 0 }}>
         {tiles(counts).map((t) => (
-          <li key={t.key} style={{ flex: "1 1 140px" }}>
+          <li key={t.key} style={{ flex: "1 1 140px", display: "flex" }}>
             <Link
               href={t.href}
-              style={{ display: "block", padding: "12px 14px", borderRadius: 14, background: color.frame, color: color.text, textDecoration: "none" }}
+              style={{ display: "block", flex: 1, boxSizing: "border-box", padding: "12px 14px", borderRadius: 14, background: color.frame, color: color.text, textDecoration: "none" }}
             >
               <span style={{ display: "block", fontSize: 13, color: color.muted }}>{t.label}</span>
               <span style={{ fontSize: 24, fontWeight: 800, color: t.value ? color.text : color.muted }}>

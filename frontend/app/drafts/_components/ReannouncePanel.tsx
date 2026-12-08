@@ -6,6 +6,8 @@
 // - [재안내할 법령 고르기]: 수집·선별 '이번 주 항목 확인하기'(LSH)의 기간 밖 법령 카드에서 [재안내 허용하기]를 누른 지난 개정을 고르면
 //   과거 메일 모양 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)이 글상자에 들어간다 (b1 #96).
 //   조문 원문은 [원문 보기]로 화면에서만 보고 메일에는 넣지 않는다 (과거 메일에 원문 없음, 12/4 KHW).
+// - 12/8 KHW: 과거 메일 5통 모두 "새 개정이 없어 재안내"라, 새 개정이 없는 주에는 이 칸을 펼쳐 두고
+//   새 개정이 있는 주에는 접어 둔다. 접어도 펼쳐서 넣을 수 있다 (같이 넣을지는 SAMC 미팅 때 제안).
 import { useEffect, useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
@@ -41,6 +43,9 @@ const TEXT = {
   dropped: "그 법령 글을 빼고 보고서에 반영했어요.",
   checkLeft: "글에 \"확인 필요\"가 남아 있어요. 1. 대상 제품·2. 조건 등을 원문을 보고 채워 주세요.",
   hasNewLaw: "이번 주는 새로 시행된 개정이 있어요. 재안내 글은 개정 목록 아래에 후순위로 붙어요.",
+  // 제목 줄 안내 (12/8): 펼치기 전에도 이번 주에 재안내가 필요한지 보이게
+  hintNoNew: (n: number) => (n ? `이번 주 새 개정 없음 · 재안내할 법령 ${n}건 고를 수 있어요` : "이번 주 새 개정 없음"),
+  hintNew: "새 개정이 있어 접어 두었어요 · 펼쳐서 같이 넣을 수 있어요",
   save: "보고서에 반영",
   clear: "재안내 전체 빼기",
   // [보고서에 반영]이 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
@@ -73,6 +78,12 @@ export function ReannouncePanel({
   const [options, setOptions] = useState<ReannounceOption[] | null>(null); // null = 불러오는 중·실패
   const [optError, setOptError] = useState<string | null>(null);
   const [openArticles, setOpenArticles] = useState<string | null>(null); // 원문을 펼친 법령 id
+  const [open, setOpen] = useState(false);
+
+  // 새 개정이 없는 주는 펼치고, 있는 주는 접는다. 보고서를 다시 조립해 값이 바뀔 때만 다시 정한다
+  useEffect(() => {
+    if (hasNewLaw !== null) setOpen(!hasNewLaw);
+  }, [hasNewLaw]);
 
   useEffect(() => {
     setLoadError(null);
@@ -148,9 +159,18 @@ export function ReannouncePanel({
   }
 
   return (
-    <details style={{ marginBottom: 16, background: color.surface, border: `1px solid ${color.border}`, padding: 8 }}>
+    <details
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      style={{ marginBottom: 16, background: color.surface, border: `1px solid ${color.border}`, padding: 8 }}
+    >
       <summary>
         {TEXT.title}{" "}
+        {hasNewLaw !== null && (
+          <span style={{ color: color.muted, fontSize: 13, marginRight: 6 }}>
+            {hasNewLaw ? TEXT.hintNew : TEXT.hintNoNew(options?.length ?? 0)}
+          </span>
+        )}
         {saved && !dirty && <Badge tone="success">{hasNewLaw ? TEXT.savedUnused : TEXT.saved}</Badge>}
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}{" "}
         {stale.length > 0 && <Badge tone="danger">{TEXT.staleBadge(stale.length)}</Badge>}

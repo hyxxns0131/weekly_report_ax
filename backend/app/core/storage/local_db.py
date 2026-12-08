@@ -219,6 +219,9 @@ class RunCounts(BaseModel):
     inspection: int = 0
     customers: int = 0
     laws: int = 0
+    # 법령 개정 나누기 (12/8 KHW): 보고 기간 안 시행 / 기간 밖(재안내 후보). 시행일 없음은 기간 안
+    laws_in: int = 0
+    laws_out: int = 0
     law_mismatch: int = 0
     report_done: bool = False
     drafts: int = 0
@@ -227,6 +230,17 @@ class RunCounts(BaseModel):
     approved: int = 0
     sent: int = 0
     evaluated: bool = False
+
+
+# 기간 안 = b1 result.in_period와 같은 규칙 (시행일 없음도 기간 안)
+_LAW_PERIOD = (
+    "SELECT COUNT(*) FROM law_change_work l JOIN weekly_run w ON w.id = l.run_id"
+    " WHERE l.run_id = :r"
+)
+_LAW_IN = (
+    "(l.effective_at IS NULL OR substr(l.effective_at, 1, 10)"
+    " BETWEEN substr(w.period_start, 1, 10) AND substr(w.period_end, 1, 10))"
+)
 
 
 def run_counts(run_id: int) -> RunCounts:
@@ -260,6 +274,8 @@ def run_counts(run_id: int) -> RunCounts:
         f" WHERE r.run_id = :r AND {label} = 'relevant'"
         " AND COALESCE(m.final_matched, m.ai_matched) = 1",
         "laws": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r",
+        "laws_in": f"{_LAW_PERIOD} AND {_LAW_IN}",
+        "laws_out": f"{_LAW_PERIOD} AND NOT {_LAW_IN}",
         "law_mismatch": "SELECT COUNT(*) FROM law_change_work WHERE run_id = :r"
         " AND crosscheck IN ('api_only', 'notice_only')",
         "report_done": "SELECT COUNT(*) FROM weekly_report WHERE run_id = :r",

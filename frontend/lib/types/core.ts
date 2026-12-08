@@ -226,6 +226,8 @@ export interface RunCounts {
   inspection: number; // '관련' 통관단계 검사지시 건수
   customers: number; // 관련 고객사 수
   laws: number;
+  laws_in?: number; // 12/8: 보고 기간 안에 시행된 법령 개정
+  laws_out?: number; // 12/8: 기간 밖 = 재안내 후보
   law_mismatch: number;
   report_done: boolean;
   drafts: number;
