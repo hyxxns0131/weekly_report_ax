@@ -37,10 +37,10 @@ function tiles(c: RunCounts): Tile[] {
       label: TEXT.lawLabel,
       value: n(c.laws_in ?? c.laws),
       unit: TEXT.unit.item,
-      href: "/law/",
+      href: "/collect/",
       sub: TEXT.reannounce(n(c.laws_out)),
     },
-    { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/customers/" },
+    { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/collect/" },
     {
       key: "mails",
       label: "메일",

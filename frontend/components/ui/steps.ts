@@ -16,8 +16,7 @@ export const GROUPS: Record<StepGroup, { name: string; owner: string; href: stri
 
 export const STEPS: StepDef[] = [
   { key: "select", group: "b1", name: "자료 선별", href: "/collect/" },
-  { key: "match", group: "b1", name: "고객사 판단", href: "/customers/" },
-  { key: "law", group: "b1", name: "법령 정리", href: "/law/" },
+  // 고객사 판단·법령 정리 단계는 12/8 자료 선별(/collect/) 한 화면으로 합쳐 뺐다 (LSH 요청, KHW 승인)
   { key: "report", group: "b2", name: "보고서 조립", href: "/drafts/?step=report" },
   { key: "draft", group: "b2", name: "메일 초안", href: "/drafts/?step=draft" },
   { key: "send", group: "b2", name: "승인·복사", href: "/drafts/?step=send" },
@@ -34,8 +33,6 @@ export function stepHref(key: string | null, group: StepGroup): string {
 
 const PAGE_STEPS: Record<string, { group: StepGroup; keys: string[] }> = {
   "/collect/": { group: "b1", keys: ["select"] },
-  "/customers/": { group: "b1", keys: ["match"] },
-  "/law/": { group: "b1", keys: ["law"] },
   "/drafts/": { group: "b2", keys: ["report", "draft", "send"] },
   "/evaluate/": { group: "b2", keys: ["evaluate"] },
 };
