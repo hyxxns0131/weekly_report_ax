@@ -38,14 +38,15 @@ def test_staff_body_has_related_only_and_same_maker_first() -> None:
     assert "■" not in body  # 섹션 제목이 따로 있어 묶음 머리줄은 없다
     assert body.index("샘플 위스키") < body.index("샘플 레드와인")  # 같은 제조사 건이 먼저
     # 과거 메일처럼 표 모양: 머리줄 + 한 건 한 줄
+    # 출처 칸 없이 제조/수출회사 글자에 원문 링크 (12/8 미팅: 표가 넓어지지 않게)
     assert (
-        "| 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 (부적합 사유)"
-        " | 관련 화주 | 출처 |"
+        "| 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 (부적합 사유) | 관련 화주 |"
     ) in body
+    assert "| 출처 |" not in body
     assert "부적합일자 |" not in body  # 과거 메일처럼 칸 없음 (섹션 제목에 기간)
     assert (
-        "| 영국 | 가상 증류소 X | [위스키] 샘플 위스키 12년"
-        " | 메탄올 기준 초과 (가상 값) | A사 【같은 제조사】 | https://example.com/sample/unfit/1 |"
+        "| 영국 | [가상 증류소 X](https://example.com/sample/unfit/1) | [위스키] 샘플 위스키 12년"
+        " | 메탄올 기준 초과 (가상 값) | A사 【같은 제조사】 |"
     ) in body
     assert "수입 이력:" not in body and "키워드)" not in body  # 관련 화주는 이름만, 근거 문장 없음
     assert "통관단계 검사지시" not in body  # 검사지시는 별도 섹션
@@ -59,20 +60,32 @@ def test_inspection_is_own_section_like_past_mails() -> None:
     # 섹션 맨 위 출처 줄은 없다 (과거 메일, 12/5 대조) — 출처는 건마다
     assert body.startswith("  수입 검역 시 검사 정보가 있어 안내드립니다.\n\n   # ")
     assert "수입식품정보마루" not in body
+    # 제목 글자에 원문 링크, 따로 "출처:" 줄은 없다 (12/8 미팅)
     assert (
-        "   # [가상] 통관단계 검사지시\n"
+        "   # [[가상] 통관단계 검사지시](https://example.com/sample/inspection/1)\n"
         "     1) 검사기간 : 2026.11.20.~2027.02.19.\n"
         "     2) 검사 대상 및 항목\n"
         "     | 원산지 | 대상식품 | 검사항목 |\n"
         "     |---|---|---|\n"
         "     | 태국 | 소스 | 확인 필요 |\n"
         "     3) 관련화주 : B사\n"
-        "     출처: https://example.com/sample/inspection/1"
     ) in body
+    assert "출처:" not in body
     assert body.endswith("사설기관은 검사가 조금 더 빠르지만 검사비용이 발생합니다.")
     mine = [i for i in s1.pick(items) if "C002" in s1.matched_ids(i)]
     mail = s1.render_inspection(mine, names, show_customers=False)
     assert "관련화주" not in mail and "     | 태국 | 소스 | 확인 필요 |" in mail
+
+
+def test_linked_marks_missing_source_and_keeps_link_shape() -> None:
+    """주소가 없으면 "(출처 확인 필요)", 링크 모양을 깨는 글자는 바꾼다."""
+    assert s1.linked("가상 회사", None) == "가상 회사 (출처 확인 필요)"
+    assert s1.linked("[가상] 제목", "https://ex.example/a") == "[[가상] 제목](https://ex.example/a)"
+    assert s1.linked("짝[안 맞음", "https://ex.example/a") == "[짝(안 맞음](https://ex.example/a)"
+    assert (
+        s1.linked("회사", "https://ex.example/a (1)|b")
+        == "[회사](https://ex.example/a%20%281%29%7Cb)"
+    )
 
 
 def test_inspection_period_wording() -> None:

@@ -7,6 +7,8 @@
 - 긴 주소는 보이지 않게 하고 글자에 링크를 건다 (2차 미팅 12/2, "출처" 글자 링크 12/3 KHW 결정):
   - `출처: https://…` 줄, 주소만 있는 표 칸, 글 중간 주소 → "출처" 글자 링크
   - `출처: 수입식품정보마루 → 목록 https://…` → "수입식품정보마루 → 목록" 글자에 링크
+  - `[글자](https://…)` → 그 글자에 링크 (12/8 미팅: 부적합 표 제조사명, 검사지시 제목).
+    글자 속 대괄호는 한 겹까지(예: "[가상] 제목"). 일반 글 복사본에서는 "글자 (주소)"로 푼다.
 - 표 칸 "[식품유형] 품목명"은 과거 메일처럼 "[식품유형]" 다음에 줄을 바꾼다.
 - 형광펜(12/3 KHW): `==글자==` → 노란 바탕. 칸 전체가 `==…==`이면 그 칸 바탕을 칠한다.
   같은 제조사 표시(【…같은 제조사】)가 든 표 행은 행 전체를 칠한다(과거 메일 2번).
@@ -35,11 +37,18 @@ LITERAL = {"\\^": UP, "\\<": LEFT}
 CELL_BR = " // "  # 칸 안 줄바꿈
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
+# 이름 붙은 링크 "[글자](주소)". 글자 속 대괄호는 한 겹까지
+# (report/section1_unfit.py linked와 같은 규칙)
+_NAMED = re.compile(
+    r"\[(?P<name>(?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\((?P<nurl>https?://[^\s<>\"'()]+)\)"
+)
+_LINKISH = re.compile(f"{_NAMED.pattern}|{_URL.pattern}")
 _SEP = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
 # "출처: 이름 https://…" (이름은 없어도 됨) 한 줄 전체
 _SOURCE_LINE = re.compile(r"^(출처|근거):\s*(.*?)\s*(https?://[^\s<>\"']+)\s*$")
-# 표 칸 "[식품유형] 품목명"
-_TYPE_CELL = re.compile(r"^(\[[^\]]+\])\s+(.+)$")
+# 표 칸 "[식품유형] 품목명". 대괄호 안에 대괄호가 없을 때만 본다
+# ("[[가상] 회사](주소)" 링크와 헷갈리지 않게)
+_TYPE_CELL = re.compile(r"^(\[[^\[\]]+\])\s+(.+)$")
 # 형광펜: "==글자==" (한 줄 안), 칸 전체 "==…==" (빈 칸 "====" 포함)
 _HL = re.compile(r"==(.+?)==")
 # 글 꾸밈: 형광펜 ==, 굵게 **, 밑줄 __ (서로 안에 넣을 수 있다)
@@ -67,26 +76,38 @@ def _link(url: str, word: str) -> str:
 
 _MASK = re.compile("\x00(\\d+)\x00")  # 떼어 둔 주소 자리표
 
+# 떼어 둔 주소: (주소, 링크 글자). 글자가 None이면 맨 주소 → "출처" 글자로 그린다.
+Link = tuple[str, str | None]
 
-def _mask_urls(text: str) -> tuple[str, list[str]]:
-    """주소를 자리표로 떼어 둔다. 주소 속 ==·**·__는 꾸밈 표시로 읽지 않는다 (12/4 #92 리뷰).
+
+def _mask_urls(text: str) -> tuple[str, list[Link]]:
+    """주소(맨 주소, "[글자](주소)")를 자리표로 떼어 둔다.
+
+    주소 속 ==·**·__는 꾸밈 표시로 읽지 않는다 (12/4 #92 리뷰).
 
     다만 "==출처 https://a.kr==" 처럼 앞에서 열린 꾸밈이 주소 바로 뒤에서 닫히면,
     그 닫는 표시는 주소가 아니라 꾸밈으로 본다.
     """
-    urls: list[str] = []
+    urls: list[Link] = []
     out: list[str] = []
     pos = 0
-    for m in _URL.finditer(text):
-        url = m.group(0)
+    for m in _LINKISH.finditer(text):
+        if m.start() < pos:
+            continue  # 앞 주소에서 떼어 낸 꾸밈 표시 자리 (이미 지나감)
         before = text[pos : m.start()]
+        if m.group("name") is not None:
+            out.append(before + f"\x00{len(urls)}\x00")
+            urls.append((m.group("nurl"), m.group("name")))
+            pos = m.end()
+            continue
+        url = m.group(0)
         opened = "".join(out) + before
         for mark in ("**", "==", "__"):
             if url.endswith(mark) and _open_count(opened, mark) % 2 == 1:
                 url = url[: -len(mark)]
                 break
         out.append(before + f"\x00{len(urls)}\x00")
-        urls.append(url)
+        urls.append((url, None))
         pos = m.start() + len(url)
     out.append(text[pos:])
     return "".join(out), urls
@@ -97,8 +118,13 @@ def _open_count(text: str, mark: str) -> int:
     return _MASK.sub("", text).count(mark)
 
 
-def _unmask(text: str, urls: list[str]) -> str:
-    return _MASK.sub(lambda m: urls[int(m.group(1))], text)
+def _original(link: Link) -> str:
+    url, word = link
+    return url if word is None else f"[{word}]({url})"
+
+
+def _unmask(text: str, urls: list[Link]) -> str:
+    return _MASK.sub(lambda m: _original(urls[int(m.group(1))]), text)
 
 
 def _inline(text: str) -> str:
@@ -107,7 +133,7 @@ def _inline(text: str) -> str:
     return _deco(masked, urls)
 
 
-def _deco(text: str, urls: list[str]) -> str:
+def _deco(text: str, urls: list[Link]) -> str:
     out: list[str] = []
     pos = 0
     for m in _DECO.finditer(text):
@@ -125,13 +151,14 @@ def _deco(text: str, urls: list[str]) -> str:
     return "".join(out)
 
 
-def _links(text: str, urls: list[str]) -> str:
-    """이스케이프 + 떼어 둔 주소 자리는 "출처" 글자 링크."""
+def _links(text: str, urls: list[Link]) -> str:
+    """이스케이프 + 떼어 둔 주소 자리는 링크: 맨 주소는 "출처" 글자, "[글자](주소)"는 그 글자."""
     out: list[str] = []
     pos = 0
     for m in _MASK.finditer(text):
         out.append(html.escape(text[pos : m.start()]))
-        out.append(_link(urls[int(m.group(1))], LINK_WORD))
+        url, word = urls[int(m.group(1))]
+        out.append(_link(url, LINK_WORD if word is None else _plain(word)))
         pos = m.end()
     out.append(html.escape(text[pos:]))
     return "".join(out)
@@ -196,10 +223,11 @@ Pos = tuple[int, int]
 def _text_px(cell: str) -> int:
     """칸 글이 메일에서 보이는 대략 너비(px, 10pt 기준): 가장 긴 줄의 한글·한자 13, 그 밖 7 + 여백.
 
-    주소는 "출처" 글자로, "[식품유형] 품목명"은 두 줄로 보이므로 그 모양으로 잰다.
+    주소는 "출처" 글자로, "[글자](주소)"는 글자만, "[식품유형] 품목명"은 두 줄로 보이므로
+    그 모양으로 잰다.
     """
     lines: list[str] = []
-    for part in _URL.sub(LINK_WORD, cell).split(CELL_BR):
+    for part in _URL.sub(LINK_WORD, _NAMED.sub(r"\g<name>", cell)).split(CELL_BR):
         m = _TYPE_CELL.match(part)
         lines += [m.group(1), m.group(2)] if m else [part]
     lines = [_plain(line) for line in lines]
@@ -343,9 +371,14 @@ def _plain_table(rows: list[str]) -> list[str]:
             filled.append(LITERAL.get(c, c))
         prev = filled
         n += 1
-        text = " | ".join(_plain(c).replace(CELL_BR, " / ") for c in filled)
+        text = " | ".join(_plain_links(_plain(c)).replace(CELL_BR, " / ") for c in filled)
         out.append(f"{indent}| {text} |")
     return out
+
+
+def _plain_links(text: str) -> str:
+    """일반 글 복사본: "[글자](주소)" → "글자 (주소)" (주소를 잃지 않게)."""
+    return _NAMED.sub(r"\g<name> (\g<nurl>)", text)
 
 
 def to_plain(body: str) -> str:
@@ -359,7 +392,7 @@ def to_plain(body: str) -> str:
         if table:
             out.extend(_plain_table(table))
             table = []
-        out.append(_plain(line))
+        out.append(_plain_links(_plain(line)))
     if table:
         out.extend(_plain_table(table))
     return "\n".join(out)

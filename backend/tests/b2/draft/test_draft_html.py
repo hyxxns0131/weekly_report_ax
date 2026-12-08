@@ -25,7 +25,9 @@ def test_html_uses_saved_body_and_word_links(
     # 고친 본문이 없으면 AI 본문 (글 복사본은 꾸밈 기호 __ 등을 뺀다)
     assert out["text"] == mail_html.to_plain(d["ai_body"])
     assert "<table" in out["html"]
-    assert ">출처</a>" in out["html"] and ">https://" not in out["html"]
+    # 링크는 제조사명·제목 글자에 걸리고 주소가 그대로 보이지 않는다 (12/8 미팅)
+    assert '<a href="https://example.com/sample/' in out["html"]
+    assert ">https://" not in out["html"]
 
 
 def test_html_takes_unsaved_text(client: TestClient, auth_headers: dict[str, str]) -> None:

@@ -10,6 +10,20 @@ import re
 from typing import Any
 
 LINK = re.compile(r"https?://\S+")
+# 12/8 전 근거 줄 모양 "국가법령정보센터: https://…" (사이트 이름 + 콜론 + 주소만 있는 줄)
+_SITE_LINE = re.compile(r"^(?P<name>[^\s:][^:]{0,29}?)\s*:\s*(?P<url>https?://\S+)$")
+
+
+def _site_to_source(line: str) -> str:
+    """'사이트: 주소' 줄 → '출처: 사이트 주소' (메일에서 사이트 이름에 링크가 걸리게, 12/8 미팅).
+
+    예전에는 "국가법령정보센터: 출처"처럼 "출처" 두 글자에만 링크가 걸렸다.
+    "출처:"·"근거:"로 시작하는 줄은 그대로 둔다.
+    """
+    m = _SITE_LINE.match(line)
+    if not m or m.group("name") in _text()["basis_markers"]:
+        return line
+    return f"출처: {m.group('name')} {m.group('url')}"
 
 
 def _text() -> dict[str, Any]:
@@ -36,7 +50,7 @@ def _body(tip: str) -> list[str]:
     out: list[str] = []
     for ln in tip.strip().splitlines():
         if ln.strip():
-            out.append(f"   {ln.strip()}")
+            out.append(f"   {_site_to_source(ln.strip())}")
         elif out and out[-1]:
             out.append("")
     return out

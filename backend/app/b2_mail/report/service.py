@@ -250,7 +250,8 @@ def set_tip(run_id: int, tip: str | None, topic_id: str | None = None) -> None:
 def get_reannounce(run_id: int) -> str | None:
     """저장해 둔 재안내 글 (화면이 다시 열려도 글상자에 채우려고 읽는다)."""
     text = (repo.get_report(run_id) or {}).get("reannounce")
-    return str(text) if text else None
+    # 12/8 전에 저장한 글도 글상자에는 새 모양(# 제목 링크)으로 보여 준다
+    return section2_law.link_heads(str(text)) if text else None
 
 
 def get_section_order(run_id: int) -> list[str]:

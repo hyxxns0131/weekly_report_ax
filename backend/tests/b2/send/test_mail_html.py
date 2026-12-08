@@ -54,6 +54,39 @@ def test_source_lines_become_word_links() -> None:
     assert ">https://" not in out
 
 
+def test_named_links_put_link_on_the_word() -> None:
+    """12/8 미팅: 부적합 표 제조사명·검사지시 제목에 원문 링크. "[글자](주소)" → 그 글자 링크."""
+    body = (
+        "| 제조국가 | 제조/수출회사 |\n|---|---|\n"
+        "| 영국 | [가상 증류소 X](https://ex.example/u/1?a=1&b=2) 【같은 제조사】 |\n"
+        "   # [[가상] 통관단계 검사지시](https://ex.example/i/1)\n"
+        "  **[굵은 링크](https://ex.example/z)** 와 https://ex.example/bare"
+    )
+    out = to_html(body)
+    assert '<a href="https://ex.example/u/1?a=1&amp;b=2">가상 증류소 X</a> 【같은 제조사】' in out
+    assert '<a href="https://ex.example/i/1">[가상] 통관단계 검사지시</a></b>' in out  # 제목은 굵게
+    assert '<b><a href="https://ex.example/z">굵은 링크</a></b>' in out  # 꾸밈 안 링크
+    assert '<a href="https://ex.example/bare">출처</a>' in out  # 맨 주소는 그대로 "출처"
+    assert ">https://" not in out and "](" not in out
+
+
+def test_named_link_cell_is_not_read_as_food_type() -> None:
+    """ "[[가상] 회사](주소)" 칸을 "[식품유형] 품목명"으로 읽어 줄을 바꾸지 않는다."""
+    out = to_html("| 회사 |\n|---|\n| [[가상] 회사](https://ex.example/1) |")
+    assert '<a href="https://ex.example/1">[가상] 회사</a></td>' in out
+    assert "<br>" not in out.split("<table")[1]
+
+
+def test_plain_copy_keeps_named_link_address() -> None:
+    """일반 글 복사본은 링크를 "글자 (주소)"로 풀어 주소를 잃지 않는다."""
+    body = (
+        "| 회사 |\n|---|\n| [가상 회사](https://ex.example/1) |\n   # [제목](https://ex.example/2)"
+    )
+    text = to_plain(body)
+    assert "| 가상 회사 (https://ex.example/1) |" in text
+    assert "   # 제목 (https://ex.example/2)" in text
+
+
 def test_food_type_cell_breaks_line() -> None:
     body = "| 식품유형/품목명 | 위반 |\n|---|---|\n| [가공식품] 샘플 과자 | 세균수 |"
     out = to_html(body)

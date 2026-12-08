@@ -160,6 +160,33 @@ def _cell(x: object) -> str:
     return " ".join(_v(x).replace("|", "/").split())
 
 
+def linked(text: str, url: str | None) -> str:
+    """글자에 원문 링크를 건다: `[글자](주소)` (send/mail_html.py가 링크로 그린다).
+
+    12/8 미팅: 표에 출처 칸을 따로 두지 않고 제조사명·검사지시 제목을 누르면 원문이 열리게 한다.
+    글자 속 "[가상]" 같은 대괄호 한 겹은 그대로 둔다. 짝이 안 맞는 대괄호와 주소의 괄호·공백은
+    링크 모양이 깨지지 않게 바꾼다.
+    주소가 없으면 글자 뒤에 "(출처 확인 필요)"를 붙인다 (draft/checks.py가 출처 누락으로 센다).
+    """
+    if not url:
+        return f"{text} {LINK_MISSING}"
+    name = text if _BALANCED.fullmatch(text) else text.replace("[", "(").replace("]", ")")
+    for ch, code in (("(", "%28"), (")", "%29"), ("|", "%7C"), (" ", "%20")):
+        url = url.replace(ch, code)  # 표 칸·링크 모양을 깨는 글자
+    return f"[{name}]({url})"
+
+
+LINK_MISSING = "(출처 확인 필요)"
+# 링크 글자로 쓸 수 있는 모양: 대괄호는 한 겹까지, 짝이 맞게 (send/mail_html.py _NAMED와 같은 규칙)
+_BALANCED = re.compile(r"(?:[^\[\]\n]|\[[^\[\]\n]*\])+")
+_LINKED = re.compile(r"\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(https?://[^\s<>\"'()]+\)")
+
+
+def unlink(text: str) -> str:
+    """linked()로 건 링크를 벗긴 글자 (같은 제목인지 비교용). 링크 없는 옛 글은 그대로."""
+    return _LINKED.sub(r"\1", text).replace(f" {LINK_MISSING}", "")
+
+
 def _own_mark(item: SelectedItem, customer_id: str | None) -> str:
     """고객사 메일: 그 고객사와 같은 제조사로 걸린 건이면 " 【귀사 수입 이력과 같은 제조사】"."""
     if customer_id and same_maker(item, customer_id):
@@ -175,8 +202,9 @@ def _unfit_table(
 ) -> list[str]:
     """부적합 표 (실제 메일: 제조국가 | 제조/수출회사 | 식품유형/품목명 | 위반 내역 | 관련 화주).
 
-    출처 칸을 함께 둔다(HTML에서는 "출처" 글자 링크). 부적합일자 칸은 과거 메일처럼 두지 않는다
-    (섹션 제목에 부적합일자 기간이 있음, 12/3 KHW 결정). 고객사 메일에는 관련 화주 칸이 없고,
+    출처 칸은 두지 않고 제조/수출회사 글자에 원문 링크를 건다 (12/8 미팅: 표가 넓어지지 않게).
+    부적합일자 칸은 과거 메일처럼 두지 않는다 (섹션 제목에 부적합일자 기간이 있음, 12/3 KHW 결정).
+    고객사 메일에는 관련 화주 칸이 없고,
     그 고객사와 같은 제조사 건은 제조/수출회사 칸에 표시를 붙인다.
     """
     t = _text()
@@ -188,13 +216,12 @@ def _unfit_table(
         e = i.extracted
         cells = [
             _cell(e.origin_country if e else None),
-            _cell(e.maker if e else None) + _own_mark(i, customer_id),
+            linked(_cell(e.maker if e else None), i.raw.url) + _own_mark(i, customer_id),
             _cell(_product(i)),
             _cell(e.violation if e else None),
         ]
         if show_customers:
             cells.append(_cell(_customers(i, names)))
-        cells.append(_cell(i.raw.url))
         rows.append(f"   | {' | '.join(cells)} |")
     return rows
 
@@ -240,6 +267,7 @@ def _insp_customers(item: SelectedItem, names: dict[str, str]) -> str:
 def _inspection_block(item: SelectedItem, names: dict[str, str], show_customers: bool) -> list[str]:
     """통관단계 검사지시 한 건 (과거 메일 형식: # 제목 / 1) 기간 / 2) 대상 표 / 3) 관련화주).
 
+    제목 글자에 원문 링크를 걸고 따로 "출처:" 줄은 두지 않는다 (12/8 미팅).
     고객사 메일에는 3) 관련화주 줄이 없다.
     """
     t = _insp_text()
@@ -252,7 +280,7 @@ def _inspection_block(item: SelectedItem, names: dict[str, str], show_customers:
         _cell(e.violation if e else None),
     ]
     lines = [
-        f"   # {item.raw.title or MISSING}",
+        f"   # {linked(item.raw.title or MISSING, item.raw.url)}",
         f"     {lab['period']} : {period_text(item)}",
         f"     {lab['targets']}",
         f"     | {' | '.join(head)} |",
@@ -261,7 +289,6 @@ def _inspection_block(item: SelectedItem, names: dict[str, str], show_customers:
     ]
     if show_customers:
         lines.append(f"     {lab['customers']} : {_insp_customers(item, names)}")
-    lines.append(f"     출처: {_v(item.raw.url)}")
     return lines
 
 
