@@ -17,8 +17,6 @@ def test_create_run_and_status(client: TestClient, auth_headers: dict[str, str])
     status = client.get(f"/api/core/runs/{run['id']}/status", headers=auth_headers).json()
     assert [s["key"] for s in status["steps"]] == [
         "select",
-        "match",
-        "law",
         "report",
         "draft",  # 12/8: 메일 초안 + 승인·복사 = 메일 확인·승인
     ]
