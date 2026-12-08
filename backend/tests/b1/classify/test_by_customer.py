@@ -128,23 +128,14 @@ def test_rejudge_applies_new_rules_without_analyze(
     assert labels == {"위스키": "relevant", "쿠키": "review_needed", "카츠": "irrelevant"}
 
 
-def test_law_goes_to_mail_only_after_staff_confirm() -> None:
-    """법령은 담당자가 [확인]·[수정]해야 메일 탭으로 간다 (12-03 사용자 결정)."""
-    from app.b1_select.result import confirmed
-    from app.core.schema import LawChange
-
-    law = LawChange(id="law:2", law_name="가상 고시", ai_summary="AI 요지")
-    assert not confirmed(law)
-    law.final_summary = "  "
-    assert not confirmed(law)
-    law.final_summary = "AI 요지"
-    assert confirmed(law)
-
-
 def test_unconfirmed_law_in_period_blocks_mail(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
-    """기간 안 확인 전 법령이 있으면 409 "법령 N건 확인 전", [확인] 뒤 넘어간다 (12-03 KHW 요청)."""
+    """기간 안 법령에 △ 고객사 후보만 있으면 409, ✔ 고객사를 정하면 넘어간다.
+
+    12-03 KHW 요청(말없이 빠지지 않게 막기) + 12-08 사용자 결정(법령도 고객사로 판정).
+    가상 샘플 A사(C001)는 위스키 키워드를 가진다.
+    """
     from datetime import date
 
     from app.core.schema import LawChange
@@ -157,7 +148,7 @@ def test_unconfirmed_law_in_period_blocks_mail(
         id="law:t1",
         law_name="가상 고시",
         effective_at=date.fromisoformat(run["period_start"]),
-        ai_summary="요지",
+        ai_summary="위스키 표시 기준 요지",
     )
     outside = LawChange(
         id="law:t2", law_name="가상 고시 2", effective_at=date(2020, 1, 1), ai_summary="요지"
@@ -167,9 +158,36 @@ def test_unconfirmed_law_in_period_blocks_mail(
 
     blocked = client.get(f"/api/b1/runs/{run_id}/result", headers=h)
     assert blocked.status_code == 409
-    assert "법령 1건 확인 전" in blocked.json()["detail"]  # 기간 밖 법령은 세지 않음
+    assert "법령 1건 고객사 확인 전" in blocked.json()["detail"]  # 기간 밖 법령은 세지 않음
 
-    client.patch("/api/b1/law/law:t1", json={"final_summary": "요지"}, headers=h)
+    client.put(
+        f"/api/b1/runs/{run_id}/law/law:t1/customers",
+        json={"customer_ids": ["C001"], "matched": True},
+        headers=h,
+    )
     ok = client.get(f"/api/b1/runs/{run_id}/result", headers=h)
     assert ok.status_code == 200
     assert [c["id"] for c in ok.json()["law_changes"]] == ["law:t1"]
+
+
+def test_law_without_customers_does_not_block_or_go_to_mail(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    """관련 고객사가 없는 법령은 막지도 않고 메일로도 안 간다 (12-08 사용자 결정)."""
+    from datetime import date
+
+    from app.core.schema import LawChange
+    from app.core.storage import repo
+
+    h = auth_headers
+    run = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()
+    law = LawChange(
+        id="law:t3",
+        law_name="가상 고시 3",
+        effective_at=date.fromisoformat(run["period_start"]),
+        ai_summary="어느 고객사 품목과도 겹치지 않는 가상 요지",
+    )
+    repo.save_law(run["id"], law)
+    ok = client.get(f"/api/b1/runs/{run['id']}/result", headers=h)
+    assert ok.status_code == 200
+    assert ok.json()["law_changes"] == []

@@ -114,6 +114,7 @@ export interface OneClickData {
   items: ItemRow[];
   matches: MatchRow[];
   laws: LawChange[];
+  lawMatches: LawMatchRow[]; // 법령 → 관련 고객사 (12-08: 법령도 고객사로 메일로 갈지 정한다)
   customers: CustomerSetting[];
   failed: string[];
   sources: SourceStatus[]; // 출처별 수집 상태·업데이트 날짜
