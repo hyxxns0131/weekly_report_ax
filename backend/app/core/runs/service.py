@@ -49,9 +49,6 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
     sel_note = " · ".join(p for p in sel_parts if p) or (
         f"관련 {c.relevant}건" if c.selected else (f"{c.raw_items}건" if c.raw_items else "")
     )
-    law_note = (
-        f"대조 불일치 {c.law_mismatch}건" if c.law_mismatch else (f"{c.laws}건" if c.laws else "")
-    )
     total_mail = c.drafts
     done_mail = c.approved + c.sent
     return [
@@ -66,8 +63,8 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
             and c.empty_fields == 0,
             sel_note,
         ),
-        ("match", "b1", "고객사 판단", c.matches > 0, f"관련 {c.matches}건" if c.matches else ""),
-        ("law", "b1", "법령 정리", c.laws > 0 and c.law_mismatch == 0, law_note),
+        # 고객사 판단·법령 정리 단계는 12/8 자료 선별(/collect/) 한 화면으로 합쳤다 (LSH 요청,
+        # KHW 승인). 고객사·법령 확인은 b1 result.py 잠금(검토 필요 0 + 법령 [확인])이 맡는다.
         ("report", "b2", "보고서 조립", c.report_done, "조립됨" if c.report_done else ""),
         (
             "draft",
@@ -109,7 +106,7 @@ def _todos(c: RunCounts, mails: list[RunMail]) -> list[Todo]:
             key="law_mismatch",
             text=f"법령 대조 불일치 {c.law_mismatch}건을 공문과 맞춰 봐 주세요",
             count=c.law_mismatch,
-            href="/law/",
+            href="/collect/",
             group="b1",
         ),
         Todo(
