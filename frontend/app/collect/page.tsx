@@ -12,7 +12,7 @@ import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
-import { buildSummaries, fetchLaw, getLaw, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
+import { buildSummaries, fetchLaw, getLaw, getLawMatches, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
 import { createRun, getLatestRun } from "../../lib/api/core";
@@ -175,14 +175,15 @@ async function runAll(
 
 // 로컬 DB에 저장된 결과 읽기 (수집·분석은 다시 하지 않는다).
 async function readResults(run: Run, failed: string[]): Promise<OneClickData> {
-  const [items, matches, laws, customers, sources] = await Promise.all([
+  const [items, matches, laws, lawMatches, customers, sources] = await Promise.all([
     getItems(run.id),
     getMatches(run.id),
     getLaw(run.id),
+    getLawMatches(run.id).catch(() => []), // 못 읽으면 법령은 모두 '관련 고객사 없음'으로 보인다
     getCustomers(),
     getSourceStatus(run.id),
   ]);
-  return { items, matches, laws, customers, failed, sources };
+  return { items, matches, laws, lawMatches, customers, failed, sources };
 }
 
 // 화면을 다시 열었을 때: 이번 실행에 이미 결과가 있으면 그대로 보여 준다.
@@ -246,12 +247,12 @@ function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run
     let alive = true;
     getReannounceAllowed(run.id)
       .then((r) => alive && setAllowedIds(r.allowed_ids))
-      .catch(() => undefined); // 못 읽으면 기간 안 [확인]만 센다
+      .catch(() => undefined); // 못 읽으면 기간 안 법령만 센다
     return () => {
       alive = false;
     };
   }, [run, data]);
-  const laws = data && run ? lawCounts(data.laws, run, allowedIds) : null;
+  const laws = data && run ? lawCounts(data, run, allowedIds) : null;
   return (
     <BoardCard tag={TEXT.reviewTag} icon="📝" title={TEXT.reviewCard} style={{ minHeight: CARD_HEIGHT }}>
       {!counts ? (

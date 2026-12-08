@@ -1,24 +1,26 @@
 "use client";
-// 법령 카드의 🏢 관련 고객사 (LSH, B1-13 · 12-07 기업 요청). 12-08부터 한 줄 칩 모양.
-// - AI 후보: 법령명·요지·조문에 나온 식품유형·담당자 키워드 → 늘 △ 검토 필요 (backend law/customers.py)
-// - [+ 추가 ▾](전체 포함) · 칩 ✕ = 제외 · 제외한 칩 누르기 = 다시 포함
-// - 메일로 가는 건 법령을 [✔ 확인](기간 안)·[재안내 허용](기간 밖)한 뒤, 제외하지 않은 고객사 (b2가 GET /law/customers로 읽음)
+// 법령 카드의 🏢 고객사 판단 (LSH, B1-13 · 12-07 기업 요청). 12-08: 부적합·검사지시 카드(ReviewItem)와 같은 줄 모양.
+// - AI 후보: 법령명·요지·조문에 나온 식품유형·담당자 키워드 → △ 검토 필요 (backend law/customers.py)
+// - 줄마다 [✔ 넣기](후보를 확정) · [제외] · [다시 포함], 아래 [+ 고객사 추가](전체 포함)
+// - ✔ 관련 고객사가 하나라도 있으면 법령이 메일로 간다. 없으면 "관련 고객사가 없습니다" (b2는 GET /law/customers로 읽음)
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
 import { setLawCustomers } from "../../../lib/api/b1/law";
 import type { CustomerSetting, LawMatchRow } from "../../../lib/types/b1";
 import { ALL, CustomerAdd } from "./CustomerAdd";
+import { HelpTip } from "./HelpTip";
 import { matchTipLines } from "./ruleGuide";
 
 const TEXT = {
-  none: "AI 후보 없음",
+  none: "관련 고객사가 없습니다. 아래에서 고객사를 추가하면 메일로 갑니다",
+  confirm: "✔ 넣기",
+  confirmHint: "이 고객사를 관련으로 확정합니다 (메일로 갑니다)",
   exclude: "제외",
   include: "다시 포함",
   sure: "✔ 관련",
   maybe: "△ 검토 필요 (AI 후보)",
   excluded: "담당자가 제외",
   added: "담당자가 추가",
-  mailHint: "법령을 [✔ 확인](기간 안)하거나 [재안내 허용](기간 밖)하면, 제외하지 않은 고객사 메일에 들어갑니다",
   saving: "저장 중…",
 };
 
@@ -27,7 +29,7 @@ type State = "sure" | "maybe" | "off";
 function stateOf(m: LawMatchRow): State {
   const on = m.final_matched ?? m.ai_matched;
   if (!on) return "off";
-  return m.final_matched === true ? "sure" : "maybe";
+  return m.final_matched === true || m.confidence === "high" ? "sure" : "maybe";
 }
 
 export function LawCustomers({
@@ -41,7 +43,7 @@ export function LawCustomers({
   lawId: string;
   rows: LawMatchRow[];
   customers: CustomerSetting[];
-  onSaved: (lawId: string, rows: LawMatchRow[]) => void;
+  onSaved: () => Promise<void>; // 저장 뒤 보드를 다시 읽는다 (메일로 칩·판정이 같이 바뀐다)
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +59,8 @@ export function LawCustomers({
     setBusy(true);
     setError(null);
     try {
-      onSaved(lawId, await setLawCustomers(runId, lawId, ids, matched));
+      await setLawCustomers(runId, lawId, ids, matched);
+      await onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "저장하지 못했습니다");
     } finally {
@@ -65,63 +68,43 @@ export function LawCustomers({
     }
   }
 
-  // 12-08 B6: 줄마다 쓰던 상태 글자 대신 칩 하나. 점 색 = 상태(초록 ✔ 관련 · 주황 △ AI 후보),
-  // ✕ = 제외, 제외한 칩(취소선)을 누르면 다시 포함. 판단 근거는 칩에 마우스를 올리면 보인다.
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
-      <span title={TEXT.mailHint} style={{ fontSize: 13 }}>
-        🏢
-      </span>
+    <div>
       {rows.length === 0 && <small style={{ color: color.muted }}>{TEXT.none}</small>}
       {rows.map((m) => {
         const st = stateOf(m);
-        const dot = st === "sure" ? color.success : st === "maybe" ? color.warning : color.border;
+        const fg = st === "sure" ? color.success : st === "maybe" ? color.warning : color.muted;
         const c = customers.find((x) => x.customer_id === m.customer_id);
-        const tip = [
-          st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : `${TEXT.excluded} · ${TEXT.include}`,
-          ...(m.final_matched === true && !m.ai_matched ? [TEXT.added] : []),
-          ...matchTipLines(m),
-        ].join("\n");
         return (
-          <span
-            key={m.customer_id}
-            title={tip}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "1px 8px",
-              borderRadius: 999,
-              border: `1px solid ${color.border}`,
-              background: color.surface,
-              fontSize: 13,
-            }}
-          >
-            <button
-              type="button"
-              disabled={busy || st !== "off"}
-              onClick={() => void save([m.customer_id], true)}
-              style={{
-                all: "unset",
-                cursor: st === "off" ? "pointer" : "default",
-                textDecoration: st === "off" ? "line-through" : undefined,
-                color: st === "off" ? color.muted : c?.manual ? color.primary : color.text,
-              }}
-            >
-              <span style={{ color: dot }}>●</span> {m.customer_name}
-            </button>
-            {st !== "off" && (
-              <button
-                type="button"
-                aria-label={`${m.customer_name} ${TEXT.exclude}`}
-                disabled={busy}
-                onClick={() => void save([m.customer_id], false)}
-                style={{ all: "unset", cursor: "pointer", color: color.muted, fontSize: 11 }}
+          <div key={m.customer_id} style={{ display: "flex", alignItems: "flex-start", gap: space.sm, padding: "4px 0", borderTop: `1px dashed ${color.border}` }}>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+              <strong
+                style={{
+                  textDecoration: st === "off" ? "line-through" : undefined,
+                  color: st === "off" ? color.muted : c?.manual ? color.primary : color.text,
+                }}
               >
-                ✕
+                {m.customer_name}
+              </strong>{" "}
+              <HelpTip lines={matchTipLines(m)} />{" "}
+              <small style={{ color: fg, fontWeight: 700 }}>{st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : TEXT.excluded}</small>
+              {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}
+            </div>
+            {st === "maybe" && (
+              <button type="button" className="primary" title={TEXT.confirmHint} disabled={busy} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
+                {TEXT.confirm}
               </button>
             )}
-          </span>
+            {st === "off" ? (
+              <button type="button" disabled={busy} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
+                {TEXT.include}
+              </button>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => void save([m.customer_id], false)} style={{ fontSize: 12 }}>
+                {TEXT.exclude}
+              </button>
+            )}
+          </div>
         );
       })}
       <CustomerAdd
@@ -129,10 +112,10 @@ export function LawCustomers({
         toAll={toAll}
         skipped={skipped}
         disabled={busy}
-        onPick={(id) => void save(id === ALL ? toAll.map((c) => c.customer_id) : [id], true)}
+        onPick={(id) => void save(id === ALL ? toAll.map((x) => x.customer_id) : [id], true)}
       />
-      {busy && <small style={{ color: color.muted }}>{TEXT.saving}</small>}
-      {error && <small role="alert" style={{ color: color.danger }}>✖ {error}</small>}
+      {busy && <small style={{ color: color.muted, marginLeft: space.xs }}>{TEXT.saving}</small>}
+      {error && <small role="alert" style={{ color: color.danger, display: "block" }}>✖ {error}</small>}
     </div>
   );
 }

@@ -6,20 +6,32 @@
 - 담당자 값: [+ 고객사 추가]·[고객사 전체에 넣기]·[제외]·[다시 포함]은 data/b1_law_customers.json에
   {회차: {법령 id: {고객사 id: true|false}}}로 둔다 (가명 ID만, 커밋 안 함). customer_match 표는
   원문 항목(raw_item)에만 걸려 있어 쓰지 않는다 (DB는 PM만, AGENTS 5-2).
-- 메일(b2)로 넘기는 것: 메일로 가는 법령(기간 안 + [확인], 기간 밖 + [재안내 허용])만,
-  담당자가 제외하지 않은 고객사(AI 후보 + 담당자 추가). 법령을 [확인]·[재안내 허용]하는 것이
-  그 카드의 고객사 목록까지 확인한 것으로 본다 (12-07 사용자 결정).
+- 법령도 부적합처럼 고객사로 판정한다 (12-08 사용자 결정, classify/by_customer.label_from):
+  ✔ 확정 고객사(담당자 추가)가 있으면 관련, AI 후보(△)만 있으면 검토 필요,
+  없으면 "관련 고객사 없음".
+- 메일(b2)로 넘기는 것: 기간 안 + 관련, 기간 밖 + [재안내 허용] + 관련인 법령만,
+  담당자가 제외하지 않은 고객사(AI 후보 + 담당자 추가). 요지 [확인]은 더 이상 조건이 아니다
+  (요지는 담당자 수정본이 있으면 그것, 없으면 AI 요약을 b2가 쓴다).
 """
 
 import json
 from pathlib import Path
 
+from app.b1_select.classify.by_customer import label_from
 from app.b1_select.law import notices, reannounce
 from app.b1_select.match.customers import Customer, load_customers
 from app.b1_select.match.service import judge
-from app.b1_select.result import confirmed, in_period
+from app.b1_select.result import in_period
 from app.core.config import get_settings
-from app.core.schema import Category, Confidence, CustomerMatch, ExtractedInfo, LawChange, MatchRule
+from app.core.schema import (
+    Category,
+    Confidence,
+    CustomerMatch,
+    ExtractedInfo,
+    Label,
+    LawChange,
+    MatchRule,
+)
 from app.core.storage import local_db
 
 MANUAL_REASON = "담당자가 직접 추가"
@@ -97,13 +109,20 @@ def run_matches(run_id: int) -> list[CustomerMatch]:
     return [m for law in notices.live_laws(run_id) for m in matches(run_id, law, customers)]
 
 
-def to_mail(run_id: int, law: LawChange) -> bool:
-    """메일로 가는 법령: 기간 안 + [확인], 또는 기간 밖 + [재안내 허용]."""
+def state(run_id: int, law: LawChange, customers: list[Customer]) -> Label:
+    """관련(확정 고객사 있음) · 검토 필요(AI 후보만) · 무관(관련 고객사 없음)."""
+    return label_from(matches(run_id, law, customers))[0]
+
+
+def to_mail(run_id: int, law: LawChange, customers: list[Customer] | None = None) -> bool:
+    """메일로 가는 법령: 관련 고객사가 있고, 기간 안이거나 기간 밖이면 [재안내 허용]한 것."""
     run = local_db.get_run(run_id)
     if run is None:
         return False
+    if state(run_id, law, customers or load_customers()) != Label.relevant:
+        return False
     if in_period(law, run.period_start, run.period_end):
-        return confirmed(law)
+        return True
     return law.id in reannounce.allowed_ids(run_id)
 
 
@@ -112,7 +131,7 @@ def for_mail(run_id: int) -> dict[str, list[str]]:
     customers = load_customers()
     out: dict[str, list[str]] = {}
     for law in notices.live_laws(run_id):
-        if not to_mail(run_id, law):
+        if not to_mail(run_id, law, customers):
             continue
         on = [
             m.customer_id
