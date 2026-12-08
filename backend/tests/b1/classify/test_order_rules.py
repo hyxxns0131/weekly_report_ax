@@ -50,7 +50,7 @@ def test_reason_is_short_question_tag() -> None:
 
 def test_demo_labels(client: TestClient, auth_headers: dict[str, str]) -> None:
     h = auth_headers
-    run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-25"}, headers=h).json()[
+    run_id = client.post("/api/core/runs", json={"reference_date": "2026-11-18"}, headers=h).json()[
         "id"
     ]
     client.post(f"/api/b1/runs/{run_id}/collect", json={"sources": DEMO_SOURCES}, headers=h)
