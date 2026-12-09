@@ -39,23 +39,16 @@ const TEXT = {
   customers: "🏢 고객사 판단",
   noCustomer: "연결된 고객사 없음",
   movedOut: "받을 고객사가 없어 무관으로 옮겼어요",
-  exclude: "제외",
-  include: "다시 포함",
+  exclude: "✖ 무관으로",
+  include: "✔ 관련으로",
   // 12-09: △ 고객사를 고객사마다 관련·무관으로 정한다. 하나라도 △면 카드 전체가 검토 필요
   pickRelevant: "✔ 관련",
   pickIrrelevant: "✖ 무관",
   pickHint: "이 고객사만 정합니다. △ 고객사가 모두 정해져야 카드가 메일로 보낼 항목으로 갑니다",
-  howToDecide: [
-    "아래 '🏢 고객사 판단'에서 고객사마다 [✔ 관련] · [✖ 무관]으로 정합니다.",
-    "△ 고객사가 하나라도 남으면 카드 전체가 '검토 필요'에 있고, 다른 고객사(✔)에게도 메일이 가지 않습니다.",
-    "△를 모두 정하면: 관련 고객사는 '메일로 보낼 항목'에, 무관으로 정한 고객사는 '보내지 않음'에 같은 카드로 보입니다.",
-    "고객사가 걸린 카드는 이 [관련으로] · [무관으로] 버튼이 회색으로 잠깁니다. 아래 고객사 줄에서 정해 주세요.",
-    "고객사가 하나도 없는 카드(식약처 공지 등)만 이 버튼으로 정합니다.",
-  ],
-  lockedHint: "고객사가 걸린 카드는 아래 고객사 줄의 [✔ 관련] · [✖ 무관]으로 정합니다",
+  howToDecide: ["고객사가 없는 카드는 이 버튼으로 정합니다", "고객사가 있으면 고객사 줄에서 정합니다"],
   splitSure: "제외한 고객사는 '보내지 않음' 묶음에 따로 보입니다",
   splitOff: "이 카드의 다른 고객사는 '메일로 보낼 항목'에 있습니다. 여기는 제외한 고객사만",
-  excluded: "담당자가 제외",
+  excluded: "✖ 무관 (담당자)",
   added: "담당자가 추가",
   sure: "✔ 관련",
   maybe: "△ 검토 필요",
@@ -102,17 +95,7 @@ function Fact({ label, value, wide }: { label: string; value: string | null; wid
   );
 }
 
-function LabelSwitch({
-  current,
-  onPick,
-  disabled,
-  locked = false,
-}: {
-  current: Label;
-  onPick: (l: Label) => void;
-  disabled: boolean;
-  locked?: boolean; // 고객사가 걸린 카드: 회색, 누를 수 없음 (12-09)
-}) {
+function LabelSwitch({ current, onPick, disabled }: { current: Label; onPick: (l: Label) => void; disabled: boolean }) {
   const tone: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.muted };
   return (
     <div role="group" aria-label="판정 옮기기" style={{ display: "inline-flex", gap: space.xs }}>
@@ -120,19 +103,10 @@ function LabelSwitch({
         <button
           key={to}
           type="button"
-          title={locked ? TEXT.lockedHint : TEXT.moveHint[to]}
-          disabled={disabled || locked}
+          title={TEXT.moveHint[to]}
+          disabled={disabled}
           onClick={() => onPick(to)}
-          style={{
-            padding: "4px 10px",
-            fontWeight: 700,
-            color: locked ? color.muted : tone[to],
-            border: `1px solid ${locked ? color.border : tone[to]}`,
-            borderRadius: 8,
-            background: locked ? color.frame : color.surface,
-            cursor: locked ? "not-allowed" : undefined,
-            opacity: locked ? 0.6 : undefined,
-          }}
+          style={{ padding: "4px 10px", fontWeight: 700, color: tone[to], border: `1px solid ${tone[to]}`, borderRadius: 8, background: color.surface }}
         >
           {TEXT.moveText[to]}
         </button>
@@ -228,9 +202,13 @@ export function ReviewItem({
           {title}
           {e?.origin_country && <span style={{ fontWeight: 400, color: color.muted }}> · {e.origin_country}</span>}
         </span>
-        {/* 12-09: 고객사가 걸린 카드는 고객사 줄의 [✔ 관련]·[✖ 무관]으로 정한다. 카드 버튼은 고객사가 없을 때만 눌린다 */}
-        <LabelSwitch current={label} disabled={busy} locked={matches.length > 0} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
-        <HelpTip lines={TEXT.howToDecide} />
+        {/* 12-09: 고객사가 걸린 카드는 고객사 줄에서 관련·무관을 정한다. 카드 버튼은 고객사가 없을 때만 */}
+        {matches.length === 0 && (
+          <>
+            <LabelSwitch current={label} disabled={busy} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
+            <HelpTip lines={TEXT.howToDecide} />
+          </>
+        )}
       </div>
       <div style={{ marginTop: 2, display: "flex", gap: space.sm, flexWrap: "wrap", alignItems: "center" }}>
         <small style={{ color: sel.final_label ? color.warning : color.info, fontWeight: 700 }}>
