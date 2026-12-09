@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.b1_select.law import ai_summary, notices, reannounce, service, targets
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
-from app.b1_select.match.customers import load_customers, names
+from app.b1_select.match.customers import load_customers, names, typed_words
 from app.b1_select.result import clean_articles
 from app.core.auth.deps import require_login
 from app.core.schema import CustomerMatch, LawChange
@@ -67,6 +67,7 @@ def list_law_matches(run_id: int) -> list[LawMatchRow]:
     for m in law_customers.run_matches(run_id):
         c, law = by_id.get(m.customer_id), laws.get(m.item_id)
         products = law_customers.products_of(law, c) if c and law else []
+        products = (typed_words(c, products) or products) if c else products  # 입력된 글자로
         name = n.get(m.customer_id, m.customer_id)
         rows.append(LawMatchRow(**m.model_dump(), customer_name=name, products=products))
     return rows

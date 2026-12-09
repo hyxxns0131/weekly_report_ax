@@ -5,6 +5,12 @@
 - 품목 형식: "상위(하위, 하위)" 또는 단어 하나. 여러 품목은 줄바꿈·";"·괄호 밖 ","로 나눈다.
   예) "주류(과실주, 위스키)" → 하위 유형 과실주·위스키 (상위 품목 주류)
 - 품목·식품유형은 키워드가 된다. 원산지를 적으면 키워드마다 그 원산지를 붙이고, 비우면 전 국가.
+  줄 앞에 "영국: 위스키"처럼 나라를 쓰면 그 줄만 그 원산지 (12-09).
+- 전체 키워드 탭 [키워드 보기] 표와 등록/수정 탭은 같은 등록을 고친다 (12-09 쌍방향).
+  계약 고객사는 원본(드라이브) 키워드를 통째로 바꾸지 않고 "추가"(등록 글)와 "제외"(excluded)만
+  기록한다 → 판단 키워드 = (원본 − 제외) + 추가. 드라이브 원본 파일은 고치지 않는다.
+  seen_base는 담당자가 마지막으로 본 원본 키워드. 원본에 새 키워드가 생기면 바로 판단에 쓰고
+  (12-09 사용자 결정 A: 누락보다 과다가 낫다) 화면에 "원본에 새 키워드 n개"를 알린다.
 - 해외 제조사는 제조사 규칙(1순위)에, 키워드는 Customer.words에 둔다.
 - 계약 고객사(드라이브·샘플)를 고르면 base_id에 그 ID를 두고 그 고객사에 덧붙인다
   (customers.load_customers). 고르지 않으면 새 화주. ID는 가명(M001…).
@@ -23,10 +29,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.b1_select.food_type.country import normalize_country
+from app.b1_select.food_type.country import known_country, normalize_country
 from app.b1_select.food_type.normalize import normalize_food_type
 from app.b1_select.match import customer_drive
-from app.b1_select.match.customers import Customer, Keyword, folder_id
+from app.b1_select.match.customers import Customer, Keyword, folder_id, same_keyword
 from app.core.config import get_settings
 
 FILE_NAME = "b1_customers_manual.json"
@@ -51,6 +57,11 @@ class ManualInput(BaseModel):
     origins: list[str] = Field(default_factory=list)  # 비우면 전 국가
     makers: list[str] = Field(default_factory=list)  # 해외 제조사
     words: list[str] = Field(default_factory=list)  # 그 밖의 키워드
+    # 12-09 계약 고객사(base_id)만: 판단에서 뺄 원본 키워드 (등록 글과 같은 형식, "영국: 위스키")
+    excluded: str = ""
+    # 12-09 계약 고객사만: 담당자가 마지막으로 본 원본 키워드
+    # (새 키워드 알림 기준. 화면은 보내지 않는다)
+    seen_base: list[Keyword] | None = None
 
 
 class ManualCustomer(ManualInput):
@@ -109,16 +120,67 @@ def parse_products(text: str) -> list[Keyword]:
     return out
 
 
+ORIGIN_LINE = re.compile(r"^\s*([^:：()（）,;]{1,20}?)\s*[:：]\s*(.+)$")
+
+
+def origin_line(line: str) -> tuple[str | None, str]:
+    """ "영국: 위스키" → ("영국", "위스키"). 앞말이 나라 이름이 아니면 줄 그대로."""
+    m = ORIGIN_LINE.match(line)
+    if m:
+        country = known_country(m.group(1))
+        if country:
+            return country, m.group(2)
+    return None, line
+
+
 def keywords_of(r: ManualInput) -> list[Keyword]:
-    base = parse_products(r.products)
-    for f in r.food_types:
-        food = normalize_food_type(f)
-        if food and all(k.food_type != food for k in base):
-            base.append(Keyword(food_type=food))
-    origins = [o for o in (normalize_country(x) for x in r.origins) if o]
-    if not origins:
-        return base
-    return [k.model_copy(update={"origin_country": o}) for k in base for o in origins]
+    """등록 글 → 키워드. 줄 앞 나라("영국: …")가 있으면 그 줄은 그 원산지,
+    없으면 원산지 칸(비면 전 국가)."""
+    default = [o for o in (normalize_country(x) for x in r.origins) if o]
+    out: list[Keyword] = []
+    seen: set[tuple[str, str | None]] = set()
+    for line in [*r.products.splitlines(), *r.food_types]:
+        origin, rest = origin_line(line)
+        for k in parse_products(rest):
+            for o in [origin] if origin else default or [None]:
+                if (k.food_type, o) not in seen:
+                    seen.add((k.food_type, o))
+                    out.append(k.model_copy(update={"origin_country": o}))
+    return out
+
+
+def table_text(keywords: list[Keyword]) -> tuple[str, list[str]]:
+    """키워드 표 → (등록 글, 원산지 칸). keywords_of로 다시 읽으면 같은 표가 된다.
+
+    모든 품목의 원산지가 같으면 원산지 칸에 한 번만 쓰고, 다르면 줄 앞에 "영국: "을 붙인다.
+    """
+    order: list[tuple[str | None, str]] = []  # (상위 품목, 식품유형)
+    origins: dict[tuple[str | None, str], list[str | None]] = {}
+    for k in keywords:
+        key = (k.group, k.food_type)
+        if key not in origins:
+            order.append(key)
+            origins[key] = []
+        if k.origin_country not in origins[key]:
+            origins[key].append(k.origin_country)
+    sets = {tuple(sorted(o or "" for o in origins[key])) for key in order}
+    shared = next(iter(sets)) if len(sets) == 1 else None
+    if shared is not None and "" not in shared:  # 모두 같은 원산지 → 원산지 칸에 한 번
+        return _lines([(None, key) for key in order]), list(shared)
+    return _lines([(o, key) for key in order for o in origins[key]]), []
+
+
+def _lines(pairs: list[tuple[str | None, tuple[str | None, str]]]) -> str:
+    """(원산지, (상위, 식품유형)) → 줄. 같은 원산지·상위 품목은 "주류(과실주, 위스키)"로 묶는다."""
+    foods: dict[tuple[str | None, str | None, str], list[str]] = {}
+    for origin, (group, food) in pairs:
+        key = (origin, group, "") if group else (origin, None, food)  # 상위 없으면 한 줄씩
+        foods.setdefault(key, []).append(food)
+    lines = []
+    for (origin, group, _), names in foods.items():
+        body = f"{group}({', '.join(names)})" if group else names[0]
+        lines.append(f"{origin}: {body}" if origin else body)
+    return "\n".join(lines)
 
 
 # ── 저장 (이 PC 사본 + 드라이브) ─────────────────────────────
@@ -199,7 +261,40 @@ def refresh(force: bool = False) -> None:
 
 def _read() -> list[ManualCustomer]:
     refresh()
-    return [ManualCustomer.model_validate(r) for r in _state().get("customers", [])]
+    return [ManualCustomer.model_validate(_legacy(r)) for r in _state().get("customers", [])]
+
+
+def _legacy(row: dict[str, Any]) -> dict[str, Any]:
+    """12-09 시험 중 형식(keyword_list 표, replace_base)을 읽는다: 표는 추가 키워드 글로."""
+    out = {k: v for k, v in row.items() if k not in ("keyword_list", "replace_base")}
+    raw = row.get("keyword_list")
+    if raw is None:
+        return out
+    # 모르는 나라(검사 전에 저장된 오타)는 전 국가로 읽는다 → 화면 표에서 다시 고친다
+    table = [
+        k.model_copy(update={"origin_country": known_country(k.origin_country)})
+        for k in (Keyword.model_validate(x) for x in raw)
+    ]
+    orig = _originals(row.get("base_id"))
+    if orig is None:  # 화면에서 등록한 고객사: 표가 곧 키워드
+        text, origins = table_text(table)
+        out.update(products=text, food_types=[], words=[], origins=origins)
+        return out
+    # 계약 고객사: 표를 원본과 비교해 추가·제외로 (set_keywords와 같은 방식)
+    text, origins = table_text([k for k in table if not _in(k, orig)])
+    out.update(products=text, food_types=[], words=[], origins=origins)
+    out["excluded"] = lines_text([o for o in orig if not _in(o, table)])
+    out["seen_base"] = [k.model_dump() for k in orig]
+    return out
+
+
+def lines_text(keywords: list[Keyword]) -> str:
+    """키워드 → 줄마다 "영국: 위스키" 형식 글 (원산지 칸 없이). 제외 칸에 쓴다."""
+    return _lines([(k.origin_country, (k.group, k.food_type)) for k in keywords])
+
+
+def excluded_of(r: ManualInput) -> list[Keyword]:
+    return keywords_of(ManualInput(display_name="-", products=r.excluded))
 
 
 def _write(rows: list[ManualCustomer], used: int = 0) -> None:
@@ -227,7 +322,8 @@ def merged_text(r: ManualInput) -> str:
 def terms(text: str) -> list[str]:
     """글자 비교에 쓸 단어: "주류(과실주, 위스키)" → 주류, 과실주, 위스키."""
     out: list[str] = []
-    for part in _split_top(text):
+    rest = "\n".join(origin_line(line)[1] for line in text.splitlines())  # 줄 앞 나라는 빼고
+    for part in _split_top(rest):
         m = re.fullmatch(r"(.+?)\s*[(（](.*)[)）]", part)
         words = [m.group(1), *re.split(r"[,、/]", m.group(2))] if m else [part]
         out.extend(w.strip() for w in words)
@@ -246,6 +342,8 @@ def _to_customer(r: ManualCustomer) -> Customer:
         customer_id=r.customer_id,
         display_name=r.display_name,
         keywords=keywords_of(one),
+        excluded=excluded_of(r) if r.base_id else [],
+        seen_base=r.seen_base if r.base_id else None,
         makers=list(r.makers),
         words=terms(text),
         manual=True,
@@ -282,9 +380,15 @@ def _check(body: ManualInput) -> ManualInput:
             "origins": _clean(body.origins),
             "makers": _clean(body.makers),
             "words": _clean(body.words),
+            "excluded": body.excluded.strip() if body.base_id else "",
         }
     )
-    if not (keywords_of(out) or out.makers or out.words):
+    bad = [o for o in out.origins if o.replace(" ", "") not in NO_ORIGIN and not known_country(o)]
+    if bad:  # 오타면 그 원산지 키워드가 영영 맞지 않으므로 저장하지 않는다 (12-09)
+        raise ManualError(unknown_country(bad))
+    # 계약 고객사에 덧붙인 등록은 제외만 있거나 원본 확인 기록만 있어도 된다
+    tracked = bool(out.base_id and (out.excluded or out.seen_base is not None))
+    if not (keywords_of(out) or out.makers or out.words or tracked):
         raise ManualError("키워드(또는 품목)를 하나 이상 입력해 주세요. 예) 전분, 옥수수")
     return out
 
@@ -308,8 +412,21 @@ def add_words(body: ManualInput) -> Customer:
     return add(body)
 
 
+def _originals(base_id: str | None) -> list[Keyword] | None:
+    from app.b1_select.match.customers import originals
+
+    return originals().get(base_id) if base_id else None
+
+
+def _seen(body: ManualInput) -> ManualInput:
+    """계약 고객사에 덧붙인 등록을 만들거나 고칠 때 원본 확인 기록이 없으면 지금 원본으로 둔다."""
+    if body.base_id and body.seen_base is None:
+        return body.model_copy(update={"seen_base": _originals(body.base_id)})
+    return body
+
+
 def add(body: ManualInput) -> Customer:
-    body = _check(body)
+    body = _check(_seen(body))
     rows = _read()
     # 지운 번호도 다시 쓰지 않는다: 남은 번호와 기록해 둔 마지막 번호 중 큰 쪽 + 1
     n = last_id([r.model_dump(mode="json") for r in rows], _state().get("last_id", 0)) + 1
@@ -319,10 +436,13 @@ def add(body: ManualInput) -> Customer:
 
 
 def update(customer_id: str, body: ManualInput) -> Customer:
-    body = _check(body)
+    # 화면이 보내지 않은 칸(원본 확인 기록, 예전 화면의 제외 칸)은 저장된 값을 지킨다
+    keep = [f for f in ("seen_base", "excluded") if f not in body.model_fields_set]
     rows = _read()
     for i, r in enumerate(rows):
         if r.customer_id == customer_id:
+            body = body.model_copy(update={f: getattr(r, f) for f in keep})
+            body = _check(_seen(body))
             rows[i] = ManualCustomer(customer_id=customer_id, **body.model_dump())
             _write(rows)
             return _to_customer(rows[i])
@@ -335,3 +455,145 @@ def delete(customer_id: str) -> None:
     if len(left) == len(rows):
         raise KeyError(customer_id)
     _write(left, _num(customer_id))  # 지운 번호를 기록해 다음 화주가 다시 받지 않게
+
+
+NO_ORIGIN = {"전국가", "전체", "전체국가", "모든국가"}
+UNKNOWN_PREFIX = "알 수 없는 나라 이름: "
+
+
+def clean_keywords(keywords: list[Keyword]) -> list[Keyword]:
+    """화면에서 고친 표 정리: 식품유형·원산지 표준 이름으로, 빈 줄·같은 줄은 뺀다.
+    모르는 나라 이름이면 저장하지 않고 알린다 (오타면 그 줄이 영영 맞지 않으므로)."""
+    out: list[Keyword] = []
+    unknown: list[str] = []
+    for k in keywords:
+        food = (normalize_food_type(k.food_type) or k.food_type.strip()) if k.food_type else ""
+        if not food:
+            continue
+        raw = (k.origin_country or "").strip()
+        origin = None
+        if raw and raw.replace(" ", "") not in NO_ORIGIN:
+            origin = known_country(raw)
+            if origin is None:
+                unknown.append(raw)
+                continue
+        kw = Keyword(food_type=food, origin_country=origin, group=k.group or None)
+        if kw not in out:
+            out.append(kw)
+    if unknown:
+        raise ManualError(unknown_country(unknown))
+    return out
+
+
+def unknown_country(names: list[str]) -> str:
+    """화면이 이 글에서 나라 이름을 찾아 그 칸을 빨갛게 표시한다
+    (UNKNOWN_PREFIX 뒤, 첫 "." 앞까지를 쉼표로 나눔)."""
+    listed = ", ".join(dict.fromkeys(names))
+    return f"{UNKNOWN_PREFIX}{listed}. 나라 이름을 확인해 주세요 (비우면 전 국가)."
+
+
+def _in(k: Keyword, ks: list[Keyword]) -> bool:
+    return any(same_keyword(k, x) for x in ks)
+
+
+def _base_rows(rows: list[ManualCustomer], base_id: str) -> list[ManualCustomer]:
+    return [r for r in rows if r.base_id == base_id]
+
+
+def _keep_first(base_id: str, patch: dict[str, Any], display_name: str) -> None:
+    """계약 고객사에 덧붙인 등록 하나에 patch를 둔다 (없으면 만든다).
+
+    같은 고객사에 덧붙인 다른 등록의 키워드·제외는 patch에 이미 들어 있으므로 비운다
+    (제조사만 남기고, 제조사도 없으면 등록을 지운다)."""
+    rows = _read()
+    mine = _base_rows(rows, base_id)
+    if not mine:
+        add(ManualInput(display_name=display_name, base_id=base_id, **patch))
+        return
+    first, others = mine[0], mine[1:]
+    if others:
+        empty = {"products": "", "food_types": [], "words": [], "origins": [], "excluded": ""}
+        drop = {r.customer_id for r in others if not r.makers}
+        _write(
+            [
+                r.model_copy(update=empty) if r in others else r
+                for r in rows
+                if r.customer_id not in drop
+            ]
+        )
+    body = ManualInput(**first.model_dump(exclude={"customer_id"}))
+    update(first.customer_id, body.model_copy(update=patch))
+
+
+def set_keywords(customer_id: str, keywords: list[Keyword], display_name: str) -> None:
+    """[키워드 보기] → [수정]: 고객사 키워드·원산지 표를 저장한다 (12-09 사용자 요청).
+
+    표는 등록으로 바꿔 저장한다 → 등록/수정 탭에도 같은 내용이 보인다 (쌍방향).
+    - 화면에서 등록한 고객사: 그 등록의 키워드 글·원산지 칸을 표대로 바꾼다.
+    - 계약 고객사(드라이브·샘플): 원본과 비교해 원본에 없는 줄 = 추가(등록 글),
+      표에서 지운 원본 줄 = 제외. 원본 줄의 원산지를 바꾸면 원본 줄 제외 + 바뀐 줄 추가.
+      드라이브 원본 파일은 고치지 않는다.
+    """
+    table = clean_keywords(keywords)
+    if not table:
+        raise ManualError(
+            "키워드를 한 줄 이상 남겨 주세요. 원본으로 돌리려면 [원본으로 되돌리기]를 누르세요."
+        )
+    orig = _originals(customer_id)
+    if orig is None:  # 화면에서 등록한 고객사
+        text, origins = table_text(table)
+        for r in _read():
+            if r.customer_id == customer_id:
+                body = ManualInput(**r.model_dump(exclude={"customer_id"}))
+                patch = {"products": text, "food_types": [], "words": [], "origins": origins}
+                update(customer_id, body.model_copy(update=patch))
+                return
+        raise KeyError(customer_id)
+    added = [k for k in table if not _in(k, orig)]
+    text, origins = table_text(added)
+    patch = {
+        "products": text,
+        "food_types": [],
+        "words": [],
+        "origins": origins,
+        "excluded": lines_text([o for o in orig if not _in(o, table)]),
+        "seen_base": orig,
+    }
+    _keep_first(customer_id, patch, display_name)
+
+
+def ack_base(customer_id: str, exclude: list[Keyword], display_name: str) -> None:
+    """ "원본에 새 키워드" 알림 [확인]·[제외하기]: 지금 원본을 본 것으로 기록한다.
+    exclude에 든 새 키워드는 제외 칸에 더한다."""
+    orig = _originals(customer_id)
+    if orig is None:
+        raise KeyError(customer_id)
+    rows = _base_rows(_read(), customer_id)
+    old = [k for r in rows for k in excluded_of(r)]
+    adds = [k for k in exclude if _in(k, orig) and not _in(k, old)]
+    patch: dict[str, Any] = {"seen_base": orig}
+    if rows:
+        r = rows[0]
+        patch["excluded"] = "\n".join(x for x in (r.excluded, lines_text(adds)) if x)
+        body = ManualInput(**r.model_dump(exclude={"customer_id"}))
+        update(r.customer_id, body.model_copy(update=patch))
+    else:
+        patch["excluded"] = lines_text(adds)
+        add(ManualInput(display_name=display_name, base_id=customer_id, **patch))
+
+
+def reset_base(customer_id: str) -> None:
+    """[원본으로 되돌리기]: 계약 고객사에 덧붙인 키워드 추가·제외를 모두 지운다.
+    해외 제조사만 든 등록은 제조사를 남긴다. 원본 확인 기록은 지금 원본으로 둔다."""
+    orig = _originals(customer_id)
+    if orig is None:
+        raise KeyError(customer_id)
+    rows = _read()
+    empty = {"products": "", "food_types": [], "words": [], "origins": [], "excluded": ""}
+    out = []
+    for r in rows:
+        if r.base_id != customer_id:
+            out.append(r)
+        elif r.makers:
+            out.append(r.model_copy(update={**empty, "seen_base": orig}))
+    _write(out)

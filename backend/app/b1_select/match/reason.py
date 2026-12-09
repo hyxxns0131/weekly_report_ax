@@ -3,6 +3,8 @@
 근거는 한 줄로 짧게 쓴다. 화면의 ? 말풍선 안에 그대로 보인다.
 """
 
+import re
+
 from app.b1_select.food_type.hierarchy import is_material
 
 SAME_MAKER_NOTE = "같은 제조사 → 강조, 별도 안내"
@@ -82,3 +84,11 @@ def body_food_type_reason(food_type: str, customer: str) -> str:
 def body_parent_reason(parent: str, keyword: str, customer: str) -> str:
     """본문의 상위 유형이 고객사 키워드를 품는다 (12-09, 예: 당류 ⊃ 물엿)."""
     return f"본문에 상위 유형 '{parent}' 언급, '{keyword}' 포함 ({customer}) · 검토 필요"
+
+
+def words_in(text: str) -> list[str]:
+    """근거 문장에 든 단어: 따옴표 안 값, 제조사 괄호 안 이름, HS 코드 (화면 'A사(키워드)'용)."""
+    out = re.findall(r"'([^']+)'", text)
+    maker = re.match(r"같은 제조사\((.+?)\) 수입 이력", text)
+    hs = re.match(r"HS 코드 (\S+)", text)
+    return [*out, *(m.group(1) for m in (maker, hs) if m)]

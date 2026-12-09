@@ -9,6 +9,24 @@ export const saveSources = (rows: SourceSetting[]) =>
 
 export const getCustomers = () => apiFetch<CustomerSetting[]>("/b1/settings/customers");
 
+/** 전체 키워드 탭 [수정] (12-09): 고객사 키워드·원산지 표를 통째로 바꾼다. 원산지 빈칸 = 전 국가 */
+export const saveCustomerKeywords = (id: string, keywords: CustomerSetting["keywords"]) =>
+  apiFetch<CustomerSetting>(`/b1/settings/customers/${encodeURIComponent(id)}/keywords`, {
+    method: "PUT",
+    body: JSON.stringify({ keywords }),
+  });
+
+/** 원본 새 키워드 알림 (12-09): [확인]은 빈 목록, [제외하기]는 뺄 새 키워드 */
+export const ackBaseKeywords = (id: string, exclude: CustomerSetting["keywords"]) =>
+  apiFetch<CustomerSetting>(`/b1/settings/customers/${encodeURIComponent(id)}/keywords/ack`, {
+    method: "POST",
+    body: JSON.stringify({ keywords: exclude }),
+  });
+
+/** [원본으로 되돌리기] (12-09): 계약 고객사의 키워드 추가·제외를 모두 지운다 */
+export const resetCustomerKeywords = (id: string) =>
+  apiFetch<CustomerSetting>(`/b1/settings/customers/${encodeURIComponent(id)}/keywords`, { method: "DELETE" });
+
 const MANUAL = "/b1/settings/customers/manual";
 
 export const getManualCustomers = () => apiFetch<CustomerSetting[]>(MANUAL);

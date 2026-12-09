@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select.classify.by_customer import relabel
-from app.b1_select.match.customers import names
+from app.b1_select.match.customers import load_customers, names, typed_words
+from app.b1_select.match.reason import words_in
 from app.core.auth.deps import require_login
 from app.core.schema import Confidence, CustomerMatch, Label, MatchRule
 from app.core.storage import local_db, repo
@@ -18,6 +19,7 @@ class MatchRow(CustomerMatch):
     customer_name: str
     item_title: str
     item_url: str | None
+    keywords: list[str] = []  # 걸린 고객사 키워드, 입력된 글자 그대로 (12-09, 화면 'A사(와인)')
 
 
 class MatchPatch(BaseModel):
@@ -28,12 +30,16 @@ class MatchPatch(BaseModel):
 def list_matches(run_id: int) -> list[MatchRow]:
     n = names()
     raws = {r.id: r for r in repo.list_raw(run_id)}
+    by_id = {c.customer_id: c for c in load_customers()}
     return [
         MatchRow(
             **m.model_dump(),
             customer_name=n.get(m.customer_id, m.customer_id),
             item_title=raws[m.item_id].title if m.item_id in raws else m.item_id,
             item_url=raws[m.item_id].url if m.item_id in raws else None,
+            keywords=typed_words(by_id[m.customer_id], words_in(m.reason))
+            if m.customer_id in by_id
+            else [],
         )
         for m in repo.list_matches(run_id)
     ]

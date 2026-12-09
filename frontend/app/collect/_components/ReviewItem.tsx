@@ -245,7 +245,8 @@ export function ReviewItem({
                         {[customerTags(customers.find((c) => c.customer_id === m.customer_id) ?? { virtual: false, manual: false }), m.customer_name]
                           .filter(Boolean)
                           .join(" ")}
-                      </strong>{" "}
+                      </strong>
+                      {st !== "off" && m.keywords.length > 0 && <span style={{ color: color.muted }}>({m.keywords.join(", ")})</span>}{" "}
                       <HelpTip lines={matchTipLines(m)} />{" "}
                       <small style={{ color: fg, fontWeight: 700 }}>
                         {st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : TEXT.excluded}
