@@ -4,11 +4,14 @@
 // - 메일 모양은 서버(send/mail_html.py)가 그린다. marks=true로 받으면 글 줄에 data-line, 표 칸에 data-r·data-c가 붙는다
 // - 줄이나 칸을 누르면 그 자리에 같은 크기·글꼴·바탕의 입력 칸이 뜬다. 여러 줄은 끌어서 골라 한 번에 고친다
 // - 고친 글은 본문 글(| 칸 | 줄, ^ <, //, == ** __, [글자](주소))로 돌려 넣는다
-// - 링크는 주소를 숨기고 글자만 고친다 (linkEdit.ts). 링크가 빠지게 고치면 먼저 묻는다. 표 동작은 [표 고치기]와 같은 규칙 (gridOps.ts)
+// - 링크는 주소를 숨기고 글자만 고친다 (linkEdit.ts). 링크가 빠지게 고치면 먼저 묻는다. 표 동작은 gridOps.ts (12/10: 옛 [표 고치기] 창은 지우고 여기로 모음)
 // - 저장은 지금처럼 [저장] 버튼. 여기서 고친 것은 본문(body)만 바꾼다
 // 12/9 KHW 의견: 머리줄 색이 메일과 같게, 도구 줄 3줄, 설명글 줄이기, 여러 줄 고르기,
 //   고치는 동안 글자가 움직이지 않게 → 한 줄·한 칸은 그 자리에서 바로 고친다(contentEditable, domText.ts로 본문 글로 되돌림).
 //   여러 줄을 끌어 골랐을 때만 입력 칸(textarea)을 띄운다.
+// 12/10 KHW: 줄마다 상자로 고치는 게 번거롭다(Shift+Enter·Ctrl+Enter) → 글은 섹션 단위 한 덩어리를 문서처럼 고친다.
+//   글 줄을 누르면 섹션 제목·표·사진 자리 사이의 글 줄 전체가 한 칸(contentEditable)이 된다. Enter = 줄바꿈,
+//   다른 곳을 누르면 반영. 섹션 제목 줄(서버 data-kind="title")과 사진 자리(data-kind="photo")는 한 줄씩 고정.
 import {
   type CSSProperties, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode,
   useCallback, useEffect, useLayoutEffect, useRef, useState,
@@ -17,10 +20,11 @@ import { color } from "../../../components/ui/tokens";
 import { getDraftHtml } from "../../../lib/api/b2/drafts";
 import type { MailKind } from "../../../lib/types/core";
 import {
-  type Box, type Grid, type OpResult, MAX_HEADS, addColRight, addHeadRow, addRowBelow, deleteCol, deleteRow,
-  highlightCells, highlightRow, mergeLeft, mergeUp, pasteBlock, unmerge,
+  type Box, type Grid, type OpResult, MAX_HEADS, addColRight, addHeadRow, addRowBelow, blankCols, deleteCol, deleteRow,
+  fillBlanksUp, highlightCells, highlightRow, mergeLeft, mergeUp, moveRow, pasteBlock, unmerge,
 } from "./gridOps";
 import { type Deco, HL_COLOR, isMarked, markCell, toggleDeco, unmarkCell } from "./highlight";
+import type { PasteInfo } from "./DraftEditor";
 import { domToText, linkCountIn } from "./domText";
 import { fromEditText, linkNames, toEditText } from "./linkEdit";
 import {
@@ -30,10 +34,10 @@ import {
 
 const TEXT = {
   loading: "메일 모양을 불러오는 중…",
-  loadFail: "메일 모양을 불러오지 못했어요. 잠시 뒤 다시 해 보거나 [📝 글로 고치기]에서 고쳐 주세요",
+  loadFail: "메일 모양을 불러오지 못했어요. 잠시 뒤 다시 해 보거나 [🔍 AI 초안과 비교]에서 본문 글로 고쳐 주세요",
   retry: "다시 불러오기",
-  guide: "글 줄이나 표 칸을 누르면 그 자리에서 고쳐요 · 여러 줄은 끌어서 고르기 · 여러 칸은 Shift+누르기 · 링크 열기는 Ctrl+누르기",
-  multiKeys: "여러 줄 고치기: Enter 줄바꿈 · Ctrl+Enter 확정 · Esc 취소",
+  guide: "글을 누르면 문서처럼 고쳐요 (Enter 줄바꿈 · 다른 곳 누르면 반영 · Esc 취소) · 표는 칸을 눌러서 · 여러 칸은 Shift+누르기 · 링크 열기는 Ctrl+누르기",
+  multiKeys: "Enter 줄바꿈 · 다른 곳 누르면 반영 · Esc 취소",
   linkInfo: (names: string[]) => `🔗 ${names.map((n) => `‘${n}’`).join(", ")}에 원문 링크가 걸려 있어요. 글자를 고쳐도 링크는 그대로 남아요.`,
   askLost: (n: number) => `이렇게 고치면 원문 링크 ${n}개가 빠져요 (링크 글자를 다 지웠거나, 링크 글자와 바깥 글자를 함께 고침).`,
   keepAnyway: "링크 빼고 확정",
@@ -51,16 +55,24 @@ const TEXT = {
   tableInRange: "표가 있는 곳은 여러 줄로 고를 수 없어 표 앞까지만 골랐어요. 표는 칸을 눌러 고쳐 주세요.",
   rows: { text: "글자·줄", table: "행·열", merge: "칸 합치기" },
   needCell: "표 칸을 눌러 고르면 쓸 수 있어요.",
-  needLine: "글 줄을 눌러 고르면 쓸 수 있어요.",
-  lineAdd: "↵ 아래에 줄",
   photo: "📷 사진 자리",
   photoText: "[사진: 무슨 사진인지 적어 주세요]",
-  photoTitle: "사진이 들어갈 자리를 표시해요. 메일을 붙여 넣은 뒤 Gmail에서 그 자리에 사진을 넣어 주세요.",
+  photoTitle: "글을 고치는 중이면 글자 커서 자리에, 아니면 고른 줄·표 아래에 사진 자리를 넣어요. 메일을 붙여 넣은 뒤 Gmail에서 그 자리에 사진을 넣어 주세요.",
   needLineOrCell: "글 줄이나 표 칸을 눌러 고르면 쓸 수 있어요.",
-  lineDel: "줄 지우기",
-  lineDelOk: (n: number) => (n > 1 ? `${n}줄을 지웠어요.` : "줄을 지웠어요."),
   rowAdd: "+ 행",
   rowDel: "− 행",
+  rowUp: "▲",
+  rowUpTitle: "고른 칸이 있는 행을 한 칸 위로 옮겨요",
+  rowDown: "▼",
+  rowDownTitle: "고른 칸이 있는 행을 한 칸 아래로 옮겨요",
+  blankAsk: "엑셀에서 합친 칸은 빈 칸으로 붙어요. 빈 칸을 위 칸과 합칠 열을 골라 주세요:",
+  blankCol: (name: string) => `‘${name}’ 열`,
+  blankNo: "그대로 두기",
+  headAsk: "엑셀 첫 줄이 열 이름인가요?",
+  headYes: "첫 줄을 열 이름으로",
+  headNo: (names: string) => `${names}로 두기`,
+  headDone: "첫 줄을 열 이름으로 바꿨어요.",
+  filled: (n: number) => `빈 칸 ${n}개를 위 칸과 합쳤어요.`,
   colAdd: "+ 열",
   colDel: "− 열",
   headAdd: "+ 머리줄",
@@ -79,6 +91,7 @@ const TEXT = {
   done: {
     rowAdd: "행을 넣었어요.",
     rowDel: "행을 지웠어요.",
+    rowMove: "행을 옮겼어요.",
     colAdd: "열을 넣었어요. 머리줄 칸을 눌러 열 이름을 고쳐 주세요.",
     colDel: "열을 지웠어요.",
     headAdd: "머리줄을 한 줄 넣었어요.",
@@ -103,7 +116,8 @@ const CSS = `
 .mev th[bgcolor="${HL_COLOR}"]{background-color:${HL_COLOR} !important}
 .mev [data-line]{display:block;cursor:text;border-radius:3px}
 .mev [data-line] + br{display:none}
-.mev [data-line]:hover,.mev td[data-r]:hover,.mev th[data-r]:hover{outline:1px dashed ${HOVER};outline-offset:-1px}
+.mev [data-line][data-kind]:hover,.mev td[data-r]:hover,.mev th[data-r]:hover{outline:1px dashed ${HOVER};outline-offset:-1px}
+.mev .mev-block{display:block;border-radius:3px}
 .mev td[data-r],.mev th[data-r]{cursor:text !important}
 .mev .mev-sel{outline:2px solid ${PICK} !important;outline-offset:-2px}
 .mev [contenteditable]{outline:2px solid ${PICK} !important;outline-offset:-2px;cursor:text}
@@ -165,7 +179,7 @@ function caretAt(el: HTMLElement, pt?: { x: number; y: number }) {
   ws.addRange(r);
 }
 
-/** 그 자리 고치기를 끝낸다. restore면 고치기 전 모양으로. */
+/** 그 자리 고치기를 끝낸다. restore면 고치기 전 모양으로. 글 덩어리를 감쌌던 칸은 풀어 둔다. */
 function release(e: Editing, restore: boolean) {
   const el = e.inline;
   if (!el) return;
@@ -174,6 +188,57 @@ function release(e: Editing, restore: boolean) {
     el.innerHTML = e.orig;
     el.style.removeProperty("background-color");
   }
+  if (el.classList.contains("mev-block")) {
+    const parent = el.parentNode;
+    if (parent) {
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      el.remove();
+    }
+  }
+}
+
+/** 글 줄 요소들(이어진 형제)을 한 칸으로 감싼다. 그 칸을 문서처럼 고친다 (12/10). */
+function wrapLines(els: HTMLElement[]): HTMLElement | null {
+  const first = els[0];
+  const last = els[els.length - 1];
+  const parent = first?.parentElement;
+  if (!first || !last || !parent || els.some((el) => el.parentElement !== parent)) return null;
+  const w = document.createElement("div");
+  w.className = "mev-block";
+  parent.insertBefore(w, first);
+  let n: ChildNode | null = first;
+  while (n) {
+    const next: ChildNode | null = n.nextSibling;
+    w.appendChild(n);
+    if (n === last) break;
+    n = next;
+  }
+  return w;
+}
+
+/** 감싼 글 덩어리 → 본문 글 (줄마다 \n). 줄 사이 <br>은 메일 모양의 줄 끝이라 건너뛴다. */
+function blockText(w: HTMLElement): string {
+  const out: string[] = [];
+  let loose: Node[] = []; // 브라우저가 줄 밖에 만든 글 (줄을 다 지우고 쓴 경우 등)
+  const flush = () => {
+    if (loose.length === 0) return;
+    const tmp = document.createElement("span");
+    loose.forEach((n) => tmp.appendChild(n.cloneNode(true)));
+    out.push(domToText(tmp));
+    loose = [];
+  };
+  w.childNodes.forEach((n) => {
+    if (n instanceof HTMLElement && n.dataset.line !== undefined) {
+      flush();
+      out.push(domToText(n));
+    } else if (n instanceof HTMLElement && n.tagName === "BR") {
+      flush();
+    } else {
+      loose.push(n);
+    }
+  });
+  flush();
+  return out.join("\n");
 }
 
 /** 여러 줄 고르기에서 표 줄 앞까지만 (표는 칸으로 고친다). */
@@ -191,13 +256,17 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
   height: number;
   onChange: (next: string, msg: string) => void;
   onMessage: (msg: string) => void;
-  pasteExcel: (body: string, pos: number, text: string) => [string, string] | null;
+  pasteExcel: (body: string, pos: number, text: string) => [string, string, PasteInfo | null] | null;
 }) {
   const [view, setView] = useState<{ html: string; body: string; ver: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [sel, setSel] = useState<Sel | null>(null);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [presetOpen, setPresetOpen] = useState(false);
+  // 엑셀 붙여넣기 뒤 "빈 칸을 위 칸과 합칠까요?" (옛 [표 고치기]에서 옮김, 12/10). at = 그 표 안 글자 위치
+  const [blanks, setBlanks] = useState<{ at: number; from: number; to: number; cols: { j: number; name: string }[] } | null>(null);
+  // 엑셀을 새 표로 붙였는데 첫 줄이 열 이름인지 몰라 짐작한 이름을 붙였을 때 묻는다 (12/10). at = 표 첫 줄 번호
+  const [headAsk, setHeadAsk] = useState<{ at: number; names: string } | null>(null);
   const [retry, setRetry] = useState(0);
   const pageRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -246,6 +315,8 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     setSel(null);
     setEditing(null);
     pendingOpen.current = null;
+    setBlanks(null);
+    setHeadAsk(null);
   }, [draftId, setEditing]);
 
   /** 본문 바꾸기 (되돌리기 기록을 남긴다). from: 바꾸기 전 본문 (입력 칸을 넣은 바로 뒤 표 동작을 하면 막 넣은 본문). */
@@ -315,9 +386,12 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
       src = (marked ? unmarkCell(raw) : raw).split(CELL_BR).join("\n");
     }
     setSel(s);
-    // 사진 자리 줄은 화면에 상자로 그려지니 글([사진: …])로 고친다
-    const one1 = (s.kind === "cell" || s.from === s.to) && !PHOTO_LINE.test(src.trim());
-    const el = one1 ? elsOf(s)[0] : null;
+    // 사진 자리 줄은 화면에 상자로 그려지니 글([사진: …])로 고친다.
+    // 여러 줄(글 덩어리)은 제목·사진 자리가 섞이지 않았으면 감싸서 그 자리에서 고친다 (12/10)
+    const els = elsOf(s);
+    let el: HTMLElement | null = null;
+    if (s.kind === "cell" || s.from === s.to) el = PHOTO_LINE.test(src.trim()) ? null : els[0] ?? null;
+    else if (els.length === s.to - s.from + 1 && els.every((x) => !x.dataset.kind)) el = wrapLines(els);
     if (el) {
       // 한 줄·한 칸: 메일 모양 그대로 그 자리에서 고친다 (글자 위치·줄바꿈이 움직이지 않게)
       const orig = el.innerHTML;
@@ -354,7 +428,7 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     page.querySelectorAll(".mev-sel").forEach((el) => el.classList.remove("mev-sel"));
     if (!sel) return;
     if (sel.kind === "line") {
-      elsOf(sel).forEach((el) => el.classList.add("mev-sel"));
+      elsOf(sel).filter((el) => el.dataset.kind).forEach((el) => el.classList.add("mev-sel"));
       return;
     }
     const { r1, r2, c1, c2 } = sel.box;
@@ -385,12 +459,19 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
   function committed(e: Editing): { next: string; lost: number } {
     if (unchanged(e)) return { next: body, lost: 0 };
     const { text, lost } = e.inline
-      ? { text: domToText(e.inline), lost: Math.max(0, e.links0 - linkCountIn(e.inline)) }
+      ? { text: e.inline.classList.contains("mev-block") ? blockText(e.inline) : domToText(e.inline), lost: Math.max(0, e.links0 - linkCountIn(e.inline)) }
       : fromEditText(e.src, e.value);
     if (e.sel.kind === "line") {
       const lines = body.split("\n");
       const last = e.indents.length - 1;
-      const parts = text.split("\n").map((l, i) => (l.trim() ? e.indents[Math.min(i, last)] + l : ""));
+      const base = e.indents.find((x) => x) ?? "";
+      // 그 자리 고치기는 화면 띄우기를 글로 읽어 온다 → 그 띄우기를 쓰고, 새로 쓴 줄(띄우기 없음)은 덩어리 띄우기를 붙인다
+      const parts = text.split("\n").map((l, i) => {
+        if (!l.trim()) return "";
+        if (!e.inline) return e.indents[Math.min(i, last)] + l;
+        const own = indentOf(l);
+        return (own || (i <= last ? e.indents[i] : base)) + l.trimStart();
+      });
       lines.splice(e.sel.from, e.sel.to - e.sel.from + 1, ...parts);
       return { next: lines.join("\n"), lost };
     }
@@ -459,7 +540,6 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     if (!edit || e.nativeEvent.isComposing) return; // 한글 조합 중 Enter·Tab은 조합 끝내기로 둔다
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    const multi = edit.sel.kind === "line" && edit.sel.to > edit.sel.from;
     if (mod && !e.altKey && !e.shiftKey && (key === "b" || key === "u")) {
       e.preventDefault();
       decorateInEditor(key === "b" ? "**" : "__");
@@ -481,10 +561,17 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
       commit(true); // 묻는 중 Enter = 링크 빼고 확정
       return;
     }
-    if (e.key === "Enter" && multi) {
-      if (!mod) return; // 여러 줄: Enter는 줄바꿈, Ctrl+Enter가 확정
-      e.preventDefault();
-      commit();
+    if (e.key === "Enter" && edit.sel.kind === "line") {
+      // 글: Enter는 줄바꿈 (문서처럼), Ctrl+Enter는 바로 반영. 다른 곳을 눌러도 반영된다 (12/10)
+      if (mod) {
+        e.preventDefault();
+        commit();
+        return;
+      }
+      if (edit.inline) {
+        e.preventDefault();
+        document.execCommand("insertLineBreak");
+      }
       return;
     }
     if (e.key === "Enter" && e.altKey && edit.sel.kind === "cell") {
@@ -502,17 +589,8 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
       return;
     }
     if (e.key === "Enter" && !e.altKey) {
-      e.preventDefault();
-      const s = edit.sel;
-      const base = commit();
-      if (base === null) return;
-      if (e.shiftKey && s.kind === "line") {
-        // 아래에 새 줄을 넣고 바로 쓴다
-        const lines = base.split("\n");
-        lines.splice(s.to + 1, 0, indentOf(lines[s.to] ?? ""));
-        change(lines.join("\n"), TEXT.edited, base);
-        pendingOpen.current = { kind: "line", from: s.to + 1, to: s.to + 1 };
-      }
+      e.preventDefault(); // 칸: Enter = 확정
+      commit();
       return;
     }
     if (e.key === "Tab" && edit.sel.kind === "cell") {
@@ -542,13 +620,73 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     if (base === null) return;
     if (s.kind === "line") {
       const r = pasteExcel(base, lineStart(base, s.to), text);
-      if (r) change(r[0], r[1], base);
+      if (r) {
+        change(r[0], r[1], base);
+        afterNewTable(r[0], r[2]);
+      }
       return;
     }
     const t = tableAt(base, s.start);
     if (!t) return;
     const g = pasteBlock(gridOf(t), s.r, s.c, block, isUnfitTable(t.header), TEXT.newCol);
     change(putGrid(base, t, g), TEXT.pastedCells(block.length), base);
+    const from = Math.max(s.r, g.heads);
+    const to = from + block.length - 1;
+    const cols = blankCols(g, from, to, s.c, s.c + Math.max(...block.map((b) => b.length)) - 1);
+    setBlanks(cols.length ? { at: s.start, from, to, cols: cols.map((j) => ({ j, name: cleanCell(g.grid[0][j] ?? "") || `${j + 1}열` })) } : null);
+  }
+
+  /** 새 표 전체에서 빈 칸이 있는 열을 찾아 묻는다 (첫 본문 행은 위에 합칠 칸이 없어 뺀다). */
+  function askBlanks(b: string, at: number) {
+    const t = tableAt(b, at);
+    if (!t) return;
+    const g = gridOf(t);
+    const w = Math.max(...g.grid.map((r) => r.length));
+    const cols = blankCols(g, g.heads, g.grid.length - 1, 0, w - 1);
+    setBlanks(cols.length ? { at, from: g.heads, to: g.grid.length - 1, cols: cols.map((j) => ({ j, name: cleanCell(g.grid[0][j] ?? "") || `${j + 1}열` })) } : null);
+  }
+
+  /** 엑셀을 새 표로 붙인 뒤: 열 이름을 짐작했으면 먼저 첫 줄이 열 이름인지 묻고, 아니면 빈 칸을 묻는다. */
+  function afterNewTable(next: string, info: PasteInfo | null) {
+    if (!info) return;
+    const t = tableAt(next, info.start);
+    if (info.guessed && t && t.rows.length > 0) {
+      setBlanks(null);
+      setHeadAsk({ at: info.start, names: t.header.map(cleanCell).slice(0, 2).join(", ") + "…" });
+      return;
+    }
+    askBlanks(next, info.start);
+  }
+
+  /** "첫 줄을 열 이름으로": 짐작한 열 이름 줄을 빼고 첫 본문 행을 열 이름으로. */
+  function answerHead(yes: boolean) {
+    const at = headAsk?.at;
+    setHeadAsk(null);
+    if (at === undefined) return;
+    if (!yes) {
+      askBlanks(body, at);
+      return;
+    }
+    const t = tableAt(body, at);
+    if (!t || t.rows.length === 0) return;
+    const rows = t.rows.slice(1);
+    const next = replaceTable(body, t, { header: t.rows[0], rows: rows.length ? rows : [t.rows[0].map(() => "")], heads: 1 });
+    change(next, TEXT.headDone);
+    askBlanks(next, at);
+  }
+
+  /** 붙인 행에서 고른 열의 빈 칸을 위 칸과 합친다. 다른 열이 남아 있으면 계속 묻는다. */
+  function fillBlanks(col: number) {
+    if (!blanks) return;
+    const t = tableAt(body, blanks.at);
+    if (!t) {
+      setBlanks(null);
+      return;
+    }
+    const g = fillBlanksUp(gridOf(t), blanks.from, blanks.to, col);
+    change(putGrid(body, t, g), TEXT.filled(g.n));
+    const left = blanks.cols.filter((x) => x.j !== col);
+    setBlanks(left.length ? { ...blanks, cols: left } : null);
   }
 
   /** 입력 칸에서 고른 글자 꾸미기. 고른 글자가 없으면 칸·줄 전체. */
@@ -660,19 +798,17 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     pendingOpen.current = { kind: "line", from: at, to: at };
   }
 
-  function lineOp(kind: "add" | "del") {
-    if (kind === "add") return addLineBelow();
-    if (!sel || sel.kind !== "line") return;
-    const s = sel;
-    const base = commit();
-    if (base === null) return;
-    const lines = base.split("\n");
-    if (kind === "del") {
-      lines.splice(s.from, s.to - s.from + 1);
-      setSel(null);
-      change(lines.join("\n"), TEXT.lineDelOk(s.to - s.from + 1), base);
+  /** 사진 자리: 글을 그 자리에서 고치는 중이면 글자 커서 자리에 한 줄로, 아니면 고른 줄·표 아래에. */
+  function addPhoto() {
+    const cur = editRef.current;
+    if (cur?.inline && cur.sel.kind === "line") {
+      cur.inline.focus();
+      document.execCommand("insertLineBreak");
+      document.execCommand("insertText", false, TEXT.photoText);
+      document.execCommand("insertLineBreak");
       return;
     }
+    addLineBelow(TEXT.photoText);
   }
 
   function addTable(p: ReturnType<typeof presetsFor>[number]) {
@@ -697,8 +833,8 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     if (cur && !unchanged(cur)) {
       // 입력 중이면 쓰던 글만 처음대로 (되돌리기 기록은 그대로)
       if (cur.inline) {
-        release(cur, true);
-        cur.inline.setAttribute("contenteditable", "true");
+        cur.inline.innerHTML = cur.orig;
+        cur.inline.style.removeProperty("background-color");
         cur.inline.focus();
       }
       setEditing({ ...cur, value: toEditText(cur.src), marked: cur.marked0, askLost: 0 });
@@ -785,7 +921,8 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
         pickLines(Math.min(sel.from, k), Math.max(sel.to, k));
         return;
       }
-      pickLines(k, k, { x: e.clientX, y: e.clientY });
+      const b = blockAround(k);
+      pickLines(b.from, b.to, { x: e.clientX, y: e.clientY });
       return;
     }
     if (cellEl && tableEl) {
@@ -805,6 +942,21 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
     }
     if (edit && commit() === null) return;
     setSel(null);
+  }
+
+  /** 누른 글 줄이 든 글 덩어리: 위아래로 이어진 글 줄 (표·섹션 제목·사진 자리에서 끊긴다). 제목·사진 줄은 그 줄 하나. */
+  function blockAround(k: number): { from: number; to: number } {
+    const page = pageRef.current;
+    const free = (n: number) => {
+      const el = page?.querySelector<HTMLElement>(`[data-line="${n}"]`);
+      return !!el && !el.dataset.kind;
+    };
+    if (!free(k)) return { from: k, to: k };
+    let from = k;
+    let to = k;
+    while (free(from - 1)) from -= 1;
+    while (free(to + 1)) to += 1;
+    return { from, to };
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -830,14 +982,13 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
 
   const fresh = !view || shape(view.body) === shape(body);
   const cellSel = sel?.kind === "cell" ? sel : null;
-  const lineSel = sel?.kind === "line" ? sel : null;
   const curTable = cellSel ? tableAt(body, cellSel.start) : undefined;
   const fixedCols = !!curTable && isUnfitTable(curTable.header);
   const presets = presetsFor(kind).filter((p) => !p.section || sectionEndPos(body, p.section) !== null);
   const keep = (e: MouseEvent) => e.preventDefault(); // 도구 버튼을 눌러도 입력 칸 글자 고르기가 풀리지 않게
   const noCell = disabled || !curTable;
   const cellTitle = (t?: string) => (noCell ? TEXT.needCell : t);
-  const multiEdit = edit?.sel.kind === "line" && edit.sel.to > edit.sel.from;
+  const multiEdit = !edit?.inline && edit?.sel.kind === "line" && edit.sel.to > edit.sel.from;
 
   const row = (label: string, children: ReactNode, right?: ReactNode) => (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -858,9 +1009,7 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
             <button type="button" onMouseDown={keep} disabled={disabled} title="밑줄 (Ctrl+U)" onClick={() => decorate("__")} style={{ textDecoration: "underline" }}>{TEXT.underline}</button>
             <button type="button" onMouseDown={keep} disabled={disabled} title="노란 형광펜. 줄·칸을 고르고 누르면 전체, 입력 칸에서 글자를 고르면 그 글자만" onClick={() => decorate("==")} style={{ background: "#fffbcc" }}>{TEXT.hl}</button>
             <span aria-hidden style={{ color: color.border }}>|</span>
-            <button type="button" onMouseDown={keep} disabled={disabled || !sel} title={sel ? undefined : TEXT.needLineOrCell} onClick={() => lineOp("add")}>{TEXT.lineAdd}</button>
-            <button type="button" onMouseDown={keep} disabled={disabled || !lineSel} title={lineSel ? undefined : TEXT.needLine} onClick={() => lineOp("del")}>{TEXT.lineDel}</button>
-            <button type="button" onMouseDown={keep} disabled={disabled || !sel} title={sel ? TEXT.photoTitle : TEXT.needLineOrCell} onClick={() => addLineBelow(TEXT.photoText)}>{TEXT.photo}</button>
+            <button type="button" onMouseDown={keep} disabled={disabled || !sel} title={sel ? TEXT.photoTitle : TEXT.needLineOrCell} onClick={addPhoto}>{TEXT.photo}</button>
           </>
         ), (
           <>
@@ -879,6 +1028,10 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
           <>
             <button type="button" onMouseDown={keep} disabled={noCell} title={cellTitle()} onClick={() => tableOp((g, s) => addRowBelow(g, s.box.r2), TEXT.done.rowAdd, (g, s) => ({ ...s, r: g.at ?? s.r, box: one(g.at ?? s.r, s.c) }))}>{TEXT.rowAdd}</button>
             <button type="button" onMouseDown={keep} disabled={noCell} title={cellTitle()} onClick={() => tableOp((g, s) => deleteRow(g, s.r), TEXT.done.rowDel, () => null)}>{TEXT.rowDel}</button>
+            {([[-1, TEXT.rowUp, TEXT.rowUpTitle], [1, TEXT.rowDown, TEXT.rowDownTitle]] as const).map(([dir, label, title]) => (
+              <button key={dir} type="button" onMouseDown={keep} disabled={noCell} title={noCell ? cellTitle() : title} aria-label={title}
+                onClick={() => tableOp((g, s) => moveRow(g, s.r, dir), TEXT.done.rowMove, (g, s) => ({ ...s, r: g.at ?? s.r, box: one(g.at ?? s.r, s.c) }))}>{label}</button>
+            ))}
             <button type="button" onMouseDown={keep} disabled={noCell} title={cellTitle("고른 칸이 있는 행 전체에 형광펜 (다시 누르면 지움)")} onClick={() => tableOp((g, s) => highlightRow(g, s.r), TEXT.done.deco)} style={{ background: noCell ? undefined : "#fffbcc" }}>{TEXT.rowHl}</button>
             <span aria-hidden style={{ color: color.border }}>|</span>
             <button type="button" onMouseDown={keep} disabled={noCell || fixedCols} title={fixedCols ? TEXT.fixedCols : cellTitle()}
@@ -900,6 +1053,27 @@ export function MailEditView({ draftId, kind, body, disabled, height, onChange, 
       <p style={{ margin: "0 2px 6px", fontSize: 12, color: color.muted }}>{TEXT.guide}</p>
       <div ref={boxRef} tabIndex={0} onKeyDown={onKeyDown} aria-label="메일 모양 (눌러서 고치기)"
         style={{ height, overflow: "auto", border: `1px solid ${color.border}`, borderRadius: 10, background: "#fff", outline: "none" }}>
+        {/* 엑셀 붙여넣기 질문: 메일 모양 칸 맨 위에 붙어 있어 스크롤해도 보인다 (12/10) */}
+        {(headAsk || blanks) && (
+          <div style={{ position: "sticky", top: 0, zIndex: 4, padding: "6px 10px", background: "#fff8d6", borderBottom: `1px solid ${color.warning}` }}>
+          {headAsk && (
+            <p role="status" style={{ margin: "2px 0", fontSize: 13 }}>
+              {TEXT.headAsk}{" "}
+              <button type="button" onClick={() => answerHead(true)} style={{ marginRight: 4 }}>{TEXT.headYes}</button>
+              <button type="button" onClick={() => answerHead(false)}>{TEXT.headNo(headAsk.names)}</button>
+            </p>
+          )}
+          {blanks && (
+            <p role="status" style={{ margin: "2px 0", fontSize: 13 }}>
+              {TEXT.blankAsk}{" "}
+              {blanks.cols.map((x) => (
+                <button key={x.j} type="button" onClick={() => fillBlanks(x.j)} style={{ marginRight: 4 }}>{TEXT.blankCol(x.name)}</button>
+              ))}
+              <button type="button" onClick={() => setBlanks(null)}>{TEXT.blankNo}</button>
+            </p>
+          )}
+          </div>
+        )}
         {failed && !view && (
           <p style={{ padding: 12, color: color.warning }}>
             {TEXT.loadFail} <button type="button" onClick={() => setRetry((n) => n + 1)}>{TEXT.retry}</button>
