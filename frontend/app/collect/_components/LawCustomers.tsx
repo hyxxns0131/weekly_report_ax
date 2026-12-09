@@ -5,6 +5,7 @@
 // - ✔ 관련 고객사가 하나라도 있으면 법령이 메일로 간다. 없으면 "관련 고객사가 없습니다" (b2는 GET /law/customers로 읽음)
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
+import { useLocked } from "./locked";
 import { setLawCustomers } from "../../../lib/api/b1/law";
 import type { CustomerSetting, LawMatchRow } from "../../../lib/types/b1";
 import { ALL, CustomerAdd } from "./CustomerAdd";
@@ -46,6 +47,8 @@ export function LawCustomers({
   onSaved: () => Promise<void>; // 저장 뒤 보드를 다시 읽는다 (메일로 칩·판정이 같이 바뀐다)
 }) {
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
   const [error, setError] = useState<string | null>(null);
   const linked = new Set(rows.map((m) => m.customer_id));
   const addable = customers.filter((c) => !linked.has(c.customer_id));
@@ -92,16 +95,16 @@ export function LawCustomers({
               {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}
             </div>
             {st === "maybe" && (
-              <button type="button" className="primary" title={TEXT.confirmHint} disabled={busy} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
+              <button type="button" className="primary" title={TEXT.confirmHint} disabled={off} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
                 {TEXT.confirm}
               </button>
             )}
             {st === "off" ? (
-              <button type="button" disabled={busy} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
+              <button type="button" disabled={off} onClick={() => void save([m.customer_id], true)} style={{ fontSize: 12 }}>
                 {TEXT.include}
               </button>
             ) : (
-              <button type="button" disabled={busy} onClick={() => void save([m.customer_id], false)} style={{ fontSize: 12 }}>
+              <button type="button" disabled={off} onClick={() => void save([m.customer_id], false)} style={{ fontSize: 12 }}>
                 {TEXT.exclude}
               </button>
             )}
@@ -112,7 +115,7 @@ export function LawCustomers({
         addable={addable}
         toAll={toAll}
         skipped={skipped}
-        disabled={busy}
+        disabled={off}
         onPick={(id) => void save(id === ALL ? toAll.map((x) => x.customer_id) : [id], true)}
       />
       {busy && <small style={{ color: color.muted, marginLeft: space.xs }}>{TEXT.saving}</small>}

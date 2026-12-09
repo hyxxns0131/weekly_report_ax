@@ -61,11 +61,12 @@ def build(run_id: int) -> WeeklySelection:
     run = local_db.get_run(run_id)
     if run is None:
         raise KeyError(run_id)
+    from app.b1_select import closed
     from app.b1_select.law import customers as law_customers  # law.customers가 이 파일을 읽는다
-    from app.b1_select.match.customers import known
 
     customers = law_customers.load_customers()
-    matches = known(repo.list_matches(run_id))  # 지운 고객사 판단은 메일로 안 감
+    # 지운 고객사 판단은 메일로 안 감. 마감한 주는 그때 그대로 (closed.py)
+    matches = closed.kept(run_id, repo.list_matches(run_id))
     items = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
@@ -110,8 +111,8 @@ def review_left(run_id: int) -> int:
     12-09: 관련 항목이라도 △ 고객사(담당자가 관련·무관을 안 정함)가 하나라도 남으면 검토 필요로
     센다. 식약처 공지·담당자가 관련으로 정한 뒤 새로 생긴 후보도 같다. 화면 묶음도 같은 기준이다.
     """
+    from app.b1_select import closed
     from app.b1_select.classify.by_customer import pending
-    from app.b1_select.match.customers import known
 
     n = 0
     for raw in repo.list_raw(run_id):
@@ -120,7 +121,8 @@ def review_left(run_id: int) -> int:
             continue
         label = sel.final_label or sel.ai_label
         if label == Label.review_needed or (
-            label == Label.relevant and pending(known(repo.list_matches_for_item(raw.id)))
+            label == Label.relevant
+            and pending(closed.kept(run_id, repo.list_matches_for_item(raw.id)))
         ):
             n += 1
     return n
@@ -160,10 +162,13 @@ def review_left_message(n: int, laws: int = 0) -> str:
 @router.get("/runs/{run_id}/result", response_model=WeeklySelection)
 def get_result(run_id: int) -> WeeklySelection:
     """검토 필요 항목이나 기간 안 확인 전 법령이 남아 있으면 409. 모두 정해야 b2가 읽을 수 있다."""
+    from app.b1_select import closed
     from app.b1_select.match.customers import load_error
 
     why = load_error()
-    if why:  # 고객사 목록 없이 만들면 법령·항목 고객사가 비어 메일에서 빠진다 (12-09)
+    # 고객사 목록 없이 만들면 법령·항목 고객사가 비어 메일에서 빠진다 (12-09).
+    # 마감한 주는 다시 판단하지 않아 목록이 필요 없다 (12-10, closed.py)
+    if why and not closed.is_closed(run_id):
         raise HTTPException(status_code=503, detail=why)
     try:
         result = build(run_id)
