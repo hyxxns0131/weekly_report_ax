@@ -262,6 +262,13 @@ def get_report(run_id: int) -> dict[str, Any] | None:
     return data
 
 
+def list_reports() -> dict[int, dict[str, Any]]:
+    """모든 주의 저장된 보고서 {run_id: 저장 칸}. 지난 재안내·팁 불러오기용 (읽기만, 12/9 KHW)."""
+    with connect() as c:
+        rows = c.execute("SELECT run_id, body_json FROM weekly_report").fetchall()
+    return {int(r[0]): json.loads(r[1]) for r in rows}
+
+
 # ── 메일 초안 ─────────────────────────────────────────
 def _draft_from_row(c: Any, r: Any) -> MailDraft:
     d = dict(r)

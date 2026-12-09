@@ -4,14 +4,21 @@
 import { useEffect, useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
-import type { TipDraft, TipTopic } from "../../../lib/types/b2";
+import { getPastTips, getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
+import type { PastText, TipDraft, TipTopic } from "../../../lib/types/b2";
+import { pastLabel } from "./pastLabel";
 
 const TEXT = {
   title: "오늘의 팁",
   pick: "주제 고르기",
   week: "이번 주 자료에서",
   fixed: "고정 주제",
+  // 지난 안내 (12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기, 직접 쓴 안내도 함께", 12/9 KHW)
+  past: "지난 안내 (예전 주에 저장한 글)",
+  pastOverwrite: "입력한 팁 글이 고른 지난 안내로 바뀝니다. 계속할까요?",
+  pastPicked: (week: string) =>
+    `${week}에 쓴 안내를 넣었어요. 날짜·숫자·근거 링크가 지금도 맞는지 확인하고 [저장]을 눌러 주세요.`,
+  pastFailed: "지난 안내를 불러오지 못했어요",
   draft: "초안 만들기",
   save: "저장",
   remove: "팁 전체 빼기",
@@ -48,6 +55,15 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
+  const [past, setPast] = useState<PastText[]>([]);
+  const [pastNote, setPastNote] = useState<string | null>(null);
+  // 지난 안내에서 불러온 글의 주제 (undefined = 지난 안내를 불러오지 않음, null = 직접 쓴 글)
+  const [pastTopic, setPastTopic] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    setPast([]);
+    getPastTips(runId).then(setPast).catch((e) => setPastNote(`${TEXT.pastFailed} (${e instanceof Error ? e.message : ""})`));
+  }, [runId]);
 
   // 저장한 팁이 없으면 추천 주제(고정 주제를 주마다 돌아가며, 12/5)를 골라 초안을 채워 둔다. 이번 주 주제는 목록에서 고른다.
   // 저장은 하지 않는다: 담당자가 확인하고 [저장]을 눌러야 검역 정보 섹션에 들어간다.
@@ -126,18 +142,35 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
       setDraft(d);
       setText(d.text);
       setSuggested(false);
+      setPastTopic(undefined);
+      setPastNote(null);
     });
   };
 
+  // 주제 고르기에서 '지난 안내'를 고르면 바로 글상자를 그 글로 바꾼다 (팁은 한 주에 한 주제)
+  function pickPast(i: number) {
+    const p = past[i];
+    if (!p || (warnLeave && !window.confirm(TEXT.pastOverwrite))) return;
+    setTopicId(p.topic_id && topics.some((t) => t.id === p.topic_id) ? p.topic_id : "");
+    setDraft(null);
+    setSuggested(false);
+    setText(p.text);
+    setPastTopic(p.topic_id);
+    setPastNote(TEXT.pastPicked(p.week_label.replace(/^\d+년\s*/, "")));
+  }
+
   const save = (value: string | null) => run(async () => {
     // 글을 만든 주제: 방금 만든 초안의 주제 → 저장해 둔 글을 고친 것이면 그 주제 → 직접 쓴 글이면 없음
-    const tid = value ? (draft?.topic_id ?? savedTopic) : null;
+    // 지난 안내를 불러왔으면 그 글의 주제 (12/9)
+    const tid = value ? (draft?.topic_id ?? (pastTopic !== undefined ? pastTopic : savedTopic)) : null;
     await setTip(runId, value, tid);
     setSaved(value);
     setSavedTopic(tid);
     setText(value ?? "");
     setDraft(null);
     setSuggested(false);
+    setPastTopic(undefined);
+    setPastNote(null);
     onSaved();
   });
 
@@ -159,7 +192,11 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
       </summary>
       {weekError && <p style={{ color: color.warning }}>{TEXT.weekError} ({weekError})</p>}
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
-        <select value={topicId} onChange={(e) => setTopicId(e.target.value)} aria-label={TEXT.pick}>
+        <select value={topicId} aria-label={TEXT.pick} onChange={(e) => {
+          const v = e.target.value;
+          if (v.startsWith("past:")) pickPast(Number(v.slice(5)));
+          else setTopicId(v);
+        }}>
           <option value="">{TEXT.pick}</option>
           <optgroup label={TEXT.fixed}>
             {group("fixed").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
@@ -169,9 +206,15 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
               {group("week").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
             </optgroup>
           )}
+          {past.length > 0 && (
+            <optgroup label={TEXT.past}>
+              {past.map((p, i) => <option key={p.run_id} value={`past:${i}`}>{pastLabel(p)}</option>)}
+            </optgroup>
+          )}
         </select>
         <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
       </div>
+      {pastNote && <p style={{ margin: "8px 0 0", color: color.warning, fontSize: 13 }}>{pastNote}</p>}
       {topic && (
         <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>
           {saved && (isIn(topic)

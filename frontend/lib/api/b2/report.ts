@@ -1,6 +1,6 @@
 // B2-01 보고서 조립 API (KHW)
 import { apiFetch } from "../client";
-import type { ReannounceOption, ReportOut, SectionId } from "../../types/b2";
+import type { PastText, ReannounceOption, ReportOut, SectionId } from "../../types/b2";
 
 export const buildReport = (runId: number) =>
   apiFetch<ReportOut>(`/b2/runs/${runId}/report`, { method: "POST" });
@@ -17,6 +17,10 @@ export const setReannounce = (runId: number, text: string | null) =>
   });
 
 // 재안내 칸 고르기 목록: 법령 화면에서 [재안내 허용하기]를 누른 지난 개정 (b1 #96), 메일 양식 글로
+// [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글 (지금 주 제외, 최신 주 먼저)
+export const getPastReannounce = (runId: number) =>
+  apiFetch<PastText[]>(`/b2/runs/${runId}/report/reannounce/past`);
+
 export const getReannounceOptions = (runId: number) =>
   apiFetch<ReannounceOption[]>(`/b2/runs/${runId}/report/reannounce/options`);
 

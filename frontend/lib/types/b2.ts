@@ -105,6 +105,18 @@ export interface ArchiveState {
 }
 
 // 재안내 칸 고르기 목록 한 줄 (b1 #96 재안내 허용 법령 → b2 메일 양식 글)
+// 지난 안내 불러오기 한 줄 (B2-01·07, 12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기")
+export interface PastText {
+  run_id: number; // 이 글을 마지막으로 쓴 주
+  week_label: string; // "2026년 12월 1주차"
+  title: string; // 법령명들 또는 팁 주제·첫 줄
+  text: string; // 글상자에 넣을 글
+  kind: "law" | "fixed" | "week" | "own"; // 법령 재안내 / 팁: 고정 주제·이번 주 자료·직접 쓴 글
+  topic_id: string | null;
+  sent_on: string | null; // 그 주 메일을 보낸 날 "12/05" (참고용)
+  weeks: number; // 같은 글을 쓴 주 수
+}
+
 export interface ReannounceOption {
   law_id: string;
   title: string; // 고르기 목록 이름

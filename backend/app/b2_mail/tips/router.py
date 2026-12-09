@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b2_mail.input import B1Unavailable, load_selection
+from app.b2_mail.report.past import PastText, past_texts
 from app.b2_mail.report.service import set_tip
 from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
 from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
@@ -102,6 +103,12 @@ def get_tip(run_id: int) -> TipBody:
     """저장해 둔 팁 (화면을 다시 열 때 글상자에 채운다)."""
     saved = repo.get_report(run_id) or {}
     return TipBody(tip=saved.get("tip"), topic_id=saved.get("tip_topic"))
+
+
+@router.get("/runs/{run_id}/tip/past", response_model=list[PastText])
+def get_past_tips(run_id: int) -> list[PastText]:
+    """[주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글, 기간 제한 없이 (12/8 미팅)."""
+    return past_texts("tip", run_id, {t.id: t.title for t in fixed_topics()})
 
 
 @router.put("/runs/{run_id}/tip", response_model=TipBody)
