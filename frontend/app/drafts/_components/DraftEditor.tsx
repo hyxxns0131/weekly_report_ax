@@ -7,8 +7,7 @@
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
-import { approve, archiveDraft } from "../../../lib/api/b2/send";
-import type { ArchiveRecord } from "../../../lib/types/b2";
+import { approve } from "../../../lib/api/b2/send";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
@@ -57,11 +56,6 @@ const TEXT = {
   more: "⋯",
   moreTitle: "그 밖의 기능",
   loadAi: "↩ AI 초안 불러오기",
-  archive: "🗂 드라이브에 보관",
-  archiveAgain: "🗂 드라이브에 다시 보관",
-  archiveOk: "드라이브에 보관했습니다.",
-  archiveNeedApproval: "먼저 [승인]해 주세요. 승인한 뒤 드라이브에 보관할 수 있습니다.",
-  archiveNoFolder: "드라이브 보관 폴더가 아직 정해지지 않았어요. 관리자에게 문의해 주세요.",
   needSave: "먼저 [저장]해 주세요. 저장한 글이 승인됩니다.",
   needAck: "경고를 확인하고 아래 체크를 하면 [승인]이 열려요.",
   ack: "경고를 확인했습니다",
@@ -152,11 +146,10 @@ const BOX: CSSProperties = {
   resize: "none",
 };
 
-export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange }: {
+// 12/10 SAMC: 메일마다 있던 [드라이브에 보관]은 뺐다. 드라이브 저장은 주차 마감 때 담당자용 요약 1통만 자동 (B2-08).
+export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   draft: MailDraft;
-  archive: ArchiveRecord | null; // B2-08 드라이브 보관 기록
-  folderSet: boolean | null; // 보관 폴더가 정해졌는지 (모르면 null)
-  onSaved: () => void; // 저장·승인·보관 뒤 목록을 다시 읽는다
+  onSaved: () => void; // 저장·승인 뒤 목록을 다시 읽는다
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [view, setView] = useState<"edit" | "mail">("mail");
@@ -224,7 +217,6 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
   const dropped = isDropped(draft);
   const needAck = draft.warnings.length > 0 && !ack;
   const canApprove = !busy && !dropped && draft.status === "draft" && !dirty && !needAck;
-  const canArchive = !dropped && (draft.status === "approved" || sent);
   // 지금 할 차례: 고쳤으면 저장, 저장했으면 승인, 승인했으면 복사
   const next = dirty ? "save" : canApprove ? "approve" : draft.status !== "draft" && !dropped ? "copy" : null;
 
@@ -282,12 +274,6 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
                 setBody(draft.ai_body);
                 setMsg(TEXT.loadedAi);
               }}>{TEXT.loadAi}</button>
-              <button type="button" role="menuitem" disabled={busy || !canArchive || folderSet === false}
-                title={!canArchive ? TEXT.archiveNeedApproval : folderSet === false ? TEXT.archiveNoFolder : undefined}
-                onClick={() => {
-                  setMenu(false);
-                  void act(() => archiveDraft(draft.id), TEXT.archiveOk);
-                }}>{archive?.name ? TEXT.archiveAgain : TEXT.archive}</button>
             </span>
           )}
         </span>
