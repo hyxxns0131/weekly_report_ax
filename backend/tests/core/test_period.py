@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 
+from app.core import period
 from app.core.period import friday_of, report_period, shown_period, week_label
 
 
@@ -59,3 +60,82 @@ def test_old_mon_to_sun_run_keeps_its_week() -> None:
     assert week_label(old_end) == "2026년 12월 2주차"
     assert shown_period(old_end) == (date(2026, 12, 7), date(2026, 12, 11))
     assert week_label(date(2026, 11, 22)) == "2026년 11월 4주차"  # 옛 11/16~11/22
+
+
+# ── 마감 = 그 주 마지막 평일 (SAMC 12/10, LSH 요청) ──
+
+
+def _holidays(monkeypatch: pytest.MonkeyPatch, *days: date) -> None:
+    from app.core import holidays
+
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: {d for d in days if d.year == year})
+    monkeypatch.setattr(holidays, "_write_cache", lambda year, d: None)
+
+
+def test_friday_holiday_moves_deadline_to_thursday(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12/25(금)·1/1(금) 두 주 연속: 마감 12/24(목)·12/31(목), 수집은 지난 마감 다음 날부터."""
+    _holidays(monkeypatch, date(2026, 12, 25), date(2027, 1, 1))
+    xmas = period.report_period(date(2026, 12, 22))
+    assert (xmas.period_start, xmas.period_end) == (date(2026, 12, 19), date(2026, 12, 24))
+    assert (xmas.shown_start, xmas.shown_end) == (date(2026, 12, 21), date(2026, 12, 24))
+    assert xmas.week_label == "2026년 12월 4주차"  # 발송 월요일 12/28
+    newyear = period.report_period(date(2026, 12, 31))
+    assert (newyear.period_start, newyear.period_end) == (date(2026, 12, 25), date(2026, 12, 31))
+    assert newyear.week_label == "2027년 1월 1주차"  # 발송 월요일 1/4
+    after = period.report_period(date(2027, 1, 6))
+    assert (after.period_start, after.period_end) == (date(2027, 1, 1), date(2027, 1, 8))
+    # 공휴일인 금요일(12/25)에 열어도 그 주, 토요일(12/26)도 막 끝난 그 주
+    assert period.report_period(date(2026, 12, 25)).period_end == date(2026, 12, 24)
+    assert period.report_period(date(2026, 12, 26)).period_end == date(2026, 12, 24)
+
+
+def test_same_week_with_thursday_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    """같은 주 찾기: 목(공휴일 주)·금·일(옛 실행) 끝이 모두 같은 금요일로 묶인다."""
+    _holidays(monkeypatch, date(2026, 12, 25))
+    friday = date(2026, 12, 25)
+    assert {period.friday_of(date(2026, 12, d)) for d in (21, 24, 25, 27)} == {friday}
+    assert period.shown_period(date(2026, 12, 27)) == (date(2026, 12, 21), date(2026, 12, 24))
+
+
+def test_no_holiday_data_keeps_friday() -> None:
+    """API를 못 부르면(conftest 기본) 금요일 마감 그대로."""
+    p = period.report_period(date(2026, 12, 22))
+    assert (p.period_start, p.period_end) == (date(2026, 12, 19), date(2026, 12, 25))
+
+
+def test_holiday_items_one_or_many() -> None:
+    """특일 API 응답: 한 건이면 dict, 여러 건이면 list, 없으면 빈 문자열. 쉬는 날만."""
+    from app.core import holidays
+
+    one = {"response": {"body": {"items": {"item": {"locdate": 20261225, "isHoliday": "Y"}}}}}
+    many = {
+        "response": {
+            "body": {
+                "items": {
+                    "item": [
+                        {"locdate": 20260101, "isHoliday": "Y"},
+                        {"locdate": 20260102, "isHoliday": "N"},
+                    ]
+                }
+            }
+        }
+    }
+    none = {"response": {"body": {"items": ""}}}
+    assert [holidays._day(i) for i in holidays._items(one)] == [date(2026, 12, 25)]
+    assert [holidays._day(i) for i in holidays._items(many)] == [date(2026, 1, 1), None]
+    assert holidays._items(none) == []
+
+
+def test_holiday_cache_only_when_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """받은 해만 캐시, 0건(자료 아직 없음)·실패는 캐시하지 않는다 (캐시는 conftest의 임시 폴더)."""
+    from app.core import holidays
+
+    found = {date(2026, 12, 25)}
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: found if year == 2026 else set())
+    assert holidays.is_holiday(date(2026, 12, 25))
+    assert not holidays.is_holiday(date(2027, 1, 1))
+    cache = holidays._cache_path().read_text(encoding="utf-8")
+    assert '"2026"' in cache and '"2027"' not in cache
+    holidays._memory.clear()  # 다음 실행: API 없이 캐시에서 읽는다
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: None)
+    assert holidays.is_holiday(date(2026, 12, 25))
