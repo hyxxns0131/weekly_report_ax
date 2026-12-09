@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { type Column, Table } from "../../../components/ui/Table";
 import { HelpTip } from "./HelpTip";
 import { customerLabel } from "./customerLabel";
+import { usePaged } from "./customerSearch";
 import { color } from "../../../components/ui/tokens";
 import {
   addManualCustomer,
@@ -83,12 +84,15 @@ export function ManualCustomers({
   contracted,
   onChange,
   bare = false,
+  query = "",
 }: {
   rows: Row[];
   contracted: Row[];
   onChange: () => void;
   bare?: boolean; // 접기 머리줄이 제목을 대신할 때 제목 줄을 숨긴다
+  query?: string; // 12-09: 고객사 검색어 (아래 등록 표를 거른다. 비면 5곳씩 페이지)
 }) {
+  const paged = usePaged(rows, query);
   const [form, setForm] = useState<Form>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -271,7 +275,12 @@ export function ManualCustomers({
       </div>
       {error && <p style={{ color: color.danger }}>{error}</p>}
       {msg && !error && <p style={{ color: color.muted }}>{msg}</p>}
-      {rows.length > 0 && <Table columns={columns} rows={rows} rowKey={(r) => r.customer_id} />}
+      {rows.length > 0 && (
+        <>
+          {paged.shown.length > 0 && <Table columns={columns} rows={paged.shown} rowKey={(r) => r.customer_id} />}
+          {paged.pager}
+        </>
+      )}
     </section>
   );
 }
