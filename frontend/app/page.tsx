@@ -75,7 +75,7 @@ export default function HomePage() {
         <>
           <WeekBanner />
           {closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
-          <WeekSummary counts={state.status.counts} />
+          <WeekSummary counts={state.status.counts} run={state.status.run} />
           <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
             <LaneCard group="b1" status={state.status} />
             <LaneCard group="b2" status={state.status} />

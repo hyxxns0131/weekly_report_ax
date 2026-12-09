@@ -232,13 +232,15 @@ class RunCounts(BaseModel):
     evaluated: bool = False
 
 
-# 기간 안 = b1 result.in_period와 같은 규칙 (시행일 없음도 기간 안)
+# 기간 안 = b1 result.in_period와 같은 규칙 (12/10, #127 뒤): 공포·고시일 기준,
+# 공포일이 없으면 시행일, 둘 다 없으면 기간 안
+_LAW_DAY = "COALESCE(l.promulgated_at, l.effective_at)"
 _LAW_PERIOD = (
     "SELECT COUNT(*) FROM law_change_work l JOIN weekly_run w ON w.id = l.run_id"
     " WHERE l.run_id = :r"
 )
 _LAW_IN = (
-    "(l.effective_at IS NULL OR substr(l.effective_at, 1, 10)"
+    f"({_LAW_DAY} IS NULL OR substr({_LAW_DAY}, 1, 10)"
     " BETWEEN substr(w.period_start, 1, 10) AND substr(w.period_end, 1, 10))"
 )
 

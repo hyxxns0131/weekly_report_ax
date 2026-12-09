@@ -325,3 +325,24 @@ def test_photo_placeholder_line_becomes_box() -> None:
     out = to_html("   [사진: 위반 제품 사진]")
     assert "📷 사진 넣을 자리: 위반 제품 사진" in out
     assert "dashed" in out
+
+
+def test_bold_whole_type_cell_stays_bold_on_both_lines() -> None:
+    """칸 통째로 굵게: "[제품구분] 품목"도, 칸 안 줄바꿈( // )을 넘어도
+    "**"가 글자로 남지 않는다 (12/10)."""
+    for cell in ("**[기구] 가상 용기**", "**[기구] // 가상 용기**"):
+        out = to_html(f"| 제품명 |\n|---|\n| {cell} |")
+        assert "**" not in out
+        assert "<b>[기구]</b><br><b>가상 용기</b>" in out
+
+
+def test_underscores_in_cell_link_are_not_marks() -> None:
+    """칸 안 주소 속 "__"는 꾸밈 표시로 세지 않는다 (#132 리뷰, 12/10).
+    맨 주소에 "__"가 덧붙거나, 링크 글자 뒤에 "__"가 남거나, 다음 줄에 밑줄이 생기지 않는다."""
+    out = to_html("| 출처 |\n|---|\n| https://ex.com/a__b // 품목 |")
+    assert 'href="https://ex.com/a__b"' in out
+    assert "<u>" not in out
+    out = to_html("| 회사 |\n|---|\n| [가상 회사](https://ex.com/x__y) |")
+    assert 'href="https://ex.com/x__y">가상 회사</a></td>' in out
+    out = to_html("| 회사 |\n|---|\n| **[가상 회사](https://ex.com/x__y) // 2줄** |")
+    assert "**" not in out and "__" not in out.replace("x__y", "")

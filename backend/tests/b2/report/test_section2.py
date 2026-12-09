@@ -70,6 +70,8 @@ def test_final_summary_first_and_unconfirmed_listed() -> None:
     assert "요약을 담당자가 아직 확인하지 않은 개정" in _check(changes, period)
 
     changes[0].final_summary = "담당자 수정 요약"
+    # 기간 밖 = 공포·고시일 기준 (12/10). 샘플 공포일(11/10)은 보고 기간 전이라 이번 주로 옮긴다
+    changes[0].promulgated_at = period[0]
     assert "주요 내용: 담당자 수정 요약" in s2.render(changes)
     assert s2.check_lines(changes, period, None) == []  # 확인할 것이 없으면 비어 있다
 
@@ -81,10 +83,16 @@ def test_blank_fields_and_window_and_mismatch() -> None:
     assert "# 「확인 필요」 확인 필요 (확인 필요 · 공포·고시 확인 필요 · 시행 확인 필요)" in text
     check = _check([c], period)
     assert "대조 불일치 (1건)" in check
-    assert "보고 기간 밖인 개정 (1건)" in check
+    # 공포일·시행일이 둘 다 없으면 b1처럼 이번 주로 본다 (12/10)
+    assert "보고 기간 밖인 개정" not in check
 
     future = LawChange(id="law:y", effective_at=date(2027, 1, 1), final_summary="요약")
-    assert "보고 기간 밖인 개정 (1건)" in _check([future], period)
+    assert "보고 기간 밖인 개정 (재안내 후보) (1건)" in _check([future], period)
+    # 시행일이 멀어도 이번 주에 공포됐으면 기간 안 (#127 뒤 어긋남 고침)
+    new = LawChange(
+        id="law:z", promulgated_at=period[0], effective_at=date(2027, 1, 1), final_summary="요약"
+    )
+    assert "보고 기간 밖인 개정" not in _check([new], period)
 
 
 def test_empty_week_and_reannounce() -> None:
