@@ -56,8 +56,9 @@ def test_demo_labels(client: TestClient, auth_headers: dict[str, str]) -> None:
     client.post(f"/api/b1/runs/{run_id}/collect", json={"sources": DEMO_SOURCES}, headers=h)
     res = client.post(f"/api/b1/runs/{run_id}/analyze", headers=h).json()
     # 부적합·검사지시는 고객사 판단으로 AI 라벨을 정한다(classify/by_customer.py): 가상 고객사와
-    # 맞지 않는 부적합 1건이 관련 → 무관 (12-03)
-    assert res == {**res, "total": 14, "relevant": 9, "review_needed": 2, "irrelevant": 3}
+    # 맞지 않는 부적합 1건이 관련 → 무관 (12-03). 12-09: ✔ 고객사와 △ 고객사가 같이 걸린
+    # 1건은 △가 남아 있으므로 관련 → 검토 필요
+    assert res == {**res, "total": 14, "relevant": 8, "review_needed": 3, "irrelevant": 3}
 
     items = client.get(f"/api/b1/runs/{run_id}/items", headers=h).json()
 
