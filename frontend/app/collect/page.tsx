@@ -30,8 +30,11 @@ import { buildLines } from "./_components/OneClickResult";
 import { GoDrafts, lawCounts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
+import { showToast } from "./_components/Toast";
 
 const TEXT = {
+  rejudged: (n: number) => `✔ 고객사 설정을 이번 주 판단에 반영했습니다${n ? ` (판단이 바뀐 항목 ${n}건)` : " (바뀐 항목 없음)"}`,
+  rejudgeFailed: "✖ 고객사 설정은 저장했지만 이번 주 판단을 다시 하지 못했습니다. 화면을 새로 고쳐 주세요.",
   title: "수집·선별",
   customerKeywords: "🏢 고객사 관리",
   selectTag: "① 수집·분석",
@@ -463,6 +466,7 @@ export default function CollectPage() {
     try {
       const saved = await loadSaved(run);
       if (saved) setView({ kind: "ok", data: saved });
+      void reloadStatus(); // 12-09: 사이드바·단계 바의 검토 필요 숫자도 새로
       void loadSummaries(run.id); // 무관 → 관련으로 바뀐 공문은 새로 요약
     } catch (e) {
       setView({ kind: "error", message: errorText(e) });
@@ -473,8 +477,10 @@ export default function CollectPage() {
   async function customersChanged(): Promise<void> {
     setCustomers(await getCustomers().catch(() => customers));
     if (!run || view.kind !== "ok") return;
-    await rejudge(run.id).catch(() => undefined);
+    const res = await rejudge(run.id).catch(() => null);
     await refreshBoard();
+    // 12-09: 고객사 설정 저장 → 이번 주 판단을 바로 다시 했다는 것을 확실히 알린다
+    showToast(res ? TEXT.rejudged(res.changed) : TEXT.rejudgeFailed);
   }
 
   const ready = view.kind === "ok";
