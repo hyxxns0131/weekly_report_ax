@@ -46,7 +46,10 @@ def test_check_counts_go_to_warnings_not_body(
     assert "담당자 확인용" not in d["ai_body"]
     assert "검토 필요" not in d["ai_body"]
     assert "법령 대조 불일치" not in d["ai_body"]
-    assert "검토 필요 1건 (보고서 확인 목록 참고, 메일에는 빠져 있음)" in d["warnings"]
+    assert (
+        "검토 필요 1건 (① 보고서 조립의 '⚠ 메일에 넣기 전 확인할 것' 상자 참고, 메일에는 빠져 있음)"
+        in d["warnings"]
+    )
 
 
 def test_warnings_skip_zero_counts(client: TestClient, auth_headers: dict[str, str]) -> None:

@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.b2_mail.draft import customer, staff
 from app.b2_mail.draft.service import mail_config
-from app.b2_mail.report.service import build, compose, section_order
+from app.b2_mail.report.section1_unfit import INSPECTION, category_of
+from app.b2_mail.report.service import build, compose, config, section_order
 
 # 확인 목록에만 나오는 글자들. 메일로 나가는 글에 하나라도 있으면 안 된다.
 CHECK_WORDS = ("[부적합·검사지시]", "[법령 개정]", "[검역 정보 안내]", "검토 필요 · 선별")
@@ -87,6 +88,15 @@ def test_drop_section_this_week(client: TestClient, auth_headers: dict[str, str]
     assert "inspection" in rep["section_counts"]  # 내용은 있어 화면은 '이번 주 뺌'으로 보여 준다
     out, _ = build(run_id, None, "sample")  # 고객사 메일에서도 빠진다
     assert "통관단계 검사지시 안내" not in customer.body(out, "C002")
+
+    # 검사지시를 빼면 확인 상자의 검사지시 줄도 숨긴다
+    insp = [i.raw.title for i in out.report.section1_items if category_of(i) in INSPECTION]
+    assert insp and not any(t in rep["check"] for t in insp)
+    # 부적합 없는 고객사 '해당 없음' 문장에서도 '검사지시'를 뺀다
+    cfg = config()
+    out2 = out.model_copy(update={"report": out.report.model_copy(update={"section1_items": []})})
+    b = customer.body(out2, "C002")
+    assert cfg["empty_section1_customer_unfit"] in b and "검사지시는 해당 없습니다" not in b
 
     # 예전 화면처럼 순서만 보내면 뺀 섹션은 그대로
     client.put(url, json={"order": ["unfit", "law", "inspection", "tip"]}, headers=h)

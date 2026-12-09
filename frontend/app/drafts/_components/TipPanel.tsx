@@ -22,6 +22,7 @@ const TEXT = {
   saved: "저장됨 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요 ('주간 검역 정보 안내')",
   savedTopic: (title: string) => `저장됨 · '${title}' 주제 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요`,
   inReport: "저장됨",
+  droppedOut: "저장됨 · 이번 주 뺀 섹션이라 메일에 안 들어가요 · 넣으려면 위 '메일 섹션 순서'에서 [다시 넣기]",
   thisIn: "✓ 이 주제를 저장해 두었어요.",
   thisOut: "이 주제는 아직 저장하지 않았어요. 팁은 한 주에 한 주제만 들어가요(과거 메일과 같음). 이 주제로 바꾸려면 [초안 만들기] 뒤 [저장]을 눌러 주세요.",
   unsaved: "저장하지 않은 수정이 있습니다",
@@ -32,7 +33,11 @@ const TEXT = {
   suggested: "추천 주제(고정 주제를 주마다 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [저장]을 눌러야 들어갑니다.",
 };
 
-export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => void }) {
+export function TipPanel({ runId, droppedThisWeek, onSaved }: {
+  runId: number;
+  droppedThisWeek: boolean; // 메일 섹션 순서에서 '주간 검역 정보 안내'를 이번 주 뺐으면 true
+  onSaved: () => void;
+}) {
   const [topics, setTopics] = useState<TipTopic[]>([]);
   const [weekError, setWeekError] = useState<string | null>(null);
   const [topicId, setTopicId] = useState("");
@@ -145,7 +150,11 @@ export function TipPanel({ runId, onSaved }: { runId: number; onSaved: () => voi
     <details style={{ marginBottom: 16, background: color.surface, border: `1px solid ${color.border}`, padding: 8 }}>
       <summary>
         {TEXT.title}{" "}
-        {saved && !dirty && <Badge tone="success">{savedTitle ? TEXT.savedTopic(savedTitle) : TEXT.saved}</Badge>}
+        {droppedThisWeek ? (
+          saved && !dirty && <Badge tone="warning">{TEXT.droppedOut}</Badge>
+        ) : (
+          saved && !dirty && <Badge tone="success">{savedTitle ? TEXT.savedTopic(savedTitle) : TEXT.saved}</Badge>
+        )}
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
       </summary>
       {weekError && <p style={{ color: color.warning }}>{TEXT.weekError} ({weekError})</p>}
