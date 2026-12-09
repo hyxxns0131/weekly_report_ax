@@ -16,7 +16,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_customer_names, load_reannounce, load_selection
+from app.b2_mail.input import (
+    B1Unavailable,
+    load_customer_names,
+    load_law_customers,
+    load_reannounce,
+    load_selection,
+)
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
 from app.core.config import REPO_ROOT
 from app.core.period import shown_period
@@ -125,14 +131,18 @@ def _board_law(ws: WeeklySelection) -> list[SelectedItem]:
 
 
 def _bodies(
-    report: WeeklyReport, names: dict[str, str], cfg: dict[str, Any], reannounce: str | None
+    report: WeeklyReport,
+    names: dict[str, str],
+    cfg: dict[str, Any],
+    reannounce: str | None,
+    who: section2_law.LawWho | None = None,
 ) -> tuple[dict[str, str], dict[str, int]]:
     """섹션별 본문과, 메일에 들어가는(본문이 있는) 섹션의 건수. 내용이 없는 섹션은 빠진다."""
     items = report.section1_items
     bodies = {
         "unfit": section1_unfit.render_unfit(items, names, cfg["empty_section1"]),
         "inspection": section1_unfit.render_inspection(items, names),
-        "law": section2_law.render(report.section2_items, reannounce),
+        "law": section2_law.render(report.section2_items, reannounce, who),
         "tip": section3_tip.render(report.section3_tip),
     }
     counts = {
@@ -182,6 +192,25 @@ def _allowed_heads(
     return {section2_law.reannounce_option(r).text.splitlines()[0] for r in rows}
 
 
+def _law_who(
+    run_id: int, token: str | None, source: str, names: dict[str, str], reannounce: str | None
+) -> section2_law.LawWho | None:
+    """담당자용 요약 법령마다 '관련화주' 줄에 쓸 자료 (SAMC 12/10).
+
+    b1을 못 읽거나 샘플이면 None (줄을 붙이지 않음)."""
+    try:
+        law_customers = load_law_customers(run_id, token, source)
+        if law_customers is None:
+            return None
+        rows = load_reannounce(run_id, token, source) if reannounce else []
+    except B1Unavailable:
+        return None
+    ids = {
+        str(r["law_name"]): str(r["law_id"]) for r in rows if r.get("law_name") and r.get("law_id")
+    }
+    return section2_law.LawWho(law_customers=law_customers, names=names, reannounce_ids=ids)
+
+
 def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOut, WeeklySelection]:
     ws = load_selection(run_id, token, source)
     names = load_customer_names(token, source)
@@ -207,7 +236,9 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     order = section_order(saved.get("section_order"), cfg)
     dropped = dropped_sections(saved.get("section_dropped"), cfg)
     items = report.section1_items
-    bodies, present = _bodies(report, names, cfg, reannounce)
+    bodies, present = _bodies(
+        report, names, cfg, reannounce, _law_who(run_id, token, source, names, reannounce)
+    )
     suffix = unfit_suffix(cfg, ws.period_end)
     # 이번 주 뺀 섹션은 확인 목록도 숨긴다 (예: 법령을 뺐으면 '재안내 글을 써 주세요'가 안 뜨게)
     check_items, check_review = items, section1_unfit.pick_review(ws.items)

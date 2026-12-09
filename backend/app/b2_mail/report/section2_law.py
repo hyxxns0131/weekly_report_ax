@@ -335,15 +335,7 @@ def for_customer(
     if not reannounce:
         return kept, reannounce
     ids = reannounce_ids or {}
-    head: list[str] = []
-    blocks: list[list[str]] = []
-    for ln in reannounce.splitlines():
-        if _LAW_HEAD.match(ln.strip()):
-            blocks.append([ln])
-        elif blocks:
-            blocks[-1].append(ln)
-        else:
-            head.append(ln)
+    head, blocks = _split_blocks(reannounce)
     out = list(head)
     for b in blocks:
         m = LAW_NAME.search(b[0])
@@ -355,18 +347,74 @@ def for_customer(
     return kept, text or None
 
 
-def render(changes: list[LawChange], reannounce: str | None = None) -> str:
+class LawWho(BaseModel):
+    """담당자용 요약의 법령마다 붙일 관련 화주 (SAMC 12/10: 부적합·법령·검사지시마다 관련 화주).
+
+    고객사 메일에는 넘기지 않는다(다른 고객사 이름이 나가면 안 됨).
+    """
+
+    law_customers: dict[str, list[str]]  # 법령 id → 고객사 가명 ID (b1 /law/customers)
+    names: dict[str, str]  # 고객사 가명 ID → 화면 이름
+    reannounce_ids: dict[str, str] = {}  # 재안내 글의 법령명 → 법령 id
+
+
+def who_line(law_id: str | None, who: LawWho) -> str:
+    """'   관련화주: A사, B사'. 법령 카드에 없는 법령은 확인 필요, 고른 고객사가 없으면 없음."""
+    t = _text()
+    if law_id is None or law_id not in who.law_customers:
+        value = t["law_customer_unknown"]
+    else:
+        ids = who.law_customers[law_id]
+        value = ", ".join(who.names.get(i, i) for i in ids) if ids else t["law_no_customer"]
+    return f"   {t['law_customers']}: {value}"
+
+
+def _split_blocks(text: str) -> tuple[list[str], list[list[str]]]:
+    """재안내 글 → (법령 덩어리 앞 글, ['# 「법령명」…' 첫 줄로 시작하는 덩어리들])."""
+    head: list[str] = []
+    blocks: list[list[str]] = []
+    for ln in text.splitlines():
+        if _LAW_HEAD.match(ln.strip()):
+            blocks.append([ln])
+        elif blocks:
+            blocks[-1].append(ln)
+        else:
+            head.append(ln)
+    return head, blocks
+
+
+def _with_who(reannounce: str, who: LawWho) -> str:
+    """재안내 글의 법령 덩어리마다 끝에 관련화주 줄을 붙인다 (덩어리 끝 빈 줄 앞)."""
+    head, blocks = _split_blocks(reannounce)
+    out = list(head)
+    for b in blocks:
+        m = LAW_NAME.search(unlink(b[0]))
+        law_id = who.reannounce_ids.get(m.group(1)) if m else None
+        n = len(b)
+        while n > 1 and not b[n - 1].strip():
+            n -= 1
+        out += [*b[:n], who_line(law_id, who).strip(), *b[n:]]
+    return "\n".join(out)
+
+
+def render(
+    changes: list[LawChange], reannounce: str | None = None, who: LawWho | None = None
+) -> str:
     """본문만 만든다 (담당자용·고객사 메일 공통). 확인용 목록은 check_lines().
 
     - 새 개정이 있으면 개정 목록을 먼저 쓰고, 재안내 글이 있으면 그 아래에 후순위로 붙인다.
     - 새 개정이 없으면 재안내 글만 (안내 문장과 함께, intro()).
     - 둘 다 없으면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 9번).
+    - who: 담당자용 요약에서만 법령마다 '관련화주' 줄을 붙인다 (SAMC 12/10).
     """
     t = _text()
     reannounce = link_heads(reannounce) if reannounce else reannounce
+    if reannounce and who is not None:
+        reannounce = _with_who(reannounce, who)
     again = [f"   {ln}" for ln in reannounce.splitlines()] if reannounce else []
     if changes:
-        body = [f"   {t['law_intro']}", "", "\n\n".join(line(c) for c in changes)]
+        lines = [line(c) + (f"\n{who_line(c.id, who)}" if who else "") for c in changes]
+        body = [f"   {t['law_intro']}", "", "\n\n".join(lines)]
         if again:
             body += ["", f"   ■ {t['reannounce_extra_title']}", *again]
     elif again:

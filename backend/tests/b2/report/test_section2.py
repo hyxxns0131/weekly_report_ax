@@ -264,3 +264,29 @@ def test_order_options_soon_first() -> None:
     ]
     got = [o.law_id for o in s2.order_options(opts, date(2026, 12, 10))]
     assert got == ["today", "soon", "far", "past_new", "past_old", "unknown"]
+
+
+def test_staff_law_who_lines() -> None:
+    """담당자용 요약: 법령마다 관련화주 줄 (SAMC 12/10). 고객사 메일(who 없음)에는 안 붙는다."""
+    a = LawChange(id="law:a", law_name="가 고시", promulgated_at=date(2026, 12, 4))
+    b = LawChange(id="law:b", law_name="나 고시", promulgated_at=date(2026, 12, 3))
+    c = LawChange(id="law:c", law_name="다 고시", promulgated_at=date(2026, 12, 2))
+    again = (
+        "# 「라 고시」 일부개정 (제1호 · 공포·고시 2026.11.01. · 시행 2026.12.20.)\n"
+        "1. 대상 제품: 과자\n\n"
+        "# 「마 고시」 일부개정 (제2호 · 공포·고시 2026.11.02. · 시행 2026.12.21.)\n"
+        "1. 대상 제품: 차"
+    )
+    who = s2.LawWho(
+        law_customers={"law:a": ["C001", "C002"], "law:b": [], "law:d": ["C002"]},
+        names={"C001": "A사", "C002": "B사"},
+        reannounce_ids={"라 고시": "law:d"},
+    )
+    t = s2._text()
+    text = s2.render([a, b, c], again, who)
+    assert f"{t['law_customers']}: A사, B사" in text  # 고른 고객사
+    assert f"{t['law_customers']}: {t['law_no_customer']}" in text  # 고른 곳 없음
+    assert text.count(t["law_customer_unknown"]) == 2  # 법령 카드에 없음 (다 고시, 마 고시)
+    # 재안내 덩어리 끝(빈 줄 앞)에 붙는다
+    assert f"1. 대상 제품: 과자\n   {t['law_customers']}: B사\n" in text
+    assert t["law_customers"] not in s2.render([a, b, c], again)  # 고객사 메일 모양
