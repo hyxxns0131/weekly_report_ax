@@ -2,6 +2,7 @@
 // B1-01 수동 업로드 (LSH): CSV 파일 · 텍스트 붙여넣기 · URL
 import { type ChangeEvent, useState } from "react";
 import { color } from "../../../components/ui/tokens";
+import { useLocked } from "./locked";
 import { upload } from "../../../lib/api/b1/collect";
 import type { Source } from "../../../lib/types/core";
 
@@ -21,6 +22,8 @@ export function UploadPanel({ runId, onDone }: { runId: number; onDone: (msg: st
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
 
   async function send(kind: "csv" | "text", content: string, filename?: string) {
     setBusy(true);
@@ -53,7 +56,7 @@ export function UploadPanel({ runId, onDone }: { runId: number; onDone: (msg: st
       <legend>자료 올리기</legend>
       <label>
         출처{" "}
-        <select value={source} onChange={(e) => setSource(e.target.value as Source)} disabled={busy}>
+        <select value={source} onChange={(e) => setSource(e.target.value as Source)} disabled={off}>
           {SOURCES.map((s) => (
             <option key={s.value} value={s.value}>
               {s.label}
@@ -62,7 +65,7 @@ export function UploadPanel({ runId, onDone }: { runId: number; onDone: (msg: st
         </select>
       </label>{" "}
       <label>
-        CSV 파일 <input type="file" accept=".csv,.xlsx,.xls" onChange={onFile} disabled={busy} />
+        CSV 파일 <input type="file" accept=".csv,.xlsx,.xls" onChange={onFile} disabled={off} />
       </label>
       <textarea
         value={text}
@@ -77,7 +80,7 @@ export function UploadPanel({ runId, onDone }: { runId: number; onDone: (msg: st
         placeholder="원문 링크(URL, 선택)"
         style={{ width: "60%", marginTop: 8 }}
       />{" "}
-      <button type="button" disabled={busy || (!text.trim() && !url.trim())} onClick={() => send("text", text)}>
+      <button type="button" disabled={off || (!text.trim() && !url.trim())} onClick={() => send("text", text)}>
         붙여 넣은 내용 올리기
       </button>
       {error && <p style={{ color: color.danger }}>✖ {error}</p>}

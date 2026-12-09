@@ -10,6 +10,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select import closed
 from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
@@ -129,6 +130,8 @@ def rejudge(run_id: int) -> RejudgeResult:
 def rejudge_endpoint(run_id: int) -> RejudgeResult:
     if local_db.get_run(run_id) is None:
         raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.")
+    if closed.is_closed(run_id):  # 마감한 주는 그때 판단 그대로 (12-10, closed.py)
+        return RejudgeResult(checked=0, changed=0)
     return rejudge(run_id)
 
 
@@ -136,4 +139,5 @@ def rejudge_endpoint(run_id: int) -> RejudgeResult:
 def analyze_endpoint(run_id: int) -> AnalyzeResult:
     if local_db.get_run(run_id) is None:
         raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.")
+    closed.stop_if_closed(run_id)
     return analyze(run_id)

@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
+import { useLocked } from "./locked";
 import { getReannounceAllowed, saveLaw, setReannounceAllowed } from "../../../lib/api/b1/law";
 import type { AiSummary, CustomerSetting, ItemRow, LawMatchRow, LawTarget, OneClickData } from "../../../lib/types/b1";
 import { LawCustomers } from "./LawCustomers";
@@ -272,6 +273,8 @@ function Section({
 function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: string; onChanged: () => Promise<void> }) {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState(false); // 저장 뒤 안내 (12-03 KHW 피드백)
   const store = async (value: string) => {
@@ -293,6 +296,7 @@ function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: 
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", marginTop: space.xs }}>
         <button
           type="button"
+          disabled={off}
           onClick={() => {
             setSaved(false);
             setText(current);
@@ -315,10 +319,10 @@ function LawSummaryEdit({ law, current, onChanged }: { law: LawChange; current: 
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} style={{ width: "100%", boxSizing: "border-box" }} />
       <small style={{ color: color.muted }}>{TEXT.editHint}</small>
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => void store(text)}>
+        <button type="button" className="primary" disabled={off || !text.trim()} onClick={() => void store(text)}>
           {busy ? TEXT.saving : TEXT.save}
         </button>
-        <button type="button" disabled={busy} onClick={() => setText(null)}>
+        <button type="button" disabled={off} onClick={() => setText(null)}>
           {TEXT.cancel}
         </button>
         {err && <small style={{ color: color.danger }}>{err}</small>}
@@ -524,6 +528,8 @@ function LawCard({
 /** 기간 밖 법령 → [재안내] 토글 (12-04, 12-08 B6 한 단어로). 켜면 메일 탭 재안내 고르기 목록에 나온다(b1 law/reannounce.py). */
 function AllowReannounce({ runId, lawId, on, onToggled }: { runId: number; lawId: string; on: boolean; onToggled: (ids: string[]) => void }) {
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
   const [err, setErr] = useState("");
   async function toggle() {
     setBusy(true);
@@ -542,7 +548,7 @@ function AllowReannounce({ runId, lawId, on, onToggled }: { runId: number; lawId
       <button
         type="button"
         aria-pressed={on}
-        disabled={busy}
+        disabled={off}
         onClick={() => void toggle()}
         title={on ? TEXT.allowOff : TEXT.allowHint}
         style={{

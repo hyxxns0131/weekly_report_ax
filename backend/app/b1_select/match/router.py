@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select import closed
 from app.b1_select.classify.by_customer import pending, relabel
 from app.b1_select.match.customers import known, load_customers, names, typed_words
 from app.b1_select.match.reason import words_in
@@ -34,14 +35,14 @@ def list_matches(run_id: int) -> list[MatchRow]:
     return [
         MatchRow(
             **m.model_dump(),
-            customer_name=n.get(m.customer_id, m.customer_id),
+            customer_name=n.get(m.customer_id) or closed.deleted_name(m.customer_id),
             item_title=raws[m.item_id].title if m.item_id in raws else m.item_id,
             item_url=raws[m.item_id].url if m.item_id in raws else None,
             keywords=typed_words(by_id[m.customer_id], words_in(m.reason))
             if m.customer_id in by_id
             else [],
         )
-        for m in known(repo.list_matches(run_id))
+        for m in closed.kept(run_id, repo.list_matches(run_id))
     ]
 
 
@@ -54,6 +55,7 @@ def patch_match(
 ) -> CustomerMatch:
     if repo.get_raw(item_id) is None:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+    closed.stop_if_item_closed(item_id)
     existing = {m.customer_id: m for m in repo.list_matches_for_item(item_id)}
     m = existing.get(customer_id) or CustomerMatch(
         item_id=item_id,
