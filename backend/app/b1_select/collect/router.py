@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select import closed
 from app.b1_select.collect import carry_over, service
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import manual_upload, supabase_public
@@ -56,6 +57,7 @@ def _run_or_404(run_id: int) -> None:
 @router.post("/runs/{run_id}/upload", response_model=CollectResult)
 def upload(run_id: int, body: UploadRequest) -> CollectResult:
     _run_or_404(run_id)
+    closed.stop_if_closed(run_id)
     if body.filename and body.filename.lower().endswith((".xlsx", ".xls")):
         raise HTTPException(
             status_code=415,
@@ -74,6 +76,7 @@ def upload(run_id: int, body: UploadRequest) -> CollectResult:
 @router.post("/runs/{run_id}/collect", response_model=list[CollectResult])
 def collect(run_id: int, body: CollectRequest) -> list[CollectResult]:
     _run_or_404(run_id)
+    closed.stop_if_closed(run_id)
     results = service.collect(run_id, body.sources)
     carry_over.carry_over(run_id)  # 같은 주 이전 실행의 원문도 이 실행으로 모은다
     return results

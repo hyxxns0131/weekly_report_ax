@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.b1_select import closed
 from app.b1_select.law import ai_summary, notices, reannounce, service, targets
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
@@ -39,6 +40,7 @@ def allowed_reannounce(run_id: int) -> ReannounceState:
 @router.put("/runs/{run_id}/law/{law_id}/reannounce", response_model=ReannounceState)
 def put_reannounce(run_id: int, law_id: str, body: ReannouncePatch) -> ReannounceState:
     """[재안내 허용하기]·[허용 취소]. 기간 안 법령은 원래 메일로 가므로 허용하지 않는다."""
+    closed.stop_if_closed(run_id)
     law = next((x for x in repo.list_law(run_id) if x.id == law_id), None)
     if law is None:
         raise HTTPException(status_code=404, detail="이 회차에 없는 법령입니다.")
@@ -68,7 +70,7 @@ def list_law_matches(run_id: int) -> list[LawMatchRow]:
         c, law = by_id.get(m.customer_id), laws.get(m.item_id)
         products = law_customers.products_of(law, c) if c and law else []
         products = (typed_words(c, products) or products) if c else products  # 입력된 글자로
-        name = n.get(m.customer_id, m.customer_id)
+        name = n.get(m.customer_id) or closed.deleted_name(m.customer_id)
         rows.append(LawMatchRow(**m.model_dump(), customer_name=name, products=products))
     return rows
 
@@ -76,6 +78,7 @@ def list_law_matches(run_id: int) -> list[LawMatchRow]:
 @router.put("/runs/{run_id}/law/{law_id}/customers", response_model=list[LawMatchRow])
 def put_law_customers(run_id: int, law_id: str, body: LawCustomersPatch) -> list[LawMatchRow]:
     """[+ 고객사 추가]·[고객사 전체에 넣기]·[제외]·[다시 포함]. 여러 곳을 한 번에 저장한다."""
+    closed.stop_if_closed(run_id)
     if not any(x.id == law_id for x in repo.list_law(run_id)):
         raise HTTPException(status_code=404, detail="이 회차에 없는 법령입니다.")
     law_customers.set_staff(run_id, law_id, body.customer_ids, body.matched)
@@ -90,7 +93,8 @@ def law_customers_for_mail(run_id: int) -> dict[str, list[str]]:
     고객사가 없는 법령은 빈 목록.
     """
     why = load_error()
-    if why:  # 고객사 목록 없이 만들면 모든 법령이 '고객사 없음'이 된다 (12-09)
+    if why and not closed.is_closed(run_id):  # 마감한 주는 마감 전 값 그대로 (law/customers.py)
+        # 고객사 목록 없이 만들면 모든 법령이 '고객사 없음'이 된다 (12-09)
         raise HTTPException(status_code=503, detail=why)
     return law_customers.for_mail(run_id)
 
@@ -102,6 +106,7 @@ class LawPatch(BaseModel):
 
 @router.post("/runs/{run_id}/law", response_model=service.LawFetchResult)
 def fetch_law(run_id: int) -> service.LawFetchResult:
+    closed.stop_if_closed(run_id)
     try:
         return service.fetch(run_id)
     except KeyError as e:
@@ -129,6 +134,7 @@ def patch_law(law_id: str, body: LawPatch) -> LawChange:
     if found is None:
         raise HTTPException(status_code=404, detail="법령 개정 항목을 찾을 수 없습니다.")
     run_id, law = found
+    closed.stop_if_closed(run_id)
     if body.final_summary is not None:
         law.final_summary = body.final_summary or None
     if body.related_food_types is not None:
@@ -153,8 +159,10 @@ def put_target(
     law_id: str, body: TargetPatch, user: Annotated[str, Depends(require_login)]
 ) -> targets.LawTarget:
     """대상 제품·조건 수정. 둘 다 비우면 AI 초안으로 돌아간다."""
-    if repo.get_law(law_id) is None:
+    found = repo.get_law(law_id)
+    if found is None:
         raise HTTPException(status_code=404, detail="법령 개정 항목을 찾을 수 없습니다.")
+    closed.stop_if_closed(found[0])  # 이 법령이 든 가장 최근 주차
     targets.save(law_id, body.products, body.conditions, user)
     return targets.get(law_id)
 

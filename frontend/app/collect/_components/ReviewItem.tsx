@@ -5,6 +5,7 @@
 // 바꾸면 백엔드가 아래 단계를 다시 실행하고(AGENTS.md 5-6), 보드를 다시 불러온다.
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
+import { useLocked } from "./locked";
 import { setLabel } from "../../../lib/api/b1/classify";
 import { setMatch } from "../../../lib/api/b1/match";
 import type { AiSummary, CustomerSetting, ItemRow, MatchRow } from "../../../lib/types/b1";
@@ -134,6 +135,8 @@ export function ReviewItem({
   summarizing?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
   const [error, setError] = useState<string | null>(null);
   // 12-07: 카드 자체 접기는 없앴다. 묶음(메일로 보낼 항목 등)을 펼치면 카드 내용이 바로 다 보인다.
   const sel = row.selection;
@@ -205,7 +208,7 @@ export function ReviewItem({
         {/* 12-09: 고객사가 걸린 카드는 고객사 줄에서 관련·무관을 정한다. 카드 버튼은 고객사가 없을 때만 */}
         {matches.length === 0 && (
           <>
-            <LabelSwitch current={label} disabled={busy} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
+            <LabelSwitch current={label} disabled={off} onPick={(l) => void run(() => setLabel(row.raw.id, l))} />
             <HelpTip lines={TEXT.howToDecide} />
           </>
         )}
@@ -276,20 +279,20 @@ export function ReviewItem({
                     </div>
                   </div>
                   {st === "off" ? (
-                    <button type="button" disabled={busy} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
+                    <button type="button" disabled={off} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
                       {TEXT.include}
                     </button>
                   ) : st === "maybe" ? (
                     <span style={{ display: "flex", gap: 4 }}>
-                      <button type="button" className="primary" title={TEXT.pickHint} disabled={busy} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
+                      <button type="button" className="primary" title={TEXT.pickHint} disabled={off} onClick={() => void run(() => setMatch(row.raw.id, m.customer_id, true))}>
                         {TEXT.pickRelevant}
                       </button>
-                      <button type="button" title={TEXT.pickHint} disabled={busy} onClick={() => void exclude(m.customer_id)}>
+                      <button type="button" title={TEXT.pickHint} disabled={off} onClick={() => void exclude(m.customer_id)}>
                         {TEXT.pickIrrelevant}
                       </button>
                     </span>
                   ) : (
-                    <button type="button" disabled={busy} onClick={() => void exclude(m.customer_id)}>
+                    <button type="button" disabled={off} onClick={() => void exclude(m.customer_id)}>
                       {TEXT.exclude}
                     </button>
                   )}
@@ -300,7 +303,7 @@ export function ReviewItem({
               addable={addable}
               toAll={toAll}
               skipped={real ? customers.filter((c) => c.virtual).length : 0}
-              disabled={busy}
+              disabled={off}
               onPick={(id) =>
                 id === ALL
                   ? // 한 곳씩 차례로 저장한다 (같은 항목의 아래 단계 재실행이 겹치지 않게)

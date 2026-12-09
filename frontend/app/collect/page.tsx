@@ -27,6 +27,7 @@ import { customerLabel } from "./_components/customerLabel";
 import { Modal } from "./_components/Modal";
 import { HelpTip } from "./_components/HelpTip";
 import { buildLines } from "./_components/OneClickResult";
+import { LockedContext } from "./_components/locked";
 import { GoDrafts, lawCounts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
@@ -54,7 +55,7 @@ const TEXT = {
   runAll: "이번 주 자동 수집·분석",
   rerun: "다시 수집·분석",
   // 마감한 주는 보낸 메일 내용이 바뀌지 않게 수집하지 않는다 (12/7 주차 마감)
-  closed: "🔒 마감한 주차예요. 보기·확인만 할 수 있고 수집은 열린 주차에서 합니다.",
+  closed: "🔒 마감한 주차예요. 보기만 할 수 있어요. 고치려면 이번 주 현황에서 [마감 풀기]를 해 주세요.",
   aiNote: "AI 결과 · 담당자 확인 전",
   notRun: "아직 실행 전",
   failedSources: "수집 실패 출처",
@@ -497,8 +498,9 @@ export default function CollectPage() {
     <ReviewBoard data={view.data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} bare />
   );
 
+  const locked = !!run?.closed_at; // 마감한 주차: 고치는 버튼 잠금 (12-10, _components/locked.ts)
   return (
-    <>
+    <LockedContext.Provider value={locked}>
       <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap", margin: `0 0 ${space.md}px` }}>
         <h1 style={{ margin: 0, fontSize: 22, flex: 1 }}>{TEXT.title}</h1>
         {/* 사이드바 "고객사 키워드 등록" 메뉴(KHS 요청)가 생기기 전까지 쓰는 버튼 */}
@@ -527,6 +529,7 @@ export default function CollectPage() {
       )}
       {popup === "review" && board && (
         <Modal title={TEXT.reviewTitle} onClose={closePopup}>
+          {locked && <p style={{ margin: `0 0 ${space.sm}px`, color: color.muted, fontWeight: 700 }}>{TEXT.closed}</p>}
           {board}
         </Modal>
       )}
@@ -539,6 +542,6 @@ export default function CollectPage() {
           </div>
         </details>
       )}
-    </>
+    </LockedContext.Provider>
   );
 }

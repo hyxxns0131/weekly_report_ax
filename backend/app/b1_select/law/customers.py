@@ -3,6 +3,9 @@
 - AI 후보: 법령명·요지·조문·관련 식품유형을 고객사 판단 규칙(match/service.judge)에 넣는다.
   본문 식품유형 일치·담당자 키워드라 늘 '검토 필요'(medium)다. 후보는 저장하지 않고 볼 때마다 다시
   판단한다 (고객사 설정을 바꾸면 바로 반영).
+- 12-10: 마감한 주는 다시 판단하지 않는다(b1_select/closed.py). 열린 주에서 판단할 때마다 결과를
+  data/b1_law_customers_kept.json에 {회차: {법령 id: [판단]}}으로 남기고, 마감한 주는 그 값을 쓴다
+  (= 마감 전 마지막으로 본 값, 메일에 들어간 값).
 - 담당자 값: [+ 고객사 추가]·[고객사 전체에 넣기]·[제외]·[다시 포함]은 data/b1_law_customers.json에
   {회차: {법령 id: {고객사 id: true|false}}}로 둔다 (가명 ID만, 커밋 안 함). customer_match 표는
   원문 항목(raw_item)에만 걸려 있어 쓰지 않는다 (DB는 PM만, AGENTS 5-2).
@@ -20,6 +23,7 @@ import json
 import re
 from pathlib import Path
 
+from app.b1_select import closed
 from app.b1_select.classify.by_customer import label_from
 from app.b1_select.food_type.hierarchy import DEMO_LEVEL, ancestors
 from app.b1_select.law import notices, reannounce, targets
@@ -115,10 +119,41 @@ def judge_law(law: LawChange, customers: list[Customer]) -> list[CustomerMatch]:
     return judge(info, customers, Category.law_change, _text(law))
 
 
+def _kept_file() -> Path:
+    return get_settings().data_dir / "b1_law_customers_kept.json"
+
+
+def _kept() -> dict[str, dict[str, list[dict[str, object]]]]:
+    try:
+        raw = json.loads(_kept_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _keep(run_id: int, law_id: str, rows: list[CustomerMatch]) -> None:
+    """열린 주의 판단을 남긴다. 바뀐 때만 쓴다."""
+    data = _kept()
+    new = [m.model_dump(mode="json") for m in rows]
+    if data.get(str(run_id), {}).get(law_id) == new:
+        return
+    data.setdefault(str(run_id), {})[law_id] = new
+    f = _kept_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def matches(run_id: int, law: LawChange, customers: list[Customer]) -> list[CustomerMatch]:
-    """AI 후보 + 담당자 값(final_matched). 담당자가 넣은 고객사는 후보가 없어도 줄을 만든다."""
+    """AI 후보 + 담당자 값(final_matched). 담당자가 넣은 고객사는 후보가 없어도 줄을 만든다.
+    마감한 주는 마감 전 마지막 값 (12-10)."""
+    is_closed = closed.is_closed(run_id)
+    if is_closed:
+        rows = _kept().get(str(run_id), {}).get(law.id)
+        if rows is not None:
+            return [CustomerMatch.model_validate(r) for r in rows]
     staff = staff_values(run_id, law.id)
-    ids = live_ids(customers)
+    # 마감한 주는 지운 고객사도 숨기지 않는다 (번호를 다시 쓰지 않아 늘 같은 회사)
+    ids = None if is_closed else live_ids(customers)
     if ids is not None:  # 지운 고객사에 담당자가 정한 값은 뺀다 (12-09)
         staff = {cid: v for cid, v in staff.items() if cid in ids}
     out: dict[str, CustomerMatch] = {m.customer_id: m for m in judge_law(law, customers)}
@@ -137,7 +172,10 @@ def matches(run_id: int, law: LawChange, customers: list[Customer]) -> list[Cust
     for cid, m in out.items():
         if cid in staff:
             m.final_matched = staff[cid]
-    return list(out.values())
+    rows = list(out.values())
+    if not is_closed:
+        _keep(run_id, law.id, rows)
+    return rows
 
 
 def run_matches(run_id: int) -> list[CustomerMatch]:

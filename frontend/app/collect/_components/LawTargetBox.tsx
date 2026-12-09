@@ -5,6 +5,7 @@
 // - 관련 고객사가 있는데 대상 제품이 '확인 필요'면 법령은 △ 검토 필요 (메일로 안 감). 고객사가 없으면 그냥 "관련 고객사 없음".
 import { useState } from "react";
 import { color, space } from "../../../components/ui/tokens";
+import { useLocked } from "./locked";
 import { saveLawTarget } from "../../../lib/api/b1/law";
 import type { LawMatchRow, LawTarget } from "../../../lib/types/b1";
 import { HelpTip } from "./HelpTip";
@@ -46,6 +47,8 @@ export function LawTargetBox({
 }) {
   const [form, setForm] = useState<{ products: string; conditions: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const locked = useLocked(); // 마감한 주차는 잠금 (locked.ts)
+  const off = busy || locked;
   const [err, setErr] = useState("");
 
   async function store(products: string, conditions: string) {
@@ -90,14 +93,14 @@ export function LawTargetBox({
         </label>
         <small style={{ color: color.muted }}>{TEXT.editHint}</small>
         <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" className="primary" disabled={busy} onClick={() => void store(form.products, form.conditions)}>
+          <button type="button" className="primary" disabled={off} onClick={() => void store(form.products, form.conditions)}>
             {busy ? TEXT.saving : TEXT.save}
           </button>
-          <button type="button" disabled={busy} onClick={() => setForm(null)}>
+          <button type="button" disabled={off} onClick={() => setForm(null)}>
             {TEXT.cancel}
           </button>
           {staff && (
-            <button type="button" disabled={busy} onClick={() => void store("", "")}>
+            <button type="button" disabled={off} onClick={() => void store("", "")}>
               {TEXT.reset}
             </button>
           )}
@@ -141,6 +144,7 @@ export function LawTargetBox({
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
         <button
           type="button"
+          disabled={off}
           onClick={() => setForm({ products: t?.unclear ? "" : (t?.products ?? ""), conditions: t?.conditions ?? "" })}
           style={{ fontSize: 12 }}
         >
