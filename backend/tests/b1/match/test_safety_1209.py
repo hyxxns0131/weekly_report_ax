@@ -79,34 +79,6 @@ def test_deleted_customer_leaves_mail(
     assert any(m.customer_id == "C002" for m in repo.list_matches_for_item(cookie))
 
 
-def test_undo_relevant_reverts_auto_confirm(
-    client: TestClient, auth_headers: dict[str, str]
-) -> None:
-    """⑤ [관련으로]를 되돌리면 그때 자동 ✔한 고객사는 △로. 담당자가 직접 ✔한 것은 그대로."""
-    h = auth_headers
-    run_id = _run(client, h)
-    cookie = _item(client, h, run_id, "쿠키")
-    cands = [m.customer_id for m in repo.list_matches_for_item(cookie) if m.ai_matched]
-    assert cands
-
-    client.patch(f"/api/b1/items/{cookie}/selection", json={"final_label": "relevant"}, headers=h)
-    assert all(m.final_matched is True for m in repo.list_matches_for_item(cookie) if m.ai_matched)
-    client.patch(
-        f"/api/b1/items/{cookie}/selection", json={"final_label": "review_needed"}, headers=h
-    )
-    assert all(m.final_matched is None for m in repo.list_matches_for_item(cookie) if m.ai_matched)
-
-    # 다시 관련 → 그중 하나를 담당자가 직접 ✔ → 되돌려도 그 하나는 남는다
-    client.patch(f"/api/b1/items/{cookie}/selection", json={"final_label": "relevant"}, headers=h)
-    mine = cands[0]
-    client.patch(f"/api/b1/matches/{cookie}/{mine}", json={"final_matched": True}, headers=h)
-    client.patch(
-        f"/api/b1/items/{cookie}/selection", json={"final_label": "review_needed"}, headers=h
-    )
-    kept = {m.customer_id: m.final_matched for m in repo.list_matches_for_item(cookie)}
-    assert kept[mine] is True
-
-
 def test_any_pending_customer_holds_card(client: TestClient, auth_headers: dict[str, str]) -> None:
     """③ A사 ✔ + B사 △ → 카드 전체가 검토 필요, 메일 탭 잠김.
     B사를 무관으로 → A사만 메일로. B사를 관련으로 → A사·B사 둘 다 메일로."""

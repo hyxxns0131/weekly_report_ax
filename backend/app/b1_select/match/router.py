@@ -8,7 +8,6 @@ from pydantic import BaseModel
 from app.b1_select.classify.by_customer import pending, relabel
 from app.b1_select.match.customers import known, load_customers, names, typed_words
 from app.b1_select.match.reason import words_in
-from app.b1_select.match.service import forget_auto
 from app.core.auth.deps import require_login
 from app.core.schema import Confidence, CustomerMatch, Label, MatchRule
 from app.core.storage import local_db, repo
@@ -66,7 +65,6 @@ def patch_match(
     )
     m.final_matched = body.final_matched
     repo.save_match(m)
-    forget_auto(item_id, customer_id)  # 담당자가 직접 정함 → 자동 확정 되돌리기 대상 아님
     relabel(item_id)  # 고객사를 추가·제외하면 부적합·검사지시의 AI 선별도 다시 정한다
     follow_customers(item_id, body.final_matched, user)
     return m
