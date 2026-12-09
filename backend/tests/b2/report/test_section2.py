@@ -224,3 +224,43 @@ def test_missing_lines_in_reannounce() -> None:
         )
         == []
     )
+
+
+def test_order_new_latest_notice_first() -> None:
+    """① 최근 공지 먼저: 공포·고시일(없으면 시행일) 늦은 순, 날짜 없으면 맨 뒤 (12/8 미팅)."""
+    old = LawChange(id="law:old", promulgated_at=date(2026, 12, 1))
+    eff = LawChange(id="law:eff", effective_at=date(2026, 12, 3))  # 공포일 없음 → 시행일로
+    new = LawChange(id="law:new", promulgated_at=date(2026, 12, 4), effective_at=date(2027, 1, 1))
+    none = LawChange(id="law:none")
+    assert [c.id for c in s2.order_new([none, old, new, eff])] == [
+        "law:new",
+        "law:eff",
+        "law:old",
+        "law:none",
+    ]
+
+
+def test_order_options_soon_first() -> None:
+    """② 곧 시행 먼저: 시행 전은 가까운 순 → 이미 시행은 최근 순 → 시행일 모름 (12/8 미팅)."""
+
+    def opt(law_id: str, eff: str | None) -> s2.ReannounceOption:
+        return s2.ReannounceOption(
+            law_id=law_id,
+            title=law_id,
+            text=law_id,
+            articles=None,
+            ai_used=False,
+            source_url=None,
+            effective_at=eff,
+        )
+
+    opts = [
+        opt("past_old", "2026-10-01"),
+        opt("far", "2027.03.01."),
+        opt("unknown", None),
+        opt("soon", "2026-12-15"),
+        opt("past_new", "2026-12-01"),
+        opt("today", "2026-12-10"),
+    ]
+    got = [o.law_id for o in s2.order_options(opts, date(2026, 12, 10))]
+    assert got == ["today", "soon", "far", "past_new", "past_old", "unknown"]

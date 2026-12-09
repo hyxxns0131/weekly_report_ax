@@ -160,7 +160,7 @@ def section_counts(run_id: int, token: str | None, source: str = "api") -> dict[
         period_end=ws.period_end,
         week_label=ws.week_label,
         section1_items=section1_unfit.pick(ws.items),
-        section2_items=ws.law_changes,
+        section2_items=section2_law.order_new(ws.law_changes),
         section3_tip=saved.get("tip"),
     )
     return _bodies(report, names, config(), saved.get("reannounce"))[1]
@@ -199,7 +199,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         period_end=ws.period_end,
         week_label=ws.week_label,
         section1_items=section1_unfit.pick(ws.items),
-        section2_items=ws.law_changes,
+        section2_items=section2_law.order_new(ws.law_changes),
         section3_tip=tip,
     )
     review = sum(1 for i in ws.items if section1_unfit.label_of(i) == Label.review_needed)
