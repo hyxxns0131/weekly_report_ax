@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b2_mail.input import B1Unavailable, load_reannounce, load_selection
-from app.b2_mail.report import section2_law, service
+from app.b2_mail.report import past, section2_law, service
 from app.core.auth.deps import current_token
 from app.core.storage.local_db import now_kst
 
@@ -55,6 +55,12 @@ def get_reannounce_options(
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     opts = [section2_law.reannounce_option(r) for r in rows]
     return section2_law.order_options(opts, now_kst().date())  # 곧 시행 먼저 (12/8 미팅)
+
+
+@router.get("/runs/{run_id}/report/reannounce/past", response_model=list[past.PastText])
+def get_past_reannounce(run_id: int) -> list[past.PastText]:
+    """[지난 재안내 불러오기]: 예전 주에 저장한 재안내 글, 기간 제한 없이 (12/8 미팅)."""
+    return past.past_texts("reannounce", run_id)
 
 
 class SectionOrderBody(BaseModel):

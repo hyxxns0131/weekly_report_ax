@@ -12,8 +12,9 @@
 import { useEffect, useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { getReannounce, getReannounceOptions, setReannounce } from "../../../lib/api/b2/report";
-import type { ReannounceOption } from "../../../lib/types/b2";
+import { getPastReannounce, getReannounce, getReannounceOptions, setReannounce } from "../../../lib/api/b2/report";
+import type { PastText, ReannounceOption } from "../../../lib/types/b2";
+import { pastLabel } from "./pastLabel";
 
 const TEXT = {
   title: "법령 재안내",
@@ -24,6 +25,12 @@ const TEXT = {
   placeholder:
     "예)\n# [「○○ 고시」 일부개정 (제2026-00호 · 공포·고시 2026.00.00. · 시행 2026.00.00.)](https://…)\n1. 대상 제품: …\n2. 조건: …\n# 요약 : 기존에는 … 이번 개정으로 … 하셔야 합니다.",
   pick: "재안내할 법령 고르기",
+  // 지난 재안내 불러오기 (12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기", 12/9 KHW)
+  past: "지난 재안내 불러오기",
+  noPast: "예전 주에 저장한 재안내 글이 아직 없어요. 재안내 글을 [저장]하면 다음 주부터 여기서 다시 고를 수 있어요.",
+  pastFailed: "지난 재안내 글을 불러오지 못했어요",
+  pastPicked: (week: string) =>
+    `${week}에 쓴 재안내 글을 글상자 아래에 넣었어요. 시행일·대상 제품이 지금도 맞는지 확인하고 [저장]을 눌러 주세요.`,
   // 고르기는 글상자에만 넣는다. 보고서에는 [저장]을 눌러야 들어간다 (12/4 KHW: "이미 넣음"이 헷갈림)
   pickedSaved: "(저장됨)",
   pickedDraft: "(글상자에 있음 · 반영 전)",
@@ -102,6 +109,16 @@ export function ReannouncePanel({
       });
   }, [runId]);
 
+  const [past, setPast] = useState<PastText[] | null>(null); // null = 불러오는 중
+  const [pastError, setPastError] = useState<string | null>(null);
+  useEffect(() => {
+    setPast(null);
+    setPastError(null);
+    getPastReannounce(runId)
+      .then(setPast)
+      .catch((e) => setPastError(e instanceof Error ? e.message : ""));
+  }, [runId]);
+
   useEffect(() => {
     setOptions(null);
     setOptError(null);
@@ -120,7 +137,9 @@ export function ReannouncePanel({
 
   // 허용 목록에 없는 법령 글(LSH가 [재안내 취소]를 눌렀거나 직접 쓴 글): 고르기 글 첫 줄 모양으로 알아본다.
   // 목록을 못 불러왔으면(optError) 판단하지 않는다.
-  const heads = new Set((options ?? []).map((o) => headKey(head(o))));
+  // 지난 재안내 글로 불러온 법령도 담당자가 직접 고른 것이라 '허용 취소'로 세지 않는다 (12/9)
+  const pastHeads = (past ?? []).flatMap((p) => p.text.split("\n").map((l) => l.trim()).filter(isLawHead));
+  const heads = new Set([...(options ?? []).map((o) => headKey(head(o))), ...pastHeads.map(headKey)]);
   const stale = options ? text.split("\n").map((l) => l.trim()).filter((l) => isLawHead(l) && !heads.has(headKey(l))) : [];
 
   // 그 법령 묶음(첫 줄 ~ 다음 법령 첫 줄 앞)만 지우고 바로 저장한다 (버튼 한 번, 12/4 KHW)
@@ -141,6 +160,13 @@ export function ReannouncePanel({
     if (!o) return;
     setText((old) => (old.trim() ? `${old.trimEnd()}\n\n${o.text}` : o.text));
     setNote(null);
+  }
+
+  function pickPast(i: number) {
+    const p = past?.[i];
+    if (!p) return;
+    setText((old) => (old.trim() ? `${old.trimEnd()}\n\n${p.text}` : p.text));
+    setNote(TEXT.pastPicked(p.week_label.replace(/^\d+년\s*/, "")));
   }
 
   const dirty = text.trim() !== (saved ?? "");
@@ -203,6 +229,19 @@ export function ReannouncePanel({
               {label(o)}{inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
             </option>
           ))}
+        </select>
+      ) : null}
+      {pastError !== null ? (
+        <p role="alert" style={{ margin: "0 0 8px", color: color.danger, fontSize: 13 }}>
+          {TEXT.pastFailed}{pastError && ` (${pastError})`}
+        </p>
+      ) : past && past.length === 0 ? (
+        <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.noPast}</p>
+      ) : past ? (
+        <select value="" aria-label={TEXT.past} disabled={busy} onChange={(e) => pickPast(Number(e.target.value))}
+          style={{ display: "block", marginBottom: 8, maxWidth: "100%" }}>
+          <option value="" disabled>{TEXT.past}</option>
+          {past.map((p, i) => <option key={p.run_id} value={i}>{pastLabel(p)}</option>)}
         </select>
       ) : null}
       <textarea

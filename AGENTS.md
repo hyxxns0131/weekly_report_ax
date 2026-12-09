@@ -636,6 +636,8 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/b2/runs/{run_id}/report/reannounce | 저장해 둔 법령 재안내 글 읽기 (없으면 text=null) | B2-01 |
 | PUT | /api/b2/runs/{run_id}/report/reannounce | 섹션 2에 넣을 법령 재안내 글 저장 (비우면 지움). 새 개정이 없는 주에는 이 글만, 새 개정이 있는 주에는 개정 목록 아래에 붙음 | B2-01 |
 | GET | /api/b2/runs/{run_id}/report/reannounce/options | 재안내 칸 고르기 목록: b1에서 재안내를 허용한 지난 개정(#96)을 메일 양식 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)로. 조문 원문은 화면 [원문 보기] 전용, 메일에 넣지 않음 | B2-01 |
+| GET | /api/b2/runs/{run_id}/report/reannounce/past | [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글(지금 주 제외, 같은 글은 최신 주 한 줄, 보낸 날 참고 표시) | B2-01 |
+| GET | /api/b2/runs/{run_id}/tip/past | 오늘의 팁 [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글(직접 쓴 글 포함) | B2-07 |
 | POST | /api/b2/runs/{run_id}/drafts | 메일 초안 생성 | B2-02,03 |
 | GET | /api/b2/runs/{run_id}/drafts | 초안 목록 | B2-04 |
 | PATCH | /api/b2/drafts/{draft_id} | 본문 수정 | B2-04 |
