@@ -200,3 +200,27 @@ def test_board_law_news_in_report_check_only(
     out, _ = service.build(run_id, None, "sample")
     assert "가상 표시기준" in out.check and "가상 표시기준" not in out.text
     assert "가상 화장품 기준" not in out.check  # '무관'은 보여 주지 않는다
+
+
+def test_missing_lines_in_reannounce() -> None:
+    """12/9 KHW: 재안내 글에 '확인 필요'가 남으면 보고서 확인 상자에 법령마다 알린다."""
+    from app.b2_mail.report.section2_law import missing_lines
+
+    text = (
+        "# [「가상 표시기준」 일부개정 (2026-1 · 공포·고시 2026.12.04. · 시행 2026.12.04.)](https://x)\n"
+        "1. 대상 제품: 확인 필요\n"
+        "2. 조건: 확인 필요\n"
+        "# 요약 :\n"
+        "- 내용"
+    )
+    got = missing_lines([], text)
+    assert len(got) == 1
+    assert "「가상 표시기준」" in got[0] and "대상 제품 · 조건" in got[0]
+    assert (
+        missing_lines(
+            [],
+            "# [「가상」 일부개정 (1 · 공포·고시 2026.12.04. · 시행 2026.12.04.)](u)\n"
+            "1. 대상 제품: 과자",
+        )
+        == []
+    )

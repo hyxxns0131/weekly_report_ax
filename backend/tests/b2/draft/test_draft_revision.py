@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from tests.b1.collect.test_upload_analyze import CSV
 
 AI_CHANGED = "AI 초안 바뀜"
-REVOKED = "AI 초안이 바뀌어 승인이 풀렸습니다"
+REPLACED = "본문을 새 초안으로 바꿨어요"
+REVOKED = "초안 내용이 바뀌어 승인이 풀렸습니다"
 
 
 @pytest.fixture
@@ -98,28 +99,31 @@ def test_check_failure_still_saves(
     assert any(w.startswith("고친 본문을 검사하지 못했습니다") for w in got["warnings"])
 
 
-def test_ai_changed_mark_after_edit(
+def test_regenerate_replaces_edited_body(
     client: TestClient,
     auth_headers: dict[str, str],
     draft_a: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """12/9 KHW: 다시 만들 때 AI 본문이 바뀌면 고친 본문 대신 새 초안. 고친 본문은 이력에 남는다."""
     from app.b2_mail.draft import customer
 
     h, did, run_id = auth_headers, draft_a["id"], draft_a["run_id"]
     _patch(client, h, did, "담당자 수정본")
+    # AI 본문이 그대로면 고친 본문을 둔다
+    same = client.post(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
+    assert next(d for d in same if d["id"] == did)["final_body"] == "담당자 수정본"
+    # AI 본문이 바뀌면 새 초안으로 바뀌고 표시가 붙는다
     monkeypatch.setattr(customer, "body", lambda *a, **k: "새 AI 본문")
     again = client.post(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
     a = next(d for d in again if d["id"] == did)
-    assert a["final_body"] == "담당자 수정본" and a["ai_body"] == "새 AI 본문"
-    assert any(w.startswith(AI_CHANGED) for w in a["warnings"])
-    # 한 번 더 만들어도(AI 본문 그대로) 담당자가 확인 전이면 표시가 남는다
-    again2 = client.post(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
-    a2 = next(d for d in again2 if d["id"] == did)
-    assert any(w.startswith(AI_CHANGED) for w in a2["warnings"])
-    # 담당자가 고쳐 저장하면 표시가 사라진다
+    assert a["final_body"] is None and a["ai_body"] == "새 AI 본문"
+    assert any(w.startswith(REPLACED) for w in a["warnings"])
+    assert not any(w.startswith(AI_CHANGED) for w in a["warnings"])
+    assert any(r["body"] == "담당자 수정본" for r in _history(client, h, did))
+    # 고쳐 저장하면 표시가 사라진다
     saved = _patch(client, h, did, "담당자 수정본 2")
-    assert not any(w.startswith(AI_CHANGED) for w in saved["warnings"])
+    assert not any(w.startswith(REPLACED) for w in saved["warnings"])
 
 
 def test_approved_ai_body_change_revokes(
@@ -177,3 +181,23 @@ def test_regenerate_keeps_sent_draft(
     assert got.status == "sent"
     assert got.ai_body == "보낸 그대로의 본문"
     assert got.warnings == ["보낸 때 경고"]
+
+
+def test_missing_left_warning() -> None:
+    """12/9 KHW: 출처 말고 다른 칸의 '확인 필요'도 메일 경고로 알린다."""
+    from app.b2_mail.draft import checks
+    from app.core.schema import WeeklySelection
+
+    ws = WeeklySelection(
+        run_id=1,
+        period_start="2026-11-14",
+        period_end="2026-11-20",
+        week_label="2026년 11월 4주차",
+        items=[],
+        law_changes=[],
+    )
+    body = "   1. 대상 제품: 확인 필요\n   2. 조건: 확인 필요\n   출처: 확인 필요"
+    got = checks.check(body, ws, [])
+    left = [w for w in got if w.startswith(checks.MISSING_LEFT)]
+    assert len(left) == 1 and "2줄" in left[0] and "대상 제품" in left[0]
+    assert any(w.startswith(checks.MISSING_SOURCE) for w in got)  # 출처는 따로 센다

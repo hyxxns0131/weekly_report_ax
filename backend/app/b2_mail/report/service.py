@@ -33,8 +33,10 @@ class ReportOut(BaseModel):
     customer_names: dict[str, str]
     check: str = ""  # 화면 전용 확인 목록 (메일 초안에 넣지 않는다)
     section_order: list[str] = []  # 이번 조립에 쓴 섹션 순서 (빠진 섹션 포함, 화면 상자 순서)
-    # 메일에 들어간 섹션만 키로 둔다 (값 = 건수). 키가 없으면 내용이 없어 메일에서 빠진 섹션.
+    # 내용이 있는 섹션만 키로 둔다 (값 = 건수). 키가 없으면 내용이 없어 메일에서 빠진 섹션.
+    # 이번 주 뺀 섹션(section_dropped)도 내용이 있으면 키가 남는다 (화면: '이번 주 뺌').
     section_counts: dict[str, int] = {}
+    section_dropped: list[str] = []  # 담당자가 [이번 주 빼기]로 뺀 섹션 (12/8 미팅, 이 주에만)
 
 
 def config() -> dict[str, Any]:
@@ -53,6 +55,19 @@ def section_order(order: list[str] | None, cfg: dict[str, Any] | None = None) ->
         if sid in default and sid not in out and sid != first:
             out.append(sid)
     return [first, *out]
+
+
+def dropped_sections(dropped: list[str] | None, cfg: dict[str, Any] | None = None) -> list[str]:
+    """[이번 주 빼기]로 뺀 섹션을 다듬는다: 모르는 이름·중복·고정 섹션(부적합)은 뺀다."""
+    cfg = cfg or config()
+    first: str = cfg["section_fixed_first"]
+    known: list[str] = list(cfg["section_order_default"])
+    return [sid for sid in known if sid in (dropped or []) and sid != first]
+
+
+def drop(bodies: dict[str, str], dropped: list[str]) -> dict[str, str]:
+    """뺀 섹션은 본문을 비운다 → compose()가 통째로 빼고 번호를 다시 매긴다."""
+    return {sid: ("" if sid in dropped else body) for sid, body in bodies.items()}
 
 
 def unfit_suffix(cfg: dict[str, Any], period_end: date) -> dict[str, str]:
@@ -190,12 +205,16 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     review = sum(1 for i in ws.items if section1_unfit.label_of(i) == Label.review_needed)
     period = (ws.period_start, ws.period_end)
     order = section_order(saved.get("section_order"), cfg)
+    dropped = dropped_sections(saved.get("section_dropped"), cfg)
     items = report.section1_items
     bodies, present = _bodies(report, names, cfg, reannounce)
     suffix = unfit_suffix(cfg, ws.period_end)
+    # 이번 주 뺀 섹션은 확인 목록도 숨긴다 (예: 법령을 뺐으면 '재안내 글을 써 주세요'가 안 뜨게)
     checks = [
         section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
-        section2_law.check_lines(
+        []
+        if "law" in dropped
+        else section2_law.check_lines(
             report.section2_items,
             period,
             reannounce,
@@ -203,9 +222,9 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
             names,
             _allowed_heads(run_id, token, source, reannounce),
         ),
-        section3_tip.check_lines(tip),
+        [] if "tip" in dropped else section3_tip.check_lines(tip),
     ]
-    text = compose(bodies, order, cfg, suffix)
+    text = compose(drop(bodies, dropped), order, cfg, suffix)
     check = _check_text(cfg, checks)
     repo.save_report(
         run_id,
@@ -215,6 +234,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
             **({"tip_topic": saved["tip_topic"]} if saved.get("tip_topic") else {}),
             "reannounce": reannounce,
             **({"section_order": saved["section_order"]} if saved.get("section_order") else {}),
+            **({"section_dropped": dropped} if dropped else {}),
             "text": text,
             "check": check,
             **({"archive": archive} if archive else {}),
@@ -228,6 +248,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         check=check,
         section_order=order,
         section_counts=present,
+        section_dropped=dropped,
     )
     return out, ws
 
@@ -259,14 +280,31 @@ def get_section_order(run_id: int) -> list[str]:
     return section_order((repo.get_report(run_id) or {}).get("section_order"))
 
 
-def set_section_order(run_id: int, order: list[str]) -> list[str]:
-    """담당자가 끌어서 바꾼 섹션 순서를 저장한다 (부적합은 늘 맨 앞). 다시 조립하면 반영."""
+def is_built(run_id: int) -> bool:
+    """이 주에 [보고서 조립]을 한 번이라도 했는지 (조립하면 본문 text가 저장된다)."""
+    return bool((repo.get_report(run_id) or {}).get("text"))
+
+
+def get_section_dropped(run_id: int) -> list[str]:
+    """이 주에 [이번 주 빼기]로 뺀 섹션 (없으면 빈 목록)."""
+    return dropped_sections((repo.get_report(run_id) or {}).get("section_dropped"))
+
+
+def set_section_order(
+    run_id: int, order: list[str], dropped: list[str] | None = None
+) -> tuple[list[str], list[str]]:
+    """담당자가 끌어서 바꾼 섹션 순서와 이번 주 뺀 섹션을 저장한다 (부적합은 늘 맨 앞, 뺄 수 없음).
+
+    dropped가 None이면(예전 화면) 뺀 섹션은 그대로 둔다. 다시 조립하면 반영.
+    """
     clean = section_order(order)
     saved = repo.get_report(run_id) or {}
     saved["section_order"] = clean
+    if dropped is not None:
+        saved["section_dropped"] = dropped_sections(dropped)
     _unconfirm(saved)
     repo.save_report(run_id, saved)
-    return clean
+    return clean, dropped_sections(saved.get("section_dropped"))
 
 
 def set_reannounce(run_id: int, text: str | None) -> None:

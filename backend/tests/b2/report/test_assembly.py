@@ -67,6 +67,43 @@ def test_section_order_is_saved_and_renumbers(
     assert b.index("주간 법령 개정 소식") < b.index("통관단계 검사지시 안내")
 
 
+def test_drop_section_this_week(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """[이번 주 빼기] (12/8 미팅): 내용이 있어도 빼고 번호를 다시 매긴다. 부적합은 뺄 수 없다."""
+    h = auth_headers
+    run_id, _ = _report(client, h)
+    url = f"/api/b2/runs/{run_id}/report/order"
+    assert client.get(url, headers=h).json()["dropped"] == []
+    put = client.put(
+        url,
+        json={"order": ["unfit", "inspection", "law", "tip"], "dropped": ["inspection", "unfit"]},
+        headers=h,
+    )
+    assert put.json()["dropped"] == ["inspection"]  # 부적합은 뺄 수 없다
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    text = rep["text"]
+    assert "통관단계 검사지시 안내" not in text
+    assert "\n2. 주간 법령 개정 소식\n" in text  # 3번이던 법령이 2번으로
+    assert rep["section_dropped"] == ["inspection"]
+    assert "inspection" in rep["section_counts"]  # 내용은 있어 화면은 '이번 주 뺌'으로 보여 준다
+    out, _ = build(run_id, None, "sample")  # 고객사 메일에서도 빠진다
+    assert "통관단계 검사지시 안내" not in customer.body(out, "C002")
+
+    # 예전 화면처럼 순서만 보내면 뺀 섹션은 그대로
+    client.put(url, json={"order": ["unfit", "law", "inspection", "tip"]}, headers=h)
+    assert client.get(url, headers=h).json()["dropped"] == ["inspection"]
+
+    # 법령·검역 정보를 빼면 그 확인 목록도 숨긴다
+    client.put(url, json={"order": ["unfit"], "dropped": ["law", "tip"]}, headers=h)
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    assert "주간 법령 개정 소식" not in rep["text"]
+    assert " [법령 개정]" not in rep["check"] and " [검역 정보 안내]" not in rep["check"]
+
+    # 다시 넣기
+    client.put(url, json={"order": ["unfit"], "dropped": []}, headers=h)
+    rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
+    assert "\n2. 통관단계 검사지시 안내\n" in rep["text"] and rep["section_dropped"] == []
+
+
 def test_compose_drops_empty_and_numbers() -> None:
     order = section_order(["tip", "law"])
     assert order == ["unfit", "tip", "law", "inspection"]

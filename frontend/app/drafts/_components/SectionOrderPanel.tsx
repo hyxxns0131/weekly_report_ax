@@ -2,7 +2,8 @@
 // B2-01 메일 섹션 순서 (KHW). 상자를 눌러 바로 끌면 따라오고, 놓으면 그 자리로 들어간다.
 // - 부적합 상자는 늘 맨 위 고정 (서버도 같은 규칙으로 고쳐 저장한다).
 // - 번호는 메일에 실제로 들어가는 섹션만 1, 2, 3… (내용이 없는 섹션은 "빠짐").
-// - [순서 저장] 뒤에는 부모(page.tsx)가 보고서를 다시 조립한다. 라이브러리 없이 pointer 이벤트로 끈다.
+// - [이번 주 빼기] (12/8 미팅): 부적합 말고는 내용이 있어도 이 주 메일(담당자용·고객사 모두)에서 뺄 수 있다.
+// - [순서 저장]은 저장만 한다. 보고서는 화면 아래 [보고서 재조립]으로 조립한다(12/9 KHW). 라이브러리 없이 pointer 이벤트로 끈다.
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { color } from "../../../components/ui/tokens";
@@ -11,7 +12,12 @@ import type { SectionId } from "../../../lib/types/b2";
 
 const TEXT = {
   title: "메일 섹션 순서",
-  help: "상자를 눌러 위아래로 끌면 순서가 바뀝니다. 부적합은 맨 위 고정이고, 번호는 메일에 들어가는 섹션만 순서대로 붙습니다.",
+  help: "상자를 눌러 위아래로 끌면 순서가 바뀝니다. 부적합은 맨 위 고정이고, 번호는 메일에 들어가는 섹션만 순서대로 붙습니다. 이번 주에 보내지 않을 섹션은 [이번 주 빼기]를 눌러 주세요(이 주에만, 담당자용·고객사 메일 모두).",
+  drop: "이번 주 빼기",
+  dropTitle: "이번 주 메일(담당자용·고객사 모두)에서 이 섹션을 뺍니다. 다음 주에는 다시 들어가요.",
+  emptyTitle: "내용이 없어 이미 메일에서 빠진 섹션이에요.",
+  undrop: "다시 넣기",
+  dropped: (n: number | undefined) => (n ? `이번 주 뺌 · ${n}건 있음` : "이번 주 뺌"),
   names: {
     unfit: "수입식품 부적합 내역",
     inspection: "통관단계 검사지시 안내",
@@ -26,9 +32,8 @@ const TEXT = {
   notBuilt: "[보고서 조립]을 누르면 어느 섹션이 메일에 들어가는지 보여요.",
   save: "순서 저장",
   reset: "기본 순서로",
-  changed: "순서가 바뀌었어요 · 저장 전",
-  done: "순서를 저장하고 보고서를 다시 조립했어요.",
-  savedNotBuilt: "순서는 저장했지만 보고서를 다시 조립하지 못했어요. 화면 위 오류를 확인한 뒤 [보고서 조립]을 다시 눌러 주세요.",
+  changed: "순서·빼기가 바뀌었어요 · 저장 전",
+  done: "저장했어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
   failed: "순서를 저장하지 못했어요",
   loadFailed: "저장된 순서를 불러오지 못했어요. 기본 순서로 보여 줍니다.",
 };
@@ -44,6 +49,9 @@ function normalize(order: SectionId[]): SectionId[] {
   return [FIXED, ...full.filter((id) => id !== FIXED)];
 }
 
+/** 뺄 수 있는 섹션만, 기본 순서대로 (서버 dropped_sections와 같은 규칙). */
+const cleanDropped = (d: SectionId[]): SectionId[] => DEFAULT_ORDER.filter((id) => id !== FIXED && d.includes(id));
+
 const same = (a: SectionId[], b: SectionId[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 type Drag = { id: SectionId; x: number; y: number; dx: number; dy: number; width: number; slot: number };
@@ -56,10 +64,12 @@ export function SectionOrderPanel({
 }: {
   runId: number;
   counts: Partial<Record<SectionId, number>> | null; // 보고서를 아직 조립하지 않았으면 null (모름)
-  onSaved: () => Promise<boolean>; // 보고서를 다시 조립했으면 true
+  onSaved: () => void; // 저장했다 (부모가 '바뀐 내용 있음'을 표시하고 건수를 다시 읽는다)
 }) {
   const [saved, setSaved] = useState<SectionId[]>(DEFAULT_ORDER);
   const [order, setOrder] = useState<SectionId[]>(DEFAULT_ORDER);
+  const [savedDropped, setSavedDropped] = useState<SectionId[]>([]);
+  const [dropped, setDropped] = useState<SectionId[]>([]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pressing, setPressing] = useState<SectionId | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -78,6 +88,9 @@ export function SectionOrderPanel({
         const o = normalize(r.order);
         setSaved(o);
         setOrder(o);
+        const d = cleanDropped(r.dropped ?? []);
+        setSavedDropped(d);
+        setDropped(d);
       })
       .catch(() => setNote(TEXT.loadFailed));
   }, [runId]);
@@ -155,11 +168,15 @@ export function SectionOrderPanel({
     setBusy(true);
     setNote(null);
     try {
-      const r = await setSectionOrder(runId, order);
+      const r = await setSectionOrder(runId, order, dropped);
       const o = normalize(r.order);
       setSaved(o);
       setOrder(o);
-      setNote((await onSaved()) ? TEXT.done : TEXT.savedNotBuilt);
+      const d = cleanDropped(r.dropped ?? []);
+      setSavedDropped(d);
+      setDropped(d);
+      onSaved();
+      setNote(TEXT.done);
     } catch (e) {
       setNote(`${TEXT.failed}: ${e instanceof Error ? e.message : ""}`);
     } finally {
@@ -167,12 +184,22 @@ export function SectionOrderPanel({
     }
   }
 
-  // 메일에 들어가는 섹션만 번호를 매긴다 (모르면 모두 들어가는 것으로 본다).
-  const inMail = (id: SectionId) => counts === null || counts[id] !== undefined;
+  function toggleDrop(id: SectionId) {
+    setDropped((d) => cleanDropped(d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
+    setNote(null);
+  }
+
+  const empty = (id: SectionId) => counts !== null && counts[id] === undefined;
+
+  // 메일에 들어가는 섹션만 번호를 매긴다 (뺀 섹션 제외, 건수를 모르면 들어가는 것으로 본다).
+  const inMail = (id: SectionId) => !dropped.includes(id) && (counts === null || counts[id] !== undefined);
   const numbers = new Map<SectionId, number>();
   order.filter(inMail).forEach((id, i) => numbers.set(id, i + 1));
 
   function chip(id: SectionId) {
+    if (dropped.includes(id)) {
+      return <span style={{ ...chipStyle, color: color.warning, borderColor: "#f3d19c", background: "#fff8eb" }}>{TEXT.dropped(counts?.[id])}</span>;
+    }
     if (counts === null) return null;
     const n = counts[id];
     if (n === undefined) return <span style={{ ...chipStyle, color: color.muted, background: "#f3f4f6" }}>{TEXT.out}</span>;
@@ -235,6 +262,19 @@ export function SectionOrderPanel({
           {fixed && <span style={{ ...chipStyle, color: color.primary, borderColor: "#c7dcf7", background: color.primarySoft }}>{TEXT.fixed}</span>}
           {chip(id)}
         </div>
+        {!fixed && (
+          <button
+            type="button"
+            // 내용이 없어 이미 빠진 섹션은 뺄 것이 없다 (뺀 상태면 [다시 넣기]는 눌린다)
+            disabled={busy || (empty(id) && !dropped.includes(id))}
+            title={dropped.includes(id) ? undefined : empty(id) ? TEXT.emptyTitle : TEXT.dropTitle}
+            onPointerDown={(e) => e.stopPropagation()} // 버튼을 눌러도 상자 끌기가 시작되지 않게
+            onClick={() => toggleDrop(id)}
+            style={{ fontSize: 12, padding: "3px 10px", alignSelf: "center", cursor: "pointer" }}
+          >
+            {dropped.includes(id) ? TEXT.undrop : TEXT.drop}
+          </button>
+        )}
       </div>
     );
   }
@@ -243,7 +283,7 @@ export function SectionOrderPanel({
   const rest = order.filter((id) => id !== FIXED && id !== drag?.id);
   const rows: (SectionId | "slot")[] = [...rest];
   if (drag) rows.splice(drag.slot, 0, "slot");
-  const changed = !same(order, saved);
+  const changed = !same(order, saved) || !same(dropped, savedDropped);
 
   return (
     <section style={{ border: `1px solid ${color.border}`, borderRadius: 12, padding: 16, marginBottom: 16, background: "#fff" }}>

@@ -20,7 +20,14 @@
 from typing import Any
 
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
-from app.b2_mail.report.service import ReportOut, compose, config, section_order, unfit_suffix
+from app.b2_mail.report.service import (
+    ReportOut,
+    compose,
+    config,
+    drop,
+    section_order,
+    unfit_suffix,
+)
 from app.core.schema import MailDraft, SelectedItem
 
 
@@ -91,6 +98,8 @@ def body(
         "law": section2_law.render(laws, again),
         "tip": section3_tip.render(out.report.section3_tip),
     }
+    # [이번 주 빼기]로 뺀 섹션은 담당자용처럼 고객사 메일에서도 뺀다 (12/8 미팅)
+    bodies = drop(bodies, out.section_dropped)
     if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
         bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
     order = out.section_order or section_order(None, rcfg)

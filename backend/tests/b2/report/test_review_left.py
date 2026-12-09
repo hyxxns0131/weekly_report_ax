@@ -77,13 +77,24 @@ def test_ready_blocks_only_on_409(
     run_id = _run(client, auth_headers)
     url = f"/api/b2/runs/{run_id}/report/ready"
     _review_left(monkeypatch)
-    assert client.get(url, headers=auth_headers).json() == {"blocked": True, "message": MSG}
+    assert client.get(url, headers=auth_headers).json() == {
+        "blocked": True,
+        "message": MSG,
+        "built": False,
+    }
 
     def down(path: str, token: str | None) -> Any:
         raise b2_input.B1Unavailable("b1 결과를 읽지 못했습니다 (500)")
 
     # b1이 꺼져 있으면 잠그지 않는다 (조립 때 오류 칸에 보여 줌)
     monkeypatch.setattr(b2_input, "_get", down)
-    assert client.get(url, headers=auth_headers).json() == {"blocked": False, "message": None}
+    assert client.get(url, headers=auth_headers).json() == {
+        "blocked": False,
+        "message": None,
+        "built": False,
+    }
     # 샘플은 늘 쓸 수 있다
     assert client.get(url + "?source=sample", headers=auth_headers).json()["blocked"] is False
+    # 한 번 조립하면 built=True (화면 버튼 이름이 [보고서 재조립]으로, 12/9 KHW)
+    client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=auth_headers)
+    assert client.get(url + "?source=sample", headers=auth_headers).json()["built"] is True

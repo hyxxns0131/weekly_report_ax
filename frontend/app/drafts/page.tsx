@@ -30,13 +30,18 @@ import { TipPanel } from "./_components/TipPanel";
 const TEXT = {
   title: "보고서·메일",
   report: "보고서 조립",
+  rebuild: "보고서 재조립",
+  buildHint: "섹션 순서·법령 재안내·오늘의 팁을 다 정한 뒤 눌러 주세요. 저장만 해서는 미리보기·메일에 들어가지 않아요.",
+  stale: "⚠ 바뀐 내용이 있어요 · [보고서 재조립]을 눌러야 미리보기·메일에 들어가요",
+  stalePreview: "아래 미리보기는 바뀌기 전 내용이에요.",
   drafts: "메일 초안 만들기",
   empty: "아직 초안이 없습니다. [메일 초안 만들기]를 눌러 주세요. 보고서를 다시 조립한 뒤 초안을 만듭니다.",
-  reportHint: "[보고서 조립]을 누르면 이번 주 보고서 미리보기가 나옵니다.",
-  draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 이미 고친 본문은 지우지 않습니다. 메일마다 고치고 [저장] → [승인] → [복사]해서 메일 프로그램에서 보내 주세요.",
+  reportHint: "위에서 다 정한 뒤 [보고서 조립]을 누르면 이번 주 보고서 미리보기가 나옵니다.",
+  draftHint: "[메일 초안 만들기]를 누르면 ① 보고서를 다시 조립해 그 내용으로 초안을 만듭니다. 내용이 바뀐 메일은 본문도 새 초안으로 바뀌어요(전에 고친 본문은 [수정 이력]에 남아요). 메일마다 고치고 [저장] → [승인] → [복사]해서 메일 프로그램에서 보내 주세요.",
   nextDraft: "다음: ② 메일 확인·승인 →",
   currentMail: "📧 지금 보는 메일:",
   unsaved: "본문에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
+  unsavedRegen: "⚠ 저장하지 않은 수정이 있어요!\n\n초안을 다시 만들면 이 수정은 사라져요(저장하지 않아 수정 이력에도 없어요).\n[취소]를 누르고 먼저 [저장]해 주세요. 그래도 다시 만들까요?",
   confirmed: "보고서 확정 (드라이브 보관함)",
   reportLink: "보관한 보고서 열기",
   // b1 결과가 409일 때 (자료 선별에 '검토 필요'가 남음, b1 #86). 문구 본문은 b1이 준 그대로 띄운다.
@@ -105,11 +110,15 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
   const [dirty, setDirty] = useState(false);
   // 자료 선별에 '검토 필요'가 남아 있으면 b1 문구 (있으면 보고서 조립·초안 만들기를 잠근다)
   const [blocked, setBlocked] = useState<string | null>(null);
+  // 이 주에 조립한 보고서가 있는지 (버튼 이름 [보고서 조립] / [보고서 재조립]), 조립 뒤 바뀐 내용이 있는지 (12/9 KHW)
+  const [built, setBuilt] = useState(false);
+  const [stale, setStale] = useState(false);
 
   const checkReady = useCallback(async () => {
     try {
       const r = await getReportReady(run.id);
       setBlocked(r.blocked ? r.message ?? "" : null);
+      setBuilt(r.built);
     } catch {
       setBlocked(null); // 확인을 못 하면 잠그지 않는다 (조립할 때 오류 칸에 보여 준다)
     }
@@ -119,13 +128,20 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     void checkReady();
   }, [checkReady]);
 
-  // [보고서 조립] 전에도 섹션별 건수를 받아 순서 상자에 "빠짐"을 보여 준다 (12/4 KHW). 보고서는 저장하지 않는다.
-  // 조립하면 그 결과(report.section_counts)를 쓴다. 못 받으면 null(모름)로 둔다.
+  // 섹션별 건수를 받아 순서 상자에 "빠짐"을 보여 준다 (12/4 KHW). 보고서는 저장하지 않는다.
+  // 화면을 열 때와 세 칸(순서·재안내·팁)을 저장할 때마다 다시 읽는다. 못 받으면 null(모름)로 둔다.
   const [preCounts, setPreCounts] = useState<Partial<Record<SectionId, number>> | null>(null);
+  const [countsTick, setCountsTick] = useState(0);
   useEffect(() => {
-    if (step !== "report" || report !== null || blocked !== null) return;
+    if (step !== "report" || blocked !== null) return;
     getSectionCounts(run.id).then((r) => setPreCounts(r.counts)).catch(() => setPreCounts(null));
-  }, [run.id, step, report, blocked]);
+  }, [run.id, step, blocked, countsTick]);
+
+  // 세 칸 중 하나를 저장했다: 보고서는 다시 조립하지 않고 '바뀐 내용 있음'만 표시한다 (12/9 KHW: 몰래 반영되면 헷갈림)
+  function changed() {
+    setStale(true);
+    setCountsTick((n) => n + 1);
+  }
 
   // 409(검토 필요 남음)면 오류 칸 대신 잠금 안내로 보여 준다. 아니면 오류 문구를 돌려준다.
   function failMessage(e: unknown): string | null {
@@ -195,20 +211,19 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     }
   }
 
-  // 보고서를 다시 조립하고 성공했는지 알려 준다 (실패하면 화면 위 오류 칸에도 띄운다).
-  async function rebuild(): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      setReport(await buildReport(run.id));
-      setBlocked(null);
-      return true;
-    } catch (e) {
-      setError(failMessage(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+  // [보고서 조립] / [보고서 재조립]: 화면 아래(세 칸 다음)에서 누른다
+  const assemble = () => act(async () => {
+    const r = await buildReport(run.id);
+    setReport(r);
+    setPreCounts(r.section_counts);
+    setBlocked(null);
+    setBuilt(true);
+    setStale(false);
+  });
+
+  // [메일 초안 만들기] 전: 저장 안 한 수정이 있으면 강하게 경고 (다시 만들면 본문이 새 초안으로 바뀔 수 있음)
+  function confirmRegen(): boolean {
+    return !dirty || window.confirm(TEXT.unsavedRegen);
   }
 
   const names = { ...savedNames, ...(report?.customer_names ?? {}) };
@@ -226,16 +241,12 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
   return (
     <>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-        {step === "report" && (
-          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => act(async () => {
-            setReport(await buildReport(run.id));
-            setBlocked(null);
-          })}>{TEXT.report}</button>
-        )}
         {step === "draft" && (
-          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => confirmLeave() && act(async () => {
+          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => confirmRegen() && act(async () => {
             setReport(await buildReport(run.id));
             setBlocked(null);
+            setBuilt(true);
+            setStale(false);
             const d = await makeDrafts(run.id);
             setDrafts(d);
             setSelected(d[0]?.id ?? null);
@@ -255,10 +266,22 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
       {step === "report" && (
         <>
           {/* 메일 섹션 순서 (끌어서 바꾸기) → 보고서에 넣을 글: 법령 재안내 → 오늘의 팁 */}
-          <SectionOrderPanel runId={run.id} counts={report ? report.section_counts : preCounts} onSaved={rebuild} />
+          <SectionOrderPanel runId={run.id} counts={preCounts} onSaved={changed} />
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
-            onSaved={rebuild} />
-          <TipPanel runId={run.id} onSaved={() => act(async () => setReport(await buildReport(run.id)))} />
+            onSaved={changed} />
+          <TipPanel runId={run.id} onSaved={changed} />
+          {/* 다 정한 뒤 조립 (12/9 KHW): 처음은 [보고서 조립], 이미 있으면 [보고서 재조립] */}
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "4px 0 14px" }}>
+            <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => void assemble()}>
+              {built || report ? TEXT.rebuild : TEXT.report}
+            </button>
+            {stale && (built || report) ? (
+              <span style={{ color: color.warning, fontWeight: 600, fontSize: 13 }}>{TEXT.stale}</span>
+            ) : (
+              <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.buildHint}</span>
+            )}
+          </div>
+          {report && stale && <p style={{ margin: "0 0 6px", color: color.warning, fontSize: 13 }}>{TEXT.stalePreview}</p>}
           {report ? <ReportPreview report={report} run={run} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
           <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />
         </>

@@ -2,7 +2,7 @@
 // B2-01 법령 섹션 법령 재안내 글 (KHW). 오늘의 팁(검역 정보 섹션) 칸과 같은 모양으로 보고서 위에 둔다.
 // - 새 개정이 없는 주: 법령 섹션에 재안내 글만 들어간다.
 // - 새 개정이 있는 주: 개정 목록 아래에 후순위로 붙는다 ("이전에 안내드린 개정 사항도 다시 안내드립니다").
-// - 저장·빼기 뒤에는 부모(page.tsx)가 보고서를 다시 조립한다.
+// - 저장·빼기는 저장만 한다. 보고서는 화면 아래 [보고서 조립]·[보고서 재조립]으로 조립한다 (12/9 KHW).
 // - [재안내할 법령 고르기]: 수집·선별 '이번 주 항목 확인하기'(LSH)의 기간 밖 법령 카드에서 [재안내 허용하기]를 누른 지난 개정을 고르면
 //   과거 메일 모양 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약)이 글상자에 들어간다 (b1 #96).
 //   원문 링크는 # 제목 글자에 걸린다: "# [「법령명」 …](주소)" (12/8 미팅, 따로 "출처:" 줄 없음).
@@ -24,10 +24,10 @@ const TEXT = {
   placeholder:
     "예)\n# [「○○ 고시」 일부개정 (제2026-00호 · 공포·고시 2026.00.00. · 시행 2026.00.00.)](https://…)\n1. 대상 제품: …\n2. 조건: …\n# 요약 : 기존에는 … 이번 개정으로 … 하셔야 합니다.",
   pick: "재안내할 법령 고르기",
-  // 고르기는 글상자에만 넣는다. 보고서에는 [보고서에 반영]을 눌러야 들어간다 (12/4 KHW: "이미 넣음"이 헷갈림)
-  pickedSaved: "(보고서에 반영됨)",
+  // 고르기는 글상자에만 넣는다. 보고서에는 [저장]을 눌러야 들어간다 (12/4 KHW: "이미 넣음"이 헷갈림)
+  pickedSaved: "(저장됨)",
   pickedDraft: "(글상자에 있음 · 반영 전)",
-  savedTag: "보고서에 반영됨",
+  savedTag: "저장됨",
   draftTag: "반영 전",
   noOptions:
     "고를 수 있는 법령이 없어요. 수집·선별 → '이번 주 항목 확인하기'에서 보고 기간 밖 법령 카드의 [재안내 허용하기]를 누르면 여기에 나와요. (이번 주 기간 안의 법령은 새 개정으로 이미 메일에 들어가서 재안내 대상이 아니에요.) 직접 써도 됩니다.",
@@ -43,22 +43,19 @@ const TEXT = {
   staleBadge: (n: number) => `허용 취소된 법령 ${n}건`,
   staleNote: "메일 초안을 이미 만들었다면, 빼고 난 뒤 초안을 다시 만들거나 초안에서도 직접 지워 주세요.",
   dropOne: "이 법령 글 빼기",
-  dropped: "그 법령 글을 빼고 보고서에 반영했어요.",
+  dropped: "그 법령 글을 빼고 저장했어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
   checkLeft: "글에 \"확인 필요\"가 남아 있어요. 1. 대상 제품·2. 조건 등을 원문을 보고 채워 주세요.",
   hasNewLaw: "이번 주는 새로 시행된 개정이 있어요. 재안내 글은 개정 목록 아래에 후순위로 붙어요.",
   // 제목 줄 안내 (12/8): 펼치기 전에도 이번 주에 재안내가 필요한지 보이게
   hintNoNew: (n: number) => (n ? `이번 주 새 개정 없음 · 재안내할 법령 ${n}건 고를 수 있어요` : "이번 주 새 개정 없음"),
   hintNew: "새 개정이 있어 접어 두었어요 · 펼쳐서 같이 넣을 수 있어요",
-  save: "보고서에 반영",
+  save: "저장",
   clear: "재안내 전체 빼기",
-  // [보고서에 반영]이 저장 뒤 보고서를 자동으로 다시 조립하므로 "들어가 있어요"로 쓴다.
-  saved: "저장됨 · 보고서 '주간 법령 개정 소식'에 들어가 있어요",
-  savedUnused: "저장됨 · 보고서 '주간 법령 개정 소식'의 새 개정 목록 아래에 들어가 있어요",
+  saved: "저장됨 · 보고서를 조립하면 '주간 법령 개정 소식'에 들어가요",
+  savedUnused: "저장됨 · 보고서를 조립하면 '주간 법령 개정 소식'의 새 개정 목록 아래에 들어가요",
   unsaved: "저장하지 않은 수정이 있습니다",
-  done: "저장하고 보고서를 다시 조립했어요.",
-  removed: "재안내 글을 뺐어요. 보고서를 다시 조립했어요.",
-  savedNotBuilt:
-    "저장은 했지만 보고서를 다시 조립하지 못했어요. 화면 위 오류를 확인한 뒤 [보고서 조립]을 다시 눌러 주세요.",
+  done: "저장했어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
+  removed: "재안내 글을 뺐어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
   failed: "저장하지 못했어요",
   loadFailed:
     "저장된 재안내 글을 불러오지 못했어요. 이미 저장한 글이 있을 수 있으니, 새로 쓰기 전에 화면을 새로 고쳐 주세요.",
@@ -71,7 +68,7 @@ export function ReannouncePanel({
 }: {
   runId: number;
   hasNewLaw: boolean | null; // 보고서를 아직 조립하지 않았으면 null (모름)
-  onSaved: () => Promise<boolean>; // 보고서를 다시 조립했으면 true
+  onSaved: () => void; // 저장했다 (부모가 '바뀐 내용 있음'을 표시한다)
 }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -115,7 +112,7 @@ export function ReannouncePanel({
   // 비교는 headKey로: 날짜 모양(#101 전 "2026-11-27")과 제목 링크(12/8 전 글에는 없음)를 맞춘다
   const hasHead = (body: string, line: string) => body.split("\n").some((l) => headKey(l) === headKey(line));
   const inText = (options ?? []).filter((o) => hasHead(text, head(o)));
-  // 보고서에 반영된(저장된) 글에도 있는지
+  // 저장된 글에도 있는지
   const isSaved = (o: ReannounceOption) => !!saved && hasHead(saved, head(o));
 
   // 허용 목록에 없는 법령 글(LSH가 [재안내 취소]를 눌렀거나 직접 쓴 글): 고르기 글 첫 줄 모양으로 알아본다.
@@ -123,11 +120,11 @@ export function ReannouncePanel({
   const heads = new Set((options ?? []).map((o) => headKey(head(o))));
   const stale = options ? text.split("\n").map((l) => l.trim()).filter((l) => isLawHead(l) && !heads.has(headKey(l))) : [];
 
-  // 그 법령 묶음(첫 줄 ~ 다음 법령 첫 줄 앞)만 지우고 바로 보고서에 반영한다 (버튼 한 번, 12/4 KHW)
+  // 그 법령 묶음(첫 줄 ~ 다음 법령 첫 줄 앞)만 지우고 바로 저장한다 (버튼 한 번, 12/4 KHW)
   async function dropOne(line: string) {
     const next = removeLawBlock(text, line);
     setText(next);
-    // 아직 보고서에 반영하지 않은 법령이면 글상자에서만 지운다 (다른 반영 전 수정까지 저장하지 않게)
+    // 아직 저장하지 않은 법령이면 글상자에서만 지운다 (다른 저장 전 수정까지 저장하지 않게)
     if (!saved || !hasHead(saved, line)) {
       setNote(null);
       return;
@@ -153,8 +150,8 @@ export function ReannouncePanel({
       setSaved(value);
       setLoadError(null);
       if (value === null) setText("");
-      const built = await onSaved();
-      setNote(!built ? TEXT.savedNotBuilt : value === null ? TEXT.removed : TEXT.done);
+      onSaved();
+      setNote(value === null ? TEXT.removed : TEXT.done);
     } catch (e) {
       setNote(`${TEXT.failed}: ${e instanceof Error ? e.message : ""}`);
     } finally {
@@ -222,7 +219,7 @@ export function ReannouncePanel({
                 onClick={() => setOpenArticles(openArticles === o.law_id ? null : o.law_id)}>
                 {!o.articles ? TEXT.noArticles : openArticles === o.law_id ? TEXT.hideArticles : TEXT.showArticles}
               </button>{" "}
-              {/* 여러 법령 중 하나만 뺄 때: 그 법령 글만 지우고 바로 보고서에 반영 (12/4 KHW) */}
+              {/* 여러 법령 중 하나만 뺄 때: 그 법령 글만 지우고 바로 저장 (12/4 KHW) */}
               <button type="button" disabled={busy} onClick={() => dropOne(head(o))}>{TEXT.dropOne}</button>
               {openArticles === o.law_id && o.articles && (
                 <div style={{ marginTop: 4 }}>
