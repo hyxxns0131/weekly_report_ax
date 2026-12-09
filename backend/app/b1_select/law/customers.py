@@ -23,7 +23,7 @@ from pathlib import Path
 from app.b1_select.classify.by_customer import label_from
 from app.b1_select.food_type.hierarchy import DEMO_LEVEL, ancestors
 from app.b1_select.law import notices, reannounce, targets
-from app.b1_select.match.customers import Customer, load_customers
+from app.b1_select.match.customers import Customer, live_ids, load_customers
 from app.b1_select.match.service import judge
 from app.b1_select.result import in_period
 from app.core.config import get_settings
@@ -118,6 +118,9 @@ def judge_law(law: LawChange, customers: list[Customer]) -> list[CustomerMatch]:
 def matches(run_id: int, law: LawChange, customers: list[Customer]) -> list[CustomerMatch]:
     """AI 후보 + 담당자 값(final_matched). 담당자가 넣은 고객사는 후보가 없어도 줄을 만든다."""
     staff = staff_values(run_id, law.id)
+    ids = live_ids(customers)
+    if ids is not None:  # 지운 고객사에 담당자가 정한 값은 뺀다 (12-09)
+        staff = {cid: v for cid, v in staff.items() if cid in ids}
     out: dict[str, CustomerMatch] = {m.customer_id: m for m in judge_law(law, customers)}
     for cid in staff:
         out.setdefault(

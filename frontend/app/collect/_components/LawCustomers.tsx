@@ -85,7 +85,8 @@ export function LawCustomers({
                 }}
               >
                 {m.customer_name}
-              </strong>{" "}
+              </strong>
+              {st !== "off" && m.products.length > 0 && <span style={{ color: color.muted }}>({m.products.join(", ")})</span>}{" "}
               <HelpTip lines={matchTipLines(m)} />{" "}
               <small style={{ color: fg, fontWeight: 700 }}>{st === "sure" ? TEXT.sure : st === "maybe" ? TEXT.maybe : TEXT.excluded}</small>
               {m.final_matched === true && !m.ai_matched && <small style={{ color: color.warning }}> · {TEXT.added}</small>}

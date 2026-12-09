@@ -7,6 +7,7 @@ import { type Column, Table } from "../../../components/ui/Table";
 import { HelpTip } from "./HelpTip";
 import { customerLabel } from "./customerLabel";
 import { usePaged } from "./customerSearch";
+import { unknownCountries } from "./KeywordTableEdit";
 import { color } from "../../../components/ui/tokens";
 import {
   addManualCustomer,
@@ -27,10 +28,12 @@ const TEXT = {
   mineGroup: "직접 등록한 고객사 (고르면 수정)",
   newName: "새 고객사 이름",
   addedTo: "계약 고객사에 추가",
-  tipWords: "🔑 키워드: 제품명·재질·식품유형·원료 무엇이든 넣으세요. 식품유형·재질이면 분류표 상하위까지 비교해 맞으면 '관련', 그 밖의 말은 제품명·본문에 글자 그대로 나오면 '검토 필요'로 연결합니다 (한 글자는 무시).",
-  tipMakers: "🏭 해외 제조사: 꼭 넣어 주세요. 같은 제조사 소식은 가장 확실한 근거라 바로 '관련'이 됩니다. 한 줄에 하나, Co., Ltd. 같은 꼬리는 빼고 비교합니다.",
-  tipMore: "주류(과실주, 위스키)처럼 묶어 쓰면 그 아래 유형까지 잡습니다. 여러 개는 쉼표·줄바꿈으로 나눕니다.",
-  pickHelp: "계약 고객사를 고르면 입력이 그 고객사에 더해집니다(고객사 카드는 그대로 하나). 목록에 없으면 새 고객사로 입력하세요.",
+  replaces: "원본 키워드 바꿈",
+  replacesHint: "드라이브 원본 키워드에 더하거나 뺀 고객사입니다. 판단 키워드 = (원본 − 제외) + 추가. 이 등록을 삭제하면 원본 키워드로 돌아갑니다.",
+  excludedNote: (t: string) => `판단에서 뺀 원본 키워드: ${t} · [전체 키워드] 탭 표에서 고칩니다`,
+  tipWords: "🔑 키워드: 제품명·식품유형·재질 등. 쉼표·줄바꿈으로 여러 개 (예: 주류(과실주, 위스키)). 원산지가 줄마다 다르면 '영국: 위스키'처럼 줄 앞에. 전체 키워드 탭의 표와 같은 내용이라 어느 쪽에서 고쳐도 같이 바뀝니다. 계약 고객사는 원본 키워드에 더할 것만 적고, 원본 키워드를 빼려면 [전체 키워드] 탭 표에서 그 줄을 지우세요.",
+  tipMakers: "🏭 해외 제조사: 선택. 넣으면 같은 제조사 소식을 바로 '관련'으로 잡아 더 정확해집니다.",
+  pickHelp: "고객사를 고르면 그 고객사에 더해지고, 없으면 새 고객사로 입력합니다.",
   domain: "분야",
   origins: "원산지 (선택, 비우면 전 국가)",
   makers: "해외 제조사",
@@ -44,7 +47,8 @@ const TEXT = {
   edit: "수정",
   remove: "삭제",
   confirmRemove: "이 고객사 등록을 삭제할까요?",
-  saved: "저장했습니다. 이번 주 판단에 반영하려면 수집·선별에서 분석을 다시 실행하세요.",
+  confirmRemoveBase: "이 등록을 삭제하면 더한 키워드·제외가 모두 지워지고 드라이브 원본 키워드로 돌아갑니다. 삭제할까요?",
+  saved: "✔ 저장했습니다. 이번 주 고객사 판단에 바로 반영됩니다.",
   need: "해외 제조사나 키워드를 하나 이상 입력해 주세요.",
   driveOk: (at: string | null) => `구글 드라이브에 저장됨${at ? ` (${at.replace("T", " ")})` : ""}`,
   pending: "이 PC에만 저장됨 · 드라이브 저장 대기",
@@ -66,6 +70,9 @@ type Form = { pick: string; name: string; domain: CustomerDomain | ""; origins: 
 const NEW = "__new__";
 const EDIT = "__edit__:"; // 드롭다운에서 직접 등록한 고객사를 고르면 그 등록을 고친다
 const EMPTY: Form = { pick: "", name: "", domain: "", origins: "", makers: "", words: "" };
+
+// 뺀 원본 키워드 한 줄 ("프랑스 과실주, 위스키")
+const kwList = (ks: Row["excluded"]) => ks.map((k) => (k.origin_country ? `${k.origin_country} ${k.food_type}` : k.food_type)).join(", ");
 
 function label(c: Row): string {
   return customerLabel(c);
@@ -110,6 +117,8 @@ export function ManualCustomers({
   const base = contracted.find((c) => c.customer_id === form.pick);
   const finalName = base ? base.display_name : form.pick === NEW ? form.name.trim() : "";
   const hasData = Boolean(form.words.trim() || list(form.makers).length);
+  const badOrigins = unknownCountries(error);
+  const editingRow = editing ? rows.find((r) => r.customer_id === editing) : undefined;
 
   const run = async (job: () => Promise<unknown>, done: string) => {
     setError(null);
@@ -158,7 +167,17 @@ export function ManualCustomers({
     {
       key: "name",
       header: TEXT.name,
-      render: (r) => (r.base_id ? <>{r.display_name} <small style={{ color: color.muted }}>({TEXT.addedTo})</small></> : r.display_name),
+      render: (r) =>
+        r.base_id ? (
+          <>
+            {r.display_name}{" "}
+            <small style={{ color: r.keywords_edited ? color.warning : color.muted }} title={r.keywords_edited ? TEXT.replacesHint : undefined}>
+              ({r.keywords_edited ? TEXT.replaces : TEXT.addedTo})
+            </small>
+          </>
+        ) : (
+          r.display_name
+        ),
     },
     { key: "d", header: TEXT.domain, render: (r) => domainLabel(r.domain) },
     { key: "w", header: TEXT.words, render: (r) => <span style={{ whiteSpace: "pre-wrap" }}>{keywordText(r)}</span> },
@@ -171,7 +190,7 @@ export function ManualCustomers({
           <button type="button" onClick={() => startEdit(r)}>{TEXT.edit}</button>{" "}
           <button
             type="button"
-            onClick={() => { if (window.confirm(TEXT.confirmRemove)) void run(() => deleteManualCustomer(r.customer_id), TEXT.saved); }}
+            onClick={() => { if (window.confirm(r.keywords_edited ? TEXT.confirmRemoveBase : TEXT.confirmRemove)) void run(() => deleteManualCustomer(r.customer_id), TEXT.saved); }}
           >
             {TEXT.remove}
           </button>
@@ -197,7 +216,7 @@ export function ManualCustomers({
       {!bare && <h2 style={{ fontSize: 17 }}>{TEXT.title}</h2>}
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <small style={{ color: color.muted }}>입력 방법</small>
-        <HelpTip lines={[TEXT.tipWords, TEXT.tipMakers, TEXT.pickHelp, TEXT.tipMore]} />
+        <HelpTip lines={[TEXT.tipWords, TEXT.tipMakers, TEXT.pickHelp]} />
       </div>
       <StoreLine store={store} onRetry={() => void syncManualCustomers().then(setStore).then(onChange).catch((e: unknown) => setError(e instanceof Error ? e.message : "오류"))} />
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap", margin: "8px 0" }}>
@@ -209,7 +228,10 @@ export function ManualCustomers({
             onChange={(e) => {
               const v = e.target.value;
               const mine = v.startsWith(EDIT) ? rows.find((r) => r.customer_id === v.slice(EDIT.length)) : undefined;
+              // 계약 고객사에 덧붙인 등록이 이미 있으면 새로 만들지 않고 그 등록을 고친다 (표와 같은 내용)
+              const added = rows.find((r) => r.base_id === v);
               if (mine) startEdit(mine);
+              else if (added) startEdit(added);
               else set("pick")(v);
             }}
             style={{ width: 260 }}
@@ -260,7 +282,17 @@ export function ManualCustomers({
                     {DOMAINS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
                   </select>
                 </label>
-                {field(TEXT.origins, "origins", "예) 중국, 태국")}
+                <label>
+                  {TEXT.origins}
+                  <br />
+                  <input
+                    value={form.origins}
+                    onChange={(e) => set("origins")(e.target.value)}
+                    placeholder="예) 중국, 태국 (모든 키워드에 붙음)"
+                    aria-invalid={badOrigins.length > 0}
+                    style={{ width: 260, ...(badOrigins.length ? { borderColor: color.danger, outlineColor: color.danger } : {}) }}
+                  />
+                </label>
               </>
             )}
             <div style={{ alignSelf: "flex-end" }}>
@@ -273,7 +305,10 @@ export function ManualCustomers({
           </>
         )}
       </div>
-      {error && <p style={{ color: color.danger }}>{error}</p>}
+      {editingRow && editingRow.excluded.length > 0 && (
+        <p style={{ color: color.muted, margin: "4px 0" }}>{TEXT.excludedNote(kwList(editingRow.excluded))}</p>
+      )}
+      {error && <p role="alert" style={{ color: color.danger, fontWeight: 700 }}>✖ {error}</p>}
       {msg && !error && <p style={{ color: color.muted }}>{msg}</p>}
       {rows.length > 0 && (
         <>

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
-from app.b1_select.match.customers import load_customers
+from app.b1_select.match.customers import load_customers, load_error
 from app.b1_select.match.service import clear_item, match_item
 from app.core.schema import Label
 from app.core.storage import local_db, repo
@@ -34,7 +34,16 @@ def _effective(item_id: str) -> Label | None:
     return (sel.final_label or sel.ai_label) if sel else None
 
 
+def stop_if_no_customers() -> None:
+    """고객사 목록(드라이브)을 못 읽으면 판단하지 않는다 (12-09). 빈 목록으로 판단하면 계약
+    고객사 판단이 지워지고 항목이 무관으로 바뀌어 메일에서 조용히 빠진다."""
+    why = load_error()
+    if why:
+        raise HTTPException(status_code=503, detail=why)
+
+
 def analyze(run_id: int) -> AnalyzeResult:
+    stop_if_no_customers()
     customers = load_customers()
     counts = {Label.relevant: 0, Label.review_needed: 0, Label.irrelevant: 0}
     raws = repo.list_raw(run_id)
@@ -87,15 +96,24 @@ def rejudge(run_id: int) -> RejudgeResult:
     △ 후보를 ✔로 확정하는 일(confirm_candidates)은 여기서 하지 않는다. 담당자가 [관련으로]를
     누를 때만 한다(12-09 KHW 리뷰: 나중에 생긴 후보가 담당자 손을 거치지 않고 메일에 들어가므로).
     """
+    stop_if_no_customers()
     customers = load_customers()
     checked = changed = 0
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if sel is None or sel.ai_category not in TARGET:
+        if sel is None or sel.final_label == Label.irrelevant:
             continue
-        if MARK not in sel.ai_reason and sel.ai_label != Label.relevant:
-            continue  # 수집 규칙이 검토 필요·무관으로 본 항목
-        if sel.final_label == Label.irrelevant:
+        if sel.ai_category not in TARGET or (
+            MARK not in sel.ai_reason and sel.ai_label != Label.relevant
+        ):
+            # 식약처 공지·정책 소식, 수집 규칙이 검토 필요로 본 항목 (12-09 사용자 요청):
+            # 라벨은 그대로 두고 고객사 후보만 지금 키워드로 다시 찾는다.
+            # [분석]을 다시 안 눌러도 된다.
+            if (sel.final_label or sel.ai_label) != Label.irrelevant:
+                if repo.get_extracted(raw.id) is None:
+                    extract_item(raw)
+                match_item(raw.id, customers)
+                checked += 1
             continue
         before = sel.ai_label
         if repo.get_extracted(raw.id) is None:

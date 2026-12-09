@@ -16,6 +16,7 @@ import time
 from pydantic import BaseModel, Field
 
 from app.core.config import REPO_ROOT, get_settings
+from app.core.schema import CustomerMatch
 
 CUSTOMERS_DIR = REPO_ROOT / "backend" / "config" / "b1" / "customers"
 FOLDER_ENV = "DRIVE_CUSTOMERS_FOLDER_ID"
@@ -44,6 +45,12 @@ class Customer(BaseModel):
     food_types: list[str] = Field(default_factory=list)  # 입력한 식품유형 원문
     origins: list[str] = Field(default_factory=list)  # 입력한 원산지 원문 (비면 전 국가)
     words: list[str] = Field(default_factory=list)  # 그 밖의 키워드
+    # 12-09 계약 고객사: 원본(드라이브) 키워드에 담당자가 더하거나 뺀 것 (match/manual_customers.py)
+    keywords_edited: bool = False  # 추가·제외가 하나라도 있음
+    added: list[Keyword] = Field(default_factory=list)  # 담당자가 더한 키워드
+    excluded: list[Keyword] = Field(default_factory=list)  # 판단에서 뺀 원본 키워드
+    new_base: list[Keyword] = Field(default_factory=list)  # 담당자가 확인 전인 원본 새 키워드
+    seen_base: list[Keyword] | None = None  # 덧붙인 등록에서만: 마지막으로 본 원본 키워드
 
 
 class CustomerSource(BaseModel):
@@ -89,23 +96,130 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-def load_customers() -> list[Customer]:
-    from app.b1_select.match import manual_customers, persona
+LOAD_FAIL = "고객사 목록(구글 드라이브)을 읽지 못해"
 
+
+def load_error() -> str:
+    """드라이브 고객사 목록을 못 읽었으면(또는 한 곳도 없으면) 그 이유, 읽었으면 "".
+
+    12-09: 못 읽은 채 다시 판단하면 계약 고객사가 없는 것으로 보고 AI 판단을 지워, 항목이
+    무관으로 바뀌어 메일에서 조용히 빠진다. 이때는 판단·결과 내보내기를 멈춘다
+    (match/service.match_item, pipeline.rejudge·analyze, result.get_result).
+    샘플(드라이브 폴더 없음)일 때는 늘 "".
+    """
     fid = folder_id()
-    base = _from_drive(fid)[0] if fid else load_samples()
-    out = [c.model_copy(deep=True) for c in base]
-    by_id = {c.customer_id: c for c in out}
-    for m in manual_customers.load():
-        b = by_id.get(m.base_id or "")
-        if not b:
-            out.append(m)  # 새 화주, 또는 계약 고객사를 지금 못 읽음 → 따로 둔다
-            continue
-        b.keywords += [k for k in m.keywords if k not in b.keywords]
+    if not fid:
+        return ""
+    customers, message = _from_drive(fid)
+    if customers:
+        return ""
+    why = message or "드라이브 고객사 폴더에 고객사가 한 곳도 없습니다."
+    return (
+        f"{LOAD_FAIL} 고객사 판단을 멈췄습니다. "
+        f"연결 설정에서 구글 드라이브를 확인한 뒤 새로 고쳐 주세요. ({why})"
+    )
+
+
+def live_ids(customers: list[Customer] | None = None) -> set[str] | None:
+    """지금 있는 고객사 ID. 목록을 못 읽었으면 None(= 거르지 않음, 있던 판단을 숨기지 않는다)."""
+    if load_error():
+        return None
+    return {c.customer_id for c in (customers if customers is not None else load_customers())}
+
+
+def known[CM: CustomerMatch](
+    matches: list[CM], customers: list[Customer] | None = None
+) -> list[CM]:
+    """지운 고객사(직접 등록 삭제·드라이브에서 빠짐)의 판단은 뺀다 (12-09).
+
+    담당자가 ✔로 정한 판단(final_matched=True)은 다시 판단해도 지우지 않으므로, 고객사를 지워도
+    DB에 남는다. 그대로 두면 메일 탭이 이름 없는 'M003' 앞으로 메일을 만든다.
+    DB에서 지우지는 않는다(되살리면 다시 보인다)."""
+    ids = live_ids(customers)
+    return matches if ids is None else [m for m in matches if m.customer_id in ids]
+
+
+def _base() -> list[Customer]:
+    fid = folder_id()
+    return _from_drive(fid)[0] if fid else load_samples()
+
+
+def originals() -> dict[str, list[Keyword]]:
+    """계약 고객사(드라이브·샘플) ID → 원본 키워드 (담당자 추가·제외 전)."""
+    return {c.customer_id: list(c.keywords) for c in _base()}
+
+
+def typed_words(customer: Customer, found: list[str]) -> list[str]:
+    """판단에 쓴 단어(표준 식품유형·제조사·HS) → 고객사에 입력된 글자 그대로 (12-09 사용자 요청).
+
+    화면 'A사(와인)'처럼 담당자가 "이 회사 키워드가 이거였지" 하고 바로 알아보게 한다.
+    직접 등록은 입력 단어(words), 드라이브·샘플은 키워드 칸 글자를 쓴다.
+    표준 이름이 같은 단어는 하나만.
+    """
+    from app.b1_select.food_type.normalize import normalize_food_type
+
+    def norm(w: str) -> str:
+        return normalize_food_type(w) or w
+
+    want = {w for w in found if w}
+    want_n = {norm(w) for w in want}
+    pool = [
+        *customer.words,
+        *(k.group for k in customer.keywords if k.group),
+        *(k.food_type for k in customer.keywords),
+    ]
+    out: list[str] = []
+    seen: set[str] = set()
+    for t in pool:
+        if t and norm(t) not in seen and (t in want or norm(t) in want_n):
+            seen.add(norm(t))
+            out.append(t)
+    out += [x for x in [*customer.makers, *customer.hs_codes] if x in want and x not in out]
+    return out
+
+
+def same_keyword(a: Keyword, b: Keyword) -> bool:
+    """같은 키워드인가. 식품유형은 표준 이름으로 비교한다 (원본 "와인" = 제외 칸 "과실주")."""
+    from app.b1_select.food_type.normalize import normalize_food_type
+
+    if a.origin_country != b.origin_country:
+        return False
+    return a.food_type == b.food_type or normalize_food_type(a.food_type) == normalize_food_type(
+        b.food_type
+    )
+
+
+def _merge(b: Customer, regs: list[Customer]) -> None:
+    """원본 b에 덧붙인 등록들을 합친다: 판단 키워드 = (원본 − 제외) + 추가 (12-09)."""
+    orig = list(b.keywords)
+    b.excluded = [e for m in regs for e in m.excluded]
+    b.keywords = [k for k in orig if not any(same_keyword(k, e) for e in b.excluded)]
+    for m in regs:
+        b.added += [k for k in m.keywords if not any(same_keyword(k, a) for a in b.added)]
         b.makers += [x for x in m.makers if x not in b.makers]
         b.words += [x for x in m.words if x not in b.words]
         b.products = "\n".join(x for x in (b.products, m.products) if x)
         b.domain = b.domain or m.domain
+    b.keywords += [k for k in b.added if not any(same_keyword(k, x) for x in b.keywords)]
+    b.keywords_edited = bool(b.added or b.excluded)
+    seen = [s for m in regs if m.seen_base is not None for s in m.seen_base]
+    if any(m.seen_base is not None for m in regs):  # 새 원본 키워드는 판단에 쓰고 알리기만 (A)
+        b.new_base = [o for o in orig if not any(same_keyword(o, s) for s in seen)]
+
+
+def load_customers() -> list[Customer]:
+    from app.b1_select.match import manual_customers, persona
+
+    out = [c.model_copy(deep=True) for c in _base()]
+    by_id = {c.customer_id: c for c in out}
+    regs: dict[str, list[Customer]] = {}
+    for m in manual_customers.load():
+        if (m.base_id or "") in by_id:
+            regs.setdefault(m.base_id or "", []).append(m)
+        else:
+            out.append(m)  # 새 화주, 또는 계약 고객사를 지금 못 읽음 → 따로 둔다
+    for bid, ms in regs.items():
+        _merge(by_id[bid], ms)
     for c in out:
         c.persona = c.persona or persona.describe(c)
     return out

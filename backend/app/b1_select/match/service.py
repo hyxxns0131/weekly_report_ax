@@ -12,8 +12,9 @@ config/b1/match.json의 disabled_rules로 maker·hs_code를 끌 수 있다.
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
-from app.b1_select.match.customers import Customer, load_customers
+from app.b1_select.match.customers import Customer, load_customers, load_error
 from app.b1_select.match.rules import (
     food_type_only,
     food_type_parent,
@@ -23,7 +24,7 @@ from app.b1_select.match.rules import (
     origin_food_type,
     product,
 )
-from app.core.config import REPO_ROOT
+from app.core.config import REPO_ROOT, get_settings
 from app.core.schema import Category, Confidence, CustomerMatch, ExtractedInfo
 from app.core.storage import repo
 
@@ -82,6 +83,8 @@ def judge(
 
 
 def match_item(item_id: str, customers: list[Customer] | None = None) -> None:
+    if load_error():
+        return  # 고객사 목록을 못 읽으면 있던 판단을 지우지 않는다 (12-09)
     repo.delete_ai_matches(item_id)
     info = repo.get_extracted(item_id)
     if info is None:
@@ -108,10 +111,66 @@ def confirm_candidates(item_id: str) -> int:
     담당자가 이미 정한 고객사(final_matched)는 건드리지 않는다 (AGENTS.md 0-5).
     확정한 수를 돌려준다.
     """
-    n = 0
+    done: list[str] = []
     for m in repo.list_matches_for_item(item_id):
         if m.final_matched is None and m.ai_matched and m.confidence != Confidence.high:
             m.final_matched = True
             repo.save_match(m)
+            done.append(m.customer_id)
+    if done:
+        auto = _auto_load()
+        auto[item_id] = sorted({*auto.get(item_id, []), *done})
+        _auto_save(auto)
+    return len(done)
+
+
+def _auto_file() -> Path:
+    return get_settings().data_dir / "b1_auto_confirmed.json"
+
+
+def _auto_load() -> dict[str, list[str]]:
+    """[관련으로]가 자동으로 ✔한 고객사 {항목 id: [고객사 id]}.
+    DB 칸을 늘리지 않으려고 data/에 둔다(DB는 PM만)."""
+    try:
+        raw = json.loads(_auto_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _auto_save(data: dict[str, list[str]]) -> None:
+    f = _auto_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def undo_confirmed(item_id: str) -> int:
+    """[관련으로]를 되돌리면(검토 필요·무관으로) 그때 자동으로 ✔한 고객사를 △로 돌린다 (12-09).
+
+    담당자가 그 뒤 고객사 줄에서 직접 [✔ 확정]·[제외]한 것은 자기 결정이라 건드리지 않는다
+    (forget_auto). 돌린 수를 돌려준다."""
+    auto = _auto_load()
+    ids = set(auto.pop(item_id, []))
+    if not ids:
+        return 0
+    n = 0
+    for m in repo.list_matches_for_item(item_id):
+        if m.customer_id in ids and m.final_matched is True:
+            m.final_matched = None
+            repo.save_match(m)
             n += 1
+    _auto_save(auto)
     return n
+
+
+def forget_auto(item_id: str, customer_id: str) -> None:
+    """담당자가 고객사 줄을 직접 정하면 자동 확정 기록에서 뺀다."""
+    auto = _auto_load()
+    left = [c for c in auto.get(item_id, []) if c != customer_id]
+    if left == auto.get(item_id, []):
+        return
+    if left:
+        auto[item_id] = left
+    else:
+        auto.pop(item_id, None)
+    _auto_save(auto)

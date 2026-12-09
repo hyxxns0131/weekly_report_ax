@@ -394,6 +394,7 @@ export default function CollectPage() {
   const [summaries, setSummaries] = useState<Record<string, AiSummary>>({});
   const [summarizing, setSummarizing] = useState(false);
   const [popup, setPopup] = useState<"customers" | "review" | null>(null);
+  const [judgeErr, setJudgeErr] = useState(""); // 고객사 목록을 못 읽어 다시 판단을 멈춤 (12-09)
   const closePopup = useCallback(() => setPopup(null), []);
 
   // 법령·공문 AI 요약: 저장된 것 먼저 보이고, 없는 것만 뒤에서 만든다(시간 걸림)
@@ -425,7 +426,8 @@ export default function CollectPage() {
       if (!r) return;
       // 분석을 다시 누르지 않아도 지금 고객사 설정·판단 규칙으로 다시 판단 (LLM 분류는 다시 안 함)
       setView({ kind: "loading" });
-      await rejudge(r.id).catch(() => undefined);
+      setJudgeErr("");
+      await rejudge(r.id).catch((e: unknown) => setJudgeErr(errorText(e)));
       const saved = await loadSaved(r);
       if (!alive) return;
       if (!saved) {
@@ -477,10 +479,15 @@ export default function CollectPage() {
   async function customersChanged(): Promise<void> {
     setCustomers(await getCustomers().catch(() => customers));
     if (!run || view.kind !== "ok") return;
-    const res = await rejudge(run.id).catch(() => null);
+    let why = "";
+    const res = await rejudge(run.id).catch((e: unknown) => {
+      why = errorText(e);
+      return null;
+    });
+    setJudgeErr(why);
     await refreshBoard();
     // 12-09: 고객사 설정 저장 → 이번 주 판단을 바로 다시 했다는 것을 확실히 알린다
-    showToast(res ? TEXT.rejudged(res.changed) : TEXT.rejudgeFailed);
+    showToast(res ? TEXT.rejudged(res.changed) : why || TEXT.rejudgeFailed);
   }
 
   const ready = view.kind === "ok";
@@ -499,6 +506,11 @@ export default function CollectPage() {
           {TEXT.customerKeywords}
         </Link>
       </div>
+      {judgeErr && (
+        <p role="alert" style={{ color: color.danger, border: `1px solid ${color.danger}`, borderRadius: 8, padding: space.sm, margin: `0 0 ${space.md}px`, fontWeight: 700 }}>
+          ✖ {judgeErr}
+        </p>
+      )}
       <Suspense fallback={null}>
         <CustomerPopupGate onChanged={() => void customersChanged()} />
       </Suspense>

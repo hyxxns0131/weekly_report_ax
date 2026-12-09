@@ -3,8 +3,10 @@
 수집 규칙(keyword_rules)은 "수입식품 보고 대상인가"만 본다. 정보마루 부적합은 모두 대상이라
 그대로 두면 전부 "관련"이 되어 메일 탭에 필요 없는 건이 넘어간다. 그래서 대상으로 본 부적합·
 검사지시는 고객사 판단 결과로 AI 라벨을 다시 정한다.
-- 확정 고객사(담당자 추가, 또는 손대지 않은 신뢰도 높음)가 있으면 → 관련
-- 신뢰도 중간 후보(상위 분류·식품유형만·원산지 다름·담당자 키워드)만 있으면 → 검토 필요
+- 신뢰도 중간 후보(△: 상위 분류·식품유형만·원산지 다름·담당자 키워드)가 하나라도 있으면 → 검토 필요
+  (12-09 사용자 결정: A사가 ✔여도 B사가 △면 카드 전체가 검토 필요. 담당자가 B사를 관련·무관으로
+  정해야 A사·B사 모두 메일로 간다. 그 전에는 A사 메일에도 넣지 않는다)
+- △가 없고 확정 고객사(담당자 추가, 또는 손대지 않은 신뢰도 높음)가 있으면 → 관련
 - 고객사가 없으면 → 무관
 수집 규칙이 이미 검토 필요·무관으로 본 항목, 법령·정책 소식은 바꾸지 않는다.
 담당자가 고친 final_label은 건드리지 않는다 (AGENTS.md 0-5). 메일 탭은 최종 라벨이 관련인
@@ -30,12 +32,18 @@ def _sure(m: CustomerMatch) -> bool:
 
 def label_from(matches: list[CustomerMatch]) -> tuple[Label, str]:
     sure = [m for m in matches if _sure(m)]
-    maybe = [m for m in matches if _matched(m) and not _sure(m)]
+    maybe = pending(matches)
+    if maybe:
+        tail = f" (관련 {len(sure)}곳)" if sure else ""
+        return Label.review_needed, f"검토 필요 후보 {len(maybe)}곳{tail}"
     if sure:
         return Label.relevant, f"관련 고객사 {len(sure)}곳"
-    if maybe:
-        return Label.review_needed, f"검토 필요 후보 {len(maybe)}곳"
     return Label.irrelevant, "관련 고객사 없음"
+
+
+def pending(matches: list[CustomerMatch]) -> list[CustomerMatch]:
+    """담당자가 아직 관련·무관을 정하지 않은 △ 고객사."""
+    return [m for m in matches if _matched(m) and not _sure(m)]
 
 
 def relabel(item_id: str) -> Label | None:
@@ -46,7 +54,9 @@ def relabel(item_id: str) -> Label | None:
     base = sel.ai_reason.split(MARK)[0]
     if MARK not in sel.ai_reason and sel.ai_label != Label.relevant:
         return None  # 수집 규칙이 검토 필요·무관으로 본 항목은 그대로
-    label, why = label_from(repo.list_matches_for_item(item_id))
+    from app.b1_select.match.customers import known  # 지운 고객사는 빼고 (12-09)
+
+    label, why = label_from(known(repo.list_matches_for_item(item_id)))
     sel.ai_label = label
     sel.ai_reason = f"{base}{MARK}{why}"
     repo.save_selection(sel, prompt_version="keyword_rules+customer")

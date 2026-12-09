@@ -1,9 +1,12 @@
 """B1-15 출처·고객사 키워드 설정 엔드포인트."""
 
+from collections.abc import Callable
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from app.b1_select.match import manual_customers
-from app.b1_select.match.customers import Customer, CustomerSource
+from app.b1_select.match.customers import Customer, CustomerSource, Keyword
 from app.b1_select.match.customers import status as customer_status
 from app.b1_select.match.manual_customers import ManualError, ManualInput, StoreStatus
 from app.b1_select.settings import customers, sources
@@ -77,6 +80,52 @@ def update_manual_customer(customer_id: str, body: ManualInput) -> Customer:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except KeyError as e:
         raise HTTPException(status_code=404, detail="입력한 화주를 찾을 수 없습니다.") from e
+
+
+class KeywordTable(BaseModel):
+    keywords: list[Keyword]
+
+
+def _customer(customer_id: str) -> Customer:
+    found = next((c for c in customers.load() if c.customer_id == customer_id), None)
+    if found is None:
+        raise HTTPException(status_code=404, detail="고객사를 찾을 수 없습니다.")
+    return found
+
+
+def _after(job: Callable[[], None], customer_id: str) -> Customer:
+    try:
+        job()
+    except ManualError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=400, detail="계약 고객사가 아닙니다.") from e
+    return _customer(customer_id)
+
+
+@router.put("/customers/{customer_id}/keywords", response_model=Customer)
+def put_customer_keywords(customer_id: str, body: KeywordTable) -> Customer:
+    """전체 키워드 탭 [수정] (12-09): 고객사 키워드·원산지 표를 저장한다.
+    보고서용 고객사 등록으로 저장한다 → 등록/수정 탭과 같은 내용 (쌍방향).
+    계약 고객사는 원본에 대한 추가·제외만 기록하고 드라이브 원본은 그대로 둔다."""
+    name = _customer(customer_id).display_name
+    return _after(
+        lambda: manual_customers.set_keywords(customer_id, body.keywords, name), customer_id
+    )
+
+
+@router.post("/customers/{customer_id}/keywords/ack", response_model=Customer)
+def ack_base_keywords(customer_id: str, body: KeywordTable) -> Customer:
+    """ "원본에 새 키워드" 알림 (12-09): [확인]은 빈 목록, [제외하기]는 뺄 새 키워드."""
+    name = _customer(customer_id).display_name
+    return _after(lambda: manual_customers.ack_base(customer_id, body.keywords, name), customer_id)
+
+
+@router.delete("/customers/{customer_id}/keywords", response_model=Customer)
+def reset_customer_keywords(customer_id: str) -> Customer:
+    """[원본으로 되돌리기] (12-09): 계약 고객사의 키워드 추가·제외를 모두 지운다."""
+    _customer(customer_id)
+    return _after(lambda: manual_customers.reset_base(customer_id), customer_id)
 
 
 @router.delete("/customers/manual/{customer_id}", status_code=204)

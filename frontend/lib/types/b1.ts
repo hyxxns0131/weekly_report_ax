@@ -44,6 +44,7 @@ export interface MatchRow extends CustomerMatch {
   customer_name: string;
   item_title: string;
   item_url: string | null;
+  keywords: string[]; // 걸린 고객사 키워드, 입력된 글자 그대로 (12-09, 화면 'A사(와인)')
 }
 
 /** 법령 카드의 관련 고객사 (12-07, backend law/router.py LawMatchRow). item_id = 법령 id */
@@ -84,6 +85,11 @@ export interface CustomerSetting {
   food_types: string[];
   origins: string[]; // 비면 전 국가
   words: string[]; // 그 밖의 키워드
+  // 12-09 계약 고객사: 판단 키워드 = (원본 − excluded) + added
+  keywords_edited: boolean; // 원본 키워드에 더하거나 뺀 것이 있음
+  added: CustomerSetting["keywords"]; // 담당자가 더한 키워드
+  excluded: CustomerSetting["keywords"]; // 판단에서 뺀 원본 키워드
+  new_base: CustomerSetting["keywords"]; // 원본에 새로 생겨 담당자 확인 전인 키워드 (판단에는 이미 씀)
 }
 
 export type CustomerDomain = "food" | "agri" | "additive" | "container";
@@ -97,6 +103,7 @@ export interface ManualCustomerInput {
   origins: string[];
   makers: string[]; // 해외 제조사
   words: string[];
+  excluded?: string; // 12-09 계약 고객사만: 뺄 원본 키워드 (줄마다 "프랑스: 과실주")
 }
 
 /** 보고서용 고객사 등록 저장 상태 (드라이브 기준, 이 PC 사본) */
