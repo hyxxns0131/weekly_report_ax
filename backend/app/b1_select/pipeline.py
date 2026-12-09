@@ -14,7 +14,7 @@ from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
 from app.b1_select.match.customers import load_customers
-from app.b1_select.match.service import clear_item, match_item
+from app.b1_select.match.service import clear_item, confirm_candidates, match_item
 from app.core.schema import Label
 from app.core.storage import local_db, repo
 
@@ -89,6 +89,8 @@ def rejudge(run_id: int) -> RejudgeResult:
     checked = changed = 0
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
+        if sel is not None and sel.final_label == Label.relevant:
+            confirm_candidates(raw.id)  # 12-09 전에 관련으로 정한 항목의 △ 고객사도 확정
         if sel is None or sel.ai_category not in TARGET:
             continue
         if MARK not in sel.ai_reason and sel.ai_label != Label.relevant:
