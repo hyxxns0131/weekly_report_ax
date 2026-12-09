@@ -99,7 +99,7 @@ def test_image_needs_ack(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_pdf_with_customer_name_sent_as_masked_text(monkeypatch: pytest.MonkeyPatch) -> None:
     """PDF 글자에 고객사 이름이 있으면 원본은 보내지 않고, 이름을 가린 글로만 보낸다."""
-    monkeypatch.setattr(upload, "pdf_text", lambda raw: "회수 대상 수입업체: B사 / 기준 3mg")
+    monkeypatch.setattr(upload, "pdf_pages", lambda raw: ["회수 대상 수입업체: B사 / 기준 3mg"])
     calls = _fake(monkeypatch)
     pdf = _file("recall.pdf", mime="application/pdf")
     prep = upload.prepare(SummarizeIn(files=[pdf]), NAMES)
@@ -113,11 +113,11 @@ def test_pdf_with_customer_name_sent_as_masked_text(monkeypatch: pytest.MonkeyPa
 
 def test_pdf_text_checked_scan_needs_ack(monkeypatch: pytest.MonkeyPatch) -> None:
     """글자 있는 PDF는 검사만 하고 원본을 보낸다. 글자 없는 스캔 PDF는 체크가 필요하다."""
-    monkeypatch.setattr(upload, "pdf_text", lambda raw: "기준 20mg/kg 이하")
+    monkeypatch.setattr(upload, "pdf_pages", lambda raw: ["기준 20mg/kg 이하"])
     prep = upload.prepare(SummarizeIn(files=[_file("a.pdf", mime="application/pdf")]), NAMES)
     assert prep.unchecked == [] and prep.texts == ["기준 20mg/kg 이하"]
     assert prep.attachments[0].mime == "application/pdf"
-    monkeypatch.setattr(upload, "pdf_text", lambda raw: "")
+    monkeypatch.setattr(upload, "pdf_pages", lambda raw: [""])
     with pytest.raises(UploadProblem, match="스캔"):
         upload.prepare(SummarizeIn(files=[_file("scan.pdf")]), NAMES)
 
@@ -228,3 +228,44 @@ def test_llm_file_parts() -> None:
     assert isinstance(claude, list)
     assert [p["type"] for p in claude] == ["document", "image", "text"]
     assert llm._openai_content("글", []) == "글"
+
+
+# ------------------------------------------------------------ #147 리뷰: 띄어쓰기 낀 이름·스캔 쪽
+
+
+def test_pdf_name_with_space_or_newline_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PDF 글에서 이름 중간이 벌어져도(띄어쓰기·줄바꿈) 원본은 안 보내고 가린 글로 보낸다."""
+    for broken in ("회수 대상: B 사 / 기준 3mg", "회수 대상: B\n사 / 기준 3mg"):
+        monkeypatch.setattr(upload, "pdf_pages", lambda raw, b=broken: [b])
+        calls = _fake(monkeypatch)
+        pdf = _file("recall.pdf", mime="application/pdf")
+        prep = upload.prepare(SummarizeIn(files=[pdf]), NAMES)
+        assert prep.attachments == [] and prep.masked_files == ["recall.pdf"]
+        upload.summarize(SummarizeIn(files=[pdf]), NAMES)
+        sent = calls[0]["user"]
+        assert calls[0]["files"] == [] and "[C002]" in sent
+        assert not upload.leaked_loose(sent.replace("[C002]", ""), NAMES)
+
+
+def test_pdf_with_blank_page_needs_ack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """글자 있는 쪽 + 글자 없는(스캔) 쪽이 섞인 PDF는 체크가 있어야 원본을 보낸다."""
+    monkeypatch.setattr(upload, "pdf_pages", lambda raw: ["기준 20mg/kg 이하", ""])
+    pdf = _file("mixed.pdf", mime="application/pdf")
+    with pytest.raises(UploadProblem, match="mixed.pdf"):
+        upload.prepare(SummarizeIn(files=[pdf]), NAMES)
+    prep = upload.prepare(SummarizeIn(files=[pdf], no_customer_ack=True), NAMES)
+    assert prep.unchecked == ["mixed.pdf"] and prep.attachments[0].name == "mixed.pdf"
+
+
+def test_pasted_text_with_spaced_name_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """붙여넣은 글의 'A 사'도 가려서 보낸다."""
+    calls = _fake(monkeypatch)
+    upload.summarize(SummarizeIn(text="A 사 수입 제품 회수 안내"), NAMES)
+    assert "[C001]" in calls[0]["user"] and "A 사" not in calls[0]["user"]
+
+
+def test_loose_helpers() -> None:
+    assert upload.leaked_loose("b\n사 안내", NAMES)
+    assert not upload.leaked_loose("일반 안내", NAMES)
+    assert upload.mask_loose("A 사와 B\n사", NAMES) == "[C001]와 [C002]"
+    assert upload.mask_loose("일반 안내", {}) == "일반 안내"

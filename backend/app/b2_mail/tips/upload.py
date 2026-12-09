@@ -5,11 +5,12 @@
 코드가 붙인다 (AI가 쓰지 않음). 초안은 저장하지 않는다. 올린 파일도 저장하지 않는다.
 
 고객사 이름 지키기 (AGENTS.md 0-3, 7장 4):
-- 글·텍스트·hwpx: 글자를 꺼내 masking.mask()로 가린 뒤 보낸다.
+- 글·텍스트·hwpx: 글자를 꺼내 가린 뒤 보낸다 (이름 중간에 띄어쓰기·줄바꿈이 끼어도 가린다).
 - PDF: pypdf로 글자를 꺼내 검사한다. 고객사 이름이 없으면 원본 PDF를 보낸다(표 모양이 살아 있어
   요약이 정확하다). 이름이 있으면 원본은 보내지 않고, 꺼낸 글에서 이름을 가려 글로만 보낸다
   (예: 우리 고객사가 회수 대상으로 나온 공개 회수 보도자료도 요약할 수 있게, 12/10 KHW).
-- 사진·글자 없는(스캔) PDF: 검사할 수 없어 담당자가 "고객사 이름이 없는 자료"라고 체크해야 보낸다.
+- 사진·글자 없는(스캔) PDF·글자 없는 쪽이 있는 PDF: 검사할 수 없어 담당자가
+  "고객사 이름이 없는 자료"라고 체크해야 보낸다 (#147 리뷰: 일부 쪽만 스캔인 PDF도).
 - 파일 이름도 가린다. AI 결과에 고객사 이름이 있으면 경고한다.
 """
 
@@ -45,6 +46,7 @@ TEXT_SUFFIX = (".txt", ".md", ".csv")
 HWPX_SUFFIX = ".hwpx"
 _TAG = re.compile(r"<[^>]+>")
 _PARA_END = re.compile(r"</hp:p>")
+_SPACE = re.compile(r"\s+")
 
 
 class UploadedFile(BaseModel):
@@ -119,10 +121,44 @@ def hwpx_text(raw: bytes) -> str:
     return "\n".join(out)
 
 
+def pdf_pages(raw: bytes) -> list[str]:
+    """PDF 쪽마다의 글자 (글자 층이 없는 스캔 쪽은 빈 글)."""
+    reader = PdfReader(io.BytesIO(raw))
+    return [(page.extract_text() or "").strip() for page in reader.pages]
+
+
 def pdf_text(raw: bytes) -> str:
     """PDF의 글자 (글자 층이 없는 스캔 PDF면 빈 글)."""
-    reader = PdfReader(io.BytesIO(raw))
-    return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    return "\n".join(pdf_pages(raw)).strip()
+
+
+def _aliases(names: masking.NameMap) -> list[tuple[str, str]]:
+    """(띄어쓰기 뺀 실제 이름, 가명 ID) 목록. 긴 이름부터."""
+    pairs: list[tuple[str, str]] = []
+    for cid, value in names.items():
+        for alias in [value] if isinstance(value, str) else list(value):
+            squashed = _SPACE.sub("", alias or "")
+            if squashed:
+                pairs.append((squashed, cid))
+    pairs.sort(key=lambda p: len(p[0]), reverse=True)
+    return pairs
+
+
+def leaked_loose(text: str, names: masking.NameMap) -> bool:
+    """이름 글자 사이에 띄어쓰기·줄바꿈이 끼어 있어도 고객사 이름을 찾는다.
+
+    PDF에서 꺼낸 한글은 "A 사", "A\\n사"처럼 이름 중간이 벌어지는 일이 흔하다 (#147 리뷰, 12/10).
+    """
+    folded = _SPACE.sub("", text).casefold()
+    return any(alias.casefold() in folded for alias, _ in _aliases(names))
+
+
+def mask_loose(text: str, names: masking.NameMap) -> str:
+    """masking.mask()처럼 가리되, 이름 글자 사이의 띄어쓰기·줄바꿈도 같은 이름으로 본다."""
+    for alias, cid in _aliases(names):
+        pattern = r"\s*".join(re.escape(c) for c in alias)
+        text = re.sub(pattern, masking.token(cid), text, flags=re.IGNORECASE)
+    return text
 
 
 def prepare(body: SummarizeIn, names: masking.NameMap) -> _Prepared:
@@ -146,16 +182,19 @@ def prepare(body: SummarizeIn, names: masking.NameMap) -> _Prepared:
             texts.append(raw.decode("utf-8", errors="replace"))
         elif mime == "application/pdf":
             try:
-                found = pdf_text(raw)
+                pages = pdf_pages(raw)
             except (PdfReadError, ValueError) as e:
                 raise UploadProblem(t["bad_file"].format(name=f.name)) from e
-            if masking.leaked(found, names):
+            found = "\n".join(pages).strip()
+            # 이름 중간에 띄어쓰기·줄바꿈이 끼어도 찾는다 (#147 리뷰)
+            if found and leaked_loose(found, names):
                 texts.append(found)  # _user()에서 가려 보낸다. 원본 PDF는 보내지 않는다
                 masked_files.append(f.name)
                 continue
             if found:
                 texts.append(found)  # 숫자 대조용 (보내는 것은 원본 PDF)
-            else:
+            # 글자 없는 쪽(스캔)이 한 쪽이라도 있으면 그 쪽은 검사하지 못했으니 담당자 체크를 받는다
+            if not pages or any(not p for p in pages):
                 unchecked.append(f.name)
             attachments.append(llm.Attachment(name=f.name, mime=mime, data=f.data))
         elif mime in SEND_AS_FILE:
@@ -173,8 +212,8 @@ def prepare(body: SummarizeIn, names: masking.NameMap) -> _Prepared:
 
 
 def _user(prep: _Prepared, names: masking.NameMap, cfg: dict[str, Any]) -> str:
-    joined = masking.mask("\n\n".join(prep.texts), names)[:MAX_TEXT]
-    files = ", ".join(masking.mask(a.name, names) for a in prep.attachments)
+    joined = mask_loose("\n\n".join(prep.texts), names)[:MAX_TEXT]
+    files = ", ".join(mask_loose(a.name, names) for a in prep.attachments)
     parts = [
         f"문장 수: {cfg['max_points']}개 이하, 참고: {cfg['max_notes']}개 이하",
         f"함께 보낸 파일: {files}" if files else "함께 보낸 파일: 없음",
@@ -203,7 +242,8 @@ def summarize(body: SummarizeIn, names: masking.NameMap) -> TipDraft:
         raise UploadProblem(t["ai_off"], status=409)
     version: str = cfg["upload"]["prompt"]
     system, user = _prompt(version), _user(prep, names, cfg)
-    if masking.leaked(user, names):  # 마지막 확인 (가리기 뒤에도 남았으면 보내지 않음)
+    # 마지막 확인 (가리기 뒤에도 남았으면 보내지 않음, 띄어쓰기 낀 이름도)
+    if masking.leaked(user, names) or leaked_loose(user, names):
         raise UploadProblem(t["customer_in_file"].format(name=t["pasted"]))
     tip: AiTip | None = None
     try:
