@@ -110,6 +110,23 @@ function labelOf(r: ItemRow): Label | null {
   return r.selection ? (r.selection.final_label ?? r.selection.ai_label) : null;
 }
 
+type Show = "sure" | "off";
+
+/** 12-09 사용자 결정: 카드가 들어갈 묶음을 고객사로 정한다.
+ *  - △ 고객사(담당자가 관련·무관을 안 정함)가 하나라도 있으면 → 검토 필요 (✔ 고객사가 있어도)
+ *  - 관련 카드에 제외(무관)한 고객사가 있으면 → 관련(✔ 고객사만) + 보내지 않음(제외한 고객사만) 두 곳
+ *  backend result.review_left·classify/by_customer.label_from과 같은 기준. */
+function viewsOf(r: ItemRow, data: OneClickData): { label: Label; show?: Show }[] {
+  const l = labelOf(r);
+  if (!l) return [];
+  if (l === "irrelevant") return [{ label: l }];
+  const ms = data.matches.filter((m) => m.item_id === r.raw.id);
+  const pending = ms.some((m) => m.final_matched === null && m.ai_matched && m.confidence !== "high");
+  if (pending || l === "review_needed") return [{ label: "review_needed" }];
+  const off = ms.some((m) => m.final_matched === false);
+  return off ? [{ label: "relevant", show: "sure" }, { label: "irrelevant", show: "off" }] : [{ label: "relevant" }];
+}
+
 function categoryOf(r: ItemRow): Category {
   return r.selection ? (r.selection.final_category ?? r.selection.ai_category) : "other";
 }
@@ -237,6 +254,7 @@ function Section({
               key={r.raw.id}
               row={r}
               matches={data.matches.filter((m) => m.item_id === r.raw.id)}
+              show={viewsOf(r, data).find((v) => v.label === label)?.show}
               customers={data.customers}
               onChanged={onChanged}
               summary={summaries[r.raw.id]}
@@ -551,9 +569,9 @@ export function reviewCounts(
 ): { by: Record<Label, ItemRow[]>; lawsIn: number; lawsWait: number } {
   const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
   for (const r of data.items) {
-    const l = labelOf(r);
     // 12-09: 식약처 공지도 부적합·검사지시처럼 항목 카드로 (backend law/notices.py)
-    if (l) by[l].push(r);
+    // 12-09: 고객사로 묶음을 정한다. 한 카드가 관련·보내지 않음 두 곳에 보일 수 있다 (viewsOf)
+    for (const v of viewsOf(r, data)) by[v.label].push(r);
   }
   const n = lawCounts(data, run, []);
   return {

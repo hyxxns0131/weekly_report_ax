@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select import pipeline
-from app.b1_select.match.service import confirm_candidates
+from app.b1_select.match.service import confirm_candidates, undo_confirmed
 from app.core.auth.deps import require_login
 from app.core.schema import Category, Label, Selection
 from app.core.storage import local_db, repo
@@ -27,6 +27,8 @@ def patch_selection(
     sel = repo.get_selection(item_id)
     if raw is None or sel is None:
         raise HTTPException(status_code=404, detail="분석된 항목을 찾을 수 없습니다.")
+    if body.final_label is not None and body.final_label != Label.relevant:
+        undo_confirmed(item_id)  # [관련으로]를 되돌리면 그때 자동 ✔한 고객사도 △로 (12-09)
     if body.final_label is not None:
         sel.final_label = body.final_label
     if body.final_category is not None:

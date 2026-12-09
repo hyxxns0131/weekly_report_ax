@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.b1_select.law import ai_summary, notices, reannounce, service, targets
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
-from app.b1_select.match.customers import load_customers, names, typed_words
+from app.b1_select.match.customers import load_customers, load_error, names, typed_words
 from app.b1_select.result import clean_articles
 from app.core.auth.deps import require_login
 from app.core.schema import CustomerMatch, LawChange
@@ -89,6 +89,9 @@ def law_customers_for_mail(run_id: int) -> dict[str, list[str]]:
     메일로 가는 법령(기간 안 [확인]·기간 밖 [재안내 허용])만, 담당자가 제외하지 않은 고객사.
     고객사가 없는 법령은 빈 목록.
     """
+    why = load_error()
+    if why:  # 고객사 목록 없이 만들면 모든 법령이 '고객사 없음'이 된다 (12-09)
+        raise HTTPException(status_code=503, detail=why)
     return law_customers.for_mail(run_id)
 
 

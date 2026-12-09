@@ -16,6 +16,7 @@ import time
 from pydantic import BaseModel, Field
 
 from app.core.config import REPO_ROOT, get_settings
+from app.core.schema import CustomerMatch
 
 CUSTOMERS_DIR = REPO_ROOT / "backend" / "config" / "b1" / "customers"
 FOLDER_ENV = "DRIVE_CUSTOMERS_FOLDER_ID"
@@ -93,6 +94,49 @@ def _from_drive(fid: str) -> tuple[list[Customer], str]:
 
 def clear_cache() -> None:
     _cache.clear()
+
+
+LOAD_FAIL = "고객사 목록(구글 드라이브)을 읽지 못해"
+
+
+def load_error() -> str:
+    """드라이브 고객사 목록을 못 읽었으면(또는 한 곳도 없으면) 그 이유, 읽었으면 "".
+
+    12-09: 못 읽은 채 다시 판단하면 계약 고객사가 없는 것으로 보고 AI 판단을 지워, 항목이
+    무관으로 바뀌어 메일에서 조용히 빠진다. 이때는 판단·결과 내보내기를 멈춘다
+    (match/service.match_item, pipeline.rejudge·analyze, result.get_result).
+    샘플(드라이브 폴더 없음)일 때는 늘 "".
+    """
+    fid = folder_id()
+    if not fid:
+        return ""
+    customers, message = _from_drive(fid)
+    if customers:
+        return ""
+    why = message or "드라이브 고객사 폴더에 고객사가 한 곳도 없습니다."
+    return (
+        f"{LOAD_FAIL} 고객사 판단을 멈췄습니다. "
+        f"연결 설정에서 구글 드라이브를 확인한 뒤 새로 고쳐 주세요. ({why})"
+    )
+
+
+def live_ids(customers: list[Customer] | None = None) -> set[str] | None:
+    """지금 있는 고객사 ID. 목록을 못 읽었으면 None(= 거르지 않음, 있던 판단을 숨기지 않는다)."""
+    if load_error():
+        return None
+    return {c.customer_id for c in (customers if customers is not None else load_customers())}
+
+
+def known[CM: CustomerMatch](
+    matches: list[CM], customers: list[Customer] | None = None
+) -> list[CM]:
+    """지운 고객사(직접 등록 삭제·드라이브에서 빠짐)의 판단은 뺀다 (12-09).
+
+    담당자가 ✔로 정한 판단(final_matched=True)은 다시 판단해도 지우지 않으므로, 고객사를 지워도
+    DB에 남는다. 그대로 두면 메일 탭이 이름 없는 'M003' 앞으로 메일을 만든다.
+    DB에서 지우지는 않는다(되살리면 다시 보인다)."""
+    ids = live_ids(customers)
+    return matches if ids is None else [m for m in matches if m.customer_id in ids]
 
 
 def _base() -> list[Customer]:
