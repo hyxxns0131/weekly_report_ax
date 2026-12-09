@@ -14,7 +14,7 @@ from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.extract.service import extract_item
 from app.b1_select.match.customers import load_customers
-from app.b1_select.match.service import clear_item, confirm_candidates, match_item
+from app.b1_select.match.service import clear_item, match_item
 from app.core.schema import Label
 from app.core.storage import local_db, repo
 
@@ -84,13 +84,13 @@ def rejudge(run_id: int) -> RejudgeResult:
     화면(/collect)을 열 때 부른다. 담당자가 분석을 다시 누르지 않아도 고객사 설정·판단 규칙
     변경이 바로 반영된다. LLM 분류는 다시 부르지 않고, 추출이 없을 때만 추출한다.
     담당자가 무관으로 확정한 항목은 건드리지 않고, final_*는 덮어쓰지 않는다(AGENTS.md 0-5).
+    △ 후보를 ✔로 확정하는 일(confirm_candidates)은 여기서 하지 않는다. 담당자가 [관련으로]를
+    누를 때만 한다(12-09 KHW 리뷰: 나중에 생긴 후보가 담당자 손을 거치지 않고 메일에 들어가므로).
     """
     customers = load_customers()
     checked = changed = 0
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if sel is not None and sel.final_label == Label.relevant:
-            confirm_candidates(raw.id)  # 12-09 전에 관련으로 정한 항목의 △ 고객사도 확정
         if sel is None or sel.ai_category not in TARGET:
             continue
         if MARK not in sel.ai_reason and sel.ai_label != Label.relevant:
