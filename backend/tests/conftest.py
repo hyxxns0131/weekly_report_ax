@@ -7,6 +7,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 TEST_USER = "test_admin"
+
+
+@pytest.fixture(autouse=True)
+def no_holiday_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """테스트는 공휴일 API를 부르지 않는다 (공휴일 없음 = 마감 금요일). 필요한 테스트만 덮어쓴다."""
+    from app.core import holidays
+
+    monkeypatch.setattr(holidays, "_memory", {})
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: None)
+    monkeypatch.setattr(holidays, "_cache_path", lambda: tmp_path / "holidays.json")
+
+
 TEST_PASSWORD = "test-password-123"
 
 

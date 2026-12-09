@@ -164,11 +164,11 @@ export interface Me {
 export interface Run {
   id: number;
   reference_date: string;
-  /** 수집 기간 (12/7부터 토~금, 옛 실행은 월~일로 저장됨) */
+  /** 수집 기간 (지난 마감일 다음 날 ~ 마감일. 12/7~12/9는 토~금, 옛 실행은 월~일로 저장됨) */
   period_start: string;
   period_end: string;
   week_label: string;
-  /** 표기 기간 월~금 (서버 core/period.py가 계산). 화면은 따로 계산하지 않는다 */
+  /** 표기 기간 월~마감일 (서버 core/period.py가 계산, 금요일 공휴일이면 목요일). 화면은 따로 계산하지 않는다 */
   shown_start: string;
   shown_end: string;
   created_by: string | null;

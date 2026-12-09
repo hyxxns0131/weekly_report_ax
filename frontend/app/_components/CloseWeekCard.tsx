@@ -1,6 +1,6 @@
 "use client";
 // 주차 마감 (C-06, 12/7 KHW). 마감 = "그 주 메일을 다 예약했다"는 기록이다.
-// 담당자는 금요일에 메일을 예약하고(월요일 8시 도착) 체크리스트를 채워 마감한다.
+// 담당자는 마감일(그 주 마지막 평일, 12/10 SAMC)에 메일을 예약하고(월요일 8시 도착) 체크리스트를 채워 마감한다.
 // 다음 주는 마감과 상관없이 날짜로 열린다(core/period.py). 마감 안 한 주도 목록에 "마감 전"으로 남는다.
 // 체크리스트 = 그 주에 보낼 메일 하나씩(담당자용 + 안내 대상 고객사). 메일 프로그램에서 예약한 뒤 체크한다.
 // 승인은 보내기 전 단계라 따로 줄을 두지 않고, 승인 전 메일은 체크 칸을 잠근다(승인 없이 나간 메일이 없게, AGENTS.md 0-7).
@@ -15,7 +15,7 @@ import type { CloseCheck, CloseMail, Run } from "../../lib/types/core";
 
 const TEXT = {
   title: "예약한 메일 체크 · 이번 주 마감",
-  desc: "메일 프로그램에서 예약 발송한 메일을 하나씩 체크해 주세요. 금요일에 모두 체크하고 마감하면 돼요. 다음 주는 날짜가 되면 저절로 열려요.",
+  desc: "메일 프로그램에서 예약 발송한 메일을 하나씩 체크해 주세요. 마감일(그 주 마지막 평일, 보통 금요일)에 모두 체크하고 마감하면 돼요. 다음 주는 날짜가 되면 저절로 열려요.",
   due: (d: string) => `마감하는 날(${d})이에요. 메일을 예약하고 체크한 뒤 마감해 주세요.`,
   staff: "담당자용 요약 메일",
   customer: (name: string) => `${name} 안내 메일`,
@@ -46,7 +46,7 @@ function md(d: Date): string {
   return `${d.getMonth() + 1}/${d.getDate()}(${DAYS[d.getDay()]})`;
 }
 
-/** 오늘이 마감하는 날(표기 끝 금요일, 서버가 준 shown_end) 이후인지 */
+/** 오늘이 마감하는 날(그 주 마지막 평일 = 서버가 준 shown_end) 이후인지 */
 export function isMailDue(run: Run): boolean {
   const closeDay = addDays(run.shown_end, 0);
   const now = new Date();
