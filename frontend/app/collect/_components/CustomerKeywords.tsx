@@ -13,6 +13,7 @@ import { getCustomers, getManualCustomers } from "../../../lib/api/b1/settings";
 import type { CustomerSetting } from "../../../lib/types/b1";
 import { ManualCustomers } from "./ManualCustomers";
 import { customerLabel } from "./customerLabel";
+import { SearchBox, usePaged } from "./customerSearch";
 
 type Kw = CustomerSetting["keywords"][number];
 
@@ -26,7 +27,16 @@ const TEXT = {
   manualNote: "화면에서 입력한 화주 ([등록/수정] 탭에서 수정·삭제)",
   driveNote: "읽기 전용 (원본은 구글 드라이브)",
   empty: "고객사 설정이 없습니다. 위에서 화주와 품목을 입력하거나, 구글 드라이브 고객사 폴더를 연결해 주세요.",
+  show: "키워드 보기",
+  hide: "닫기",
+  kwCount: (n: number) => `키워드 ${n}개`,
 };
+
+/** 한 줄 요약: 식품유형 앞 4개 + 나머지 수 */
+function brief(c: CustomerSetting): string {
+  const names = [...new Set(c.keywords.map((k) => k.food_type))];
+  return names.length > 4 ? `${names.slice(0, 4).join(", ")} 외 ${names.length - 4}` : names.join(", ");
+}
 
 function Fold({
   title,
@@ -81,10 +91,12 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
   const [openManual, setOpenManual] = useState(false);
   const [openAll, setOpenAll] = useState(false);
   const [tab, setTab] = useState<"manual" | "all">("manual");
+  const [query, setQuery] = useState(""); // 12-09: 고객사 검색 (두 탭이 같이 쓴다)
+  const all = usePaged(rows ?? [], query);
 
   const load = useCallback(() => {
     getCustomers()
-      .then((r) => { setRows(r); setPick((p) => (r.some((c) => c.customer_id === p) ? p : r[0]?.customer_id ?? "")); })
+      .then((r) => { setRows(r); setPick((p) => (r.some((c) => c.customer_id === p) ? p : "")); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "오류"));
     getManualCustomers()
       .then(setManual)
@@ -101,27 +113,47 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
 
   if (error) return <ErrorState message={error} />;
   if (!rows) return <Loading />;
-  const c = rows.find((r) => r.customer_id === pick) ?? rows[0];
+  const c = rows.find((r) => r.customer_id === pick);
   const columns: Column<Kw>[] = [
     { key: "o", header: "원산지", render: (k) => k.origin_country ?? "전 국가" },
     { key: "f", header: "식품유형", render: (k) => k.food_type },
     // 상위 품목은 화면에서 "주류(과실주, 위스키)"처럼 입력한 품목에만 있다. 없으면 칸을 숨긴다
     ...(c?.keywords.some((k) => k.group) ? [{ key: "g", header: "상위 품목", render: (k: Kw) => k.group ?? "—" }] : []),
   ];
-  const manualBody = <ManualCustomers rows={manual} contracted={rows.filter((r) => !r.manual)} onChange={changed} bare />;
-  const allBody = !c ? (
-    <EmptyState message={TEXT.empty} />
-  ) : (
-    <>
-      고객사:{" "}
-      <select value={c.customer_id} onChange={(e) => setPick(e.target.value)}>
-        {rows.map((r) => <option key={r.customer_id} value={r.customer_id}>{customerLabel(r)}</option>)}
-      </select>
-      <div style={{ marginTop: 8 }}><Table columns={columns} rows={c.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} /></div>
-      {!c.manual && <p>제조사: {c.makers.join(", ") || "—"} · HS 코드: {c.hs_codes.join(", ") || "—"}</p>}
-      <p style={{ color: color.muted }}>{c.manual ? TEXT.manualNote : TEXT.driveNote}</p>
-    </>
-  );
+  const manualBody = <ManualCustomers rows={manual} contracted={rows.filter((r) => !r.manual)} onChange={changed} bare query={query} />;
+  // 12-09: 고객사를 고르는 드롭다운 대신 검색 + 5곳씩 목록. 줄을 누르면 그 고객사 키워드 표가 펼쳐진다
+  const allBody =
+    rows.length === 0 ? (
+      <EmptyState message={TEXT.empty} />
+    ) : (
+      <>
+        {all.shown.map((r) => {
+          const open = c?.customer_id === r.customer_id;
+          return (
+            <div key={r.customer_id} style={{ borderTop: `1px dashed ${color.border}`, padding: "6px 0" }}>
+              <div style={{ display: "flex", gap: space.sm, alignItems: "baseline" }}>
+                <strong style={{ minWidth: 0 }}>{customerLabel(r)}</strong>
+                <small style={{ flex: 1, minWidth: 0, color: color.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {brief(r) || TEXT.kwCount(0)}
+                </small>
+                <button type="button" aria-expanded={open} onClick={() => setPick(open ? "" : r.customer_id)} style={{ fontSize: 12 }}>
+                  {open ? TEXT.hide : TEXT.show}
+                </button>
+              </div>
+              {open && (
+                <div style={{ marginTop: 6 }}>
+                  <Table columns={columns} rows={r.keywords} rowKey={(k) => `${k.origin_country}-${k.food_type}`} />
+                  {!r.manual && <p>제조사: {r.makers.join(", ") || "—"} · HS 코드: {r.hs_codes.join(", ") || "—"}</p>}
+                  <p style={{ color: color.muted }}>{r.manual ? TEXT.manualNote : TEXT.driveNote}</p>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {all.pager}
+      </>
+    );
+  const search = <SearchBox value={query} onChange={setQuery} />;
   // 팝업(🏢 고객사 관리)은 두 칸을 쌓지 않고 탭으로 나눈다 (12-08 A5)
   if (!folded) {
     const tabs = [
@@ -154,12 +186,14 @@ export function CustomerKeywords({ onChanged, folded = true }: { onChanged?: () 
           ))}
           <small style={{ marginLeft: "auto", alignSelf: "center", color: color.muted }}>{now.hint}</small>
         </div>
+        {search}
         {now.id === "manual" ? manualBody : allBody}
       </div>
     );
   }
   return (
     <div style={{ display: "grid", gap: space.sm, marginTop: space.lg }}>
+      {(openManual || openAll) && search}
       <Fold title={TEXT.manual} hint={TEXT.manualHint(manual.length)} open={openManual} onToggle={() => setOpenManual((v) => !v)} folded={folded}>
         {manualBody}
       </Fold>
