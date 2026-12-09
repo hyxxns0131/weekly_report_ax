@@ -1,5 +1,5 @@
 // B2-04 메일 본문 글 속 표(`| 칸 | 칸 |` 줄) ↔ 칸 목록 바꾸기 (KHW).
-// 담당자가 세로줄(|)을 직접 세지 않고 표를 고칠 수 있게, [표 고치기] 창과 엑셀 붙여넣기가 쓴다.
+// 담당자가 세로줄(|)을 직접 세지 않고 표를 고칠 수 있게, 메일 모양에서 고치기(MailEditView)와 엑셀 붙여넣기가 쓴다.
 // 표 모양 규칙은 서버(report/section1_unfit.py → send/mail_html.py)와 같다:
 //   첫 줄 = 머리줄, 둘째 줄 = |---|---| 구분줄, 나머지 = 한 건 한 줄.
 //   칸 합치기(12/4 KHW, 과거 메일 2·8번): 칸에 "^"만 = 위 칸과, "<"만 = 왼쪽 칸과 합침.
@@ -226,11 +226,6 @@ export function sectionEndPos(body: string, word: string): number | null {
   // 끝의 빈 줄과 "* 검사기간 내에…" 같은 고정 끝 문장 위에 넣는다
   while (last > k && (lines[last].trim() === "" || lines[last].trim().startsWith("*"))) last -= 1;
   return lines.slice(0, last).reduce((n, l) => n + l.length + 1, 0);
-}
-
-/** pos가 들어 있는 섹션의 제목 줄 (섹션 밖이면 null). */
-export function sectionAt(body: string, pos: number): string | null {
-  return sectionAbove(body.split("\n"), lineAt(body, pos) + 1);
 }
 
 /** 커서가 들어 있는 줄 다음에 새 표를 넣는다. 결과: [새 본문, 새 표가 시작하는 줄]. */

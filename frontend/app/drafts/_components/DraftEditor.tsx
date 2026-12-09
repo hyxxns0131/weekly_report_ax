@@ -1,9 +1,9 @@
 "use client";
 // B2-04·05 본문 수정·저장·승인·복사 (KHW). AI 초안과 수정본 나란히 보기.
 // 12/8 KHW: ② 메일 초안과 ③ 승인·복사를 '② 메일 확인·승인' 하나로 합쳤다.
-// - 버튼은 본문 위 한 줄에 하는 순서대로: [메일 모양에서 고치기 | 글로 고치기] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
+// - 버튼은 본문 위 한 줄에 하는 순서대로: [메일 모양에서 고치기 | AI 초안과 비교] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
 // - 지금 할 차례 버튼만 파랗게. 저장 안 한 수정이 있으면 승인을 잠근다 (고치기 전 글이 승인되지 않게)
-// - 12/8 미팅(D-16): 기본 화면은 메일 모양 그대로 눌러서 고치기(MailEditView). 글로 고치기는 AI 초안 나란히 보기·고친 곳 표시가 필요할 때
+// - 12/8 미팅(D-16): 기본 화면은 메일 모양 그대로 눌러서 고치기(MailEditView). AI 초안과 비교(12/10, 예전 이름 '글로 고치기')는 AI 초안 나란히 보기·고친 곳 표시가 필요할 때. 본문 글을 직접 고칠 수도 있다
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
@@ -16,14 +16,12 @@ import { copyMail, copyResultText } from "./MailCopyBar";
 import { MailEditView } from "./MailEditView";
 import { WarningList } from "./WarningList";
 import { type Deco, HL_COLOR, toggleDeco } from "./highlight";
-import { TableEditor } from "./TableEditor";
 import { cleanCell, findTables, headerForPaste, insertTableAt, lineAt, looksLikeHeader, parseTsv, replaceTable } from "./tableText";
 
 // 고친 곳 표시 색 (글자색만으로 구분하지 않게 배경색 + 안내 문구를 함께 쓴다)
 // 노랑은 메일에 실제로 칠해지는 형광펜에만 쓴다. 화면에만 보이는 표시는 초록·분홍·파랑 (12/3 KHW)
 const EDIT_MARK = "#dcf5e3"; // 담당자가 새로 쓰거나 고친 줄 (연한 초록)
 const AI_MARK = "#fde1df"; // AI 초안에서 바뀌거나 지운 줄 (연한 빨강)
-const TABLE_MARK = "#d6e6ff"; // [표 고치기]에서 고른 표가 본문 어디 있는지 (연한 파랑)
 
 const TEXT = {
   saved: "저장했습니다.",
@@ -39,7 +37,7 @@ const TEXT = {
   changed: (n: number) => `AI 초안에서 고친 곳 ${n}군데`,
   legendEdit: "고친 줄",
   legendAi: "AI 초안에서 바뀌거나 지운 줄 (나란히 보기)",
-  pastedRows: (n: number) => `엑셀에서 ${n}행을 이 표 끝에 붙였어요. 열 수가 다르면 [표 고치기]에서 확인해 주세요. [저장]을 눌러야 반영돼요.`,
+  pastedRows: (n: number) => `엑셀에서 ${n}행을 이 표 끝에 붙였어요. 열 수가 다르면 [✏️ 메일 모양에서 고치기]에서 확인해 주세요. [저장]을 눌러야 반영돼요.`,
   pastedTable: "엑셀 내용을 새 표로 넣었어요. 복사한 첫 행을 열 이름으로 썼어요. [저장]을 눌러야 반영돼요.",
   highlight: "🖍 형광펜",
   highlightTitle: "본문에서 고른 글자에 노란 형광펜을 칠해요. 칠한 곳을 다시 고르고 누르면 지워요. 여러 줄이나 표 줄을 고르면 줄(행) 전체를 칠해요. 굵게는 Ctrl+B, 밑줄은 Ctrl+U.",
@@ -49,7 +47,7 @@ const TEXT = {
     "__": "밑줄을 그었어요(본문에는 __글자__로 보여요). 다시 Ctrl+U를 누르면 풀려요. [저장]을 눌러야 반영돼요.",
   } as Record<string, string>,
   highlighted: "형광펜을 칠했어요(본문에는 ==글자==로 보여요). 메일에서는 노란 바탕이에요. [저장]을 눌러야 반영돼요.",
-  viewEdit: "📝 글로 고치기",
+  viewEdit: "🔍 AI 초안과 비교",
   viewMail: "✏️ 메일 모양에서 고치기",
   viewEditTitle: "본문 글(표시 기호 포함)을 직접 고쳐요. AI 초안 나란히 보기·고친 곳 표시도 여기서 봐요.",
   viewMailTitle: "보낼 메일 모양 그대로 보면서 글·표 칸을 눌러 바로 고쳐요.",
@@ -69,11 +67,18 @@ const TEXT = {
   ack: "경고를 확인했습니다",
   approveOk: "승인했어요. 보낼 모습 그대로 마지막으로 보고 [복사]해서 메일 프로그램에 붙여 넣어 주세요.",
   failed2: "실패",
-  pastedGuess: (g: string) => `엑셀 내용을 새 표로 넣었어요. 복사한 칸에 열 이름이 없어 '${g}' 열 이름을 붙였어요. 다르면 [표 고치기]에서 고쳐 주세요. [저장]을 눌러야 반영돼요.`,
+  sentLocked: "보낸 메일이라 고칠 수 없어요. 고치려면 이번 주 현황 '예약한 메일 체크'에서 이 메일 체크를 풀어 주세요(마감했으면 [마감 풀기] 먼저).",
+  pastedGuess: (g: string) => `엑셀 내용을 새 표로 넣었어요. 복사한 칸에 열 이름이 없어 '${g}' 열 이름을 붙였어요. 다르면 [✏️ 메일 모양에서 고치기]에서 고쳐 주세요. [저장]을 눌러야 반영돼요.`,
 };
 
-/** 엑셀에서 복사한 칸(탭으로 나뉜 글)을 붙여 넣으면 표 줄로 바꾼다. 결과: [새 본문, 안내] 또는 null(일반 붙여넣기). */
-function pasteExcel(body: string, pos: number, text: string): [string, string] | null {
+/** 새 표로 붙였을 때: 표 첫 줄 번호, 열 이름을 짐작해 붙였는지 (메일 모양 화면이 "첫 줄을 열 이름으로?"를 묻는다, 12/10). */
+export interface PasteInfo {
+  start: number;
+  guessed: boolean;
+}
+
+/** 엑셀에서 복사한 칸(탭으로 나뉜 글)을 붙여 넣으면 표 줄로 바꾼다. 결과: [새 본문, 안내, 새 표 정보] 또는 null(일반 붙여넣기). */
+function pasteExcel(body: string, pos: number, text: string): [string, string, PasteInfo | null] | null {
   const rows = parseTsv(text);
   if (!rows) return null;
   const line = lineAt(body, pos);
@@ -82,12 +87,12 @@ function pasteExcel(body: string, pos: number, text: string): [string, string] |
     // 커서가 표 안에 있으면 그 표 끝에 행으로 붙인다 (열 이름 행까지 복사했으면 그 행은 뺀다)
     const same = rows[0].map(cleanCell).join("|") === inside.header.map(cleanCell).join("|");
     const data = same || looksLikeHeader(rows[0], inside.header) ? rows.slice(1) : rows;
-    return [replaceTable(body, inside, { header: inside.header, rows: [...inside.rows, ...data] }), TEXT.pastedRows(data.length)];
+    return [replaceTable(body, inside, { header: inside.header, rows: [...inside.rows, ...data] }), TEXT.pastedRows(data.length), null];
   }
   // 표 밖: 새 표. 첫 행이 열 이름이 아니면 알맞은 열 이름을 붙인다
   const { header, data, guess } = headerForPaste(rows);
-  const [next] = insertTableAt(body, pos, header, data.length > 0 ? data : [header.map(() => "")]);
-  return [next, guess ? TEXT.pastedGuess(guess) : TEXT.pastedTable];
+  const [next, start] = insertTableAt(body, pos, header, data.length > 0 ? data : [header.map(() => "")]);
+  return [next, guess ? TEXT.pastedGuess(guess) : TEXT.pastedTable, { start, guessed: !!guess }];
 }
 
 // 메일에는 안 나가는 표시 기호: == ** __ (꾸밈), 표 칸 전체 ^ < (합친 칸), " // " (칸 안 줄바꿈).
@@ -100,15 +105,13 @@ const withSigns = (text: string) =>
     k % 2 === 1 ? <span key={k} style={{ background: SIGN_MARK, borderRadius: 2 }}>{part}</span> : part);
 
 /** 글자는 안 보이게 하고 고친 줄에만 배경색을 칠한 같은 글. 본문 뒤에 깔거나 AI 칸에 쓴다. */
-function Marked({ text, marks, bg, showText, focus }: {
+function Marked({ text, marks, bg, showText }: {
   text: string;
   marks: Set<number>;
   bg: string;
   showText: boolean;
-  focus?: [number, number] | null; // 이 줄들(시작~끝 앞)은 파랑으로 칠한다 (고른 표)
 }) {
   const lines = text.split("\n");
-  const inFocus = (i: number) => !!focus && i >= focus[0] && i < focus[1];
   // "==글자==" 형광펜 부분은 메일처럼 노랗게 (줄 색 위에 겹쳐 칠한다)
   const withHl = (line: string) =>
     line.split(/(==.+?==)/g).map((part, k) =>
@@ -117,8 +120,8 @@ function Marked({ text, marks, bg, showText, focus }: {
     <>
       {lines.map((line, i) => (
         <span key={i}>
-          {inFocus(i) || marks.has(i) ? (
-            <mark style={{ background: inFocus(i) ? TABLE_MARK : bg, color: showText ? "inherit" : "transparent", borderRadius: 3 }}>{line ? withHl(line) : " "}</mark>
+          {marks.has(i) ? (
+            <mark style={{ background: bg, color: showText ? "inherit" : "transparent", borderRadius: 3 }}>{line ? withHl(line) : " "}</mark>
           ) : (
             <span style={{ color: showText ? "inherit" : "transparent" }}>{withHl(line)}</span>
           )}
@@ -161,22 +164,18 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
   const [body, setBody] = useState("");
-  const [side, setSide] = useState(false);
+  const [side, setSide] = useState(true); // 'AI 초안과 비교'라서 처음부터 나란히
   const [msg, setMsg] = useState<string | null>(null);
   const [marks, setMarks] = useState(true);
-  // [표 고치기]에서 고른 표의 본문 줄 범위. 본문을 그 위치로 스크롤하고 파랑으로 칠한다.
-  const [tableLines, setTableLines] = useState<[number, number] | null>(null);
   const aiRef = useRef<HTMLPreElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
-  // 담당자가 본문을 눌러 커서를 둔 적이 있는지 (없으면 새 표는 커서 대신 맞는 섹션 끝에 넣는다)
-  const cursorSet = useRef(false);
-  const markCursor = () => { cursorSet.current = true; };
 
   const hasHl = HAS_SIGN.test(body); // 본문에 형광펜·표시 기호가 있으면 뒤 색 층을 깔아 노랑·회색으로 보인다
 
   /** 고른 글자 꾸미기: 형광펜 버튼, Ctrl+B 굵게, Ctrl+U 밑줄 (메일 모양은 서버 mail_html.py). */
   function decorate(m: Deco) {
+    if (draft.status === "sent") return; // 보낸 메일은 고치지 않는다 (Ctrl+B·U도)
     const el = editRef.current;
     const r = el ? toggleDeco(body, el.selectionStart, el.selectionEnd, m) : null;
     if (!el || !r) {
@@ -185,7 +184,6 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
     }
     const [next, s, e] = r;
     setBody(next);
-    setTableLines(null);
     setMsg(TEXT.decorated[m] ?? TEXT.highlighted);
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s, e); });
   }
@@ -213,19 +211,6 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
-
-  // 고른 표가 바뀌면 본문을 그 표 위치로 스크롤한다 (색 표시 층에서 그 줄 위치를 재서 맞춘다)
-  useEffect(() => {
-    if (!tableLines) return;
-    const line = backRef.current?.children[tableLines[0]] as HTMLElement | undefined;
-    const ta = editRef.current;
-    if (!line || !ta) return;
-    ta.scrollTop = Math.max(0, line.offsetTop - 40);
-    if (backRef.current) backRef.current.scrollTop = ta.scrollTop; // 막 생긴 색 표시 층도 같은 위치로
-  }, [tableLines]);
-  useEffect(() => {
-    setTableLines(null);
-  }, [draft.id]);
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
     const r = pasteExcel(body, e.currentTarget.selectionStart, e.clipboardData.getData("text/plain"));
@@ -311,11 +296,12 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
         {dirty && <span style={{ color: color.warning, marginRight: 8 }}>{TEXT.dirty}</span>}
         {msg ? <span style={{ color: color.muted }}>{msg}</span>
           : dirty ? <span style={{ color: color.muted }}>{TEXT.needSave}</span>
-          : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span> : null}
+          : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span>
+          : sent ? <span style={{ color: color.muted }}>{TEXT.sentLocked}</span> : null}
       </p>
       {view === "mail" ? (
         <MailEditView key={draft.id} draftId={draft.id} kind={draft.kind} body={body} disabled={sent} height={Number(BOX.height)}
-          onChange={(next, m) => { setBody(next); setTableLines(null); setMsg(m); }}
+          onChange={(next, m) => { setBody(next); setMsg(m); }}
           onMessage={setMsg} pasteExcel={pasteExcel} />
       ) : (
       <>
@@ -336,17 +322,13 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
           <span style={{ flex: "1 1 0" }}>{TEXT.editLabel}</span>
         </div>
       )}
-      {/* [표 고치기]·[새 표 넣기]: 세로줄(|)을 직접 세지 않고 칸으로 고친다 */}
-      <TableEditor key={draft.id} kind={draft.kind} body={body} disabled={draft.status === "sent"}
-        getCursor={() => (cursorSet.current ? editRef.current?.selectionStart ?? null : null)}
-        onChange={(next, m) => { setBody(next); setMsg(m); }}
-        onReveal={setTableLines}
-        tools={
-          // 누르는 동안 본문 고르기가 풀리지 않게 mousedown을 막는다
-          <button type="button" title={TEXT.highlightTitle} disabled={draft.status === "sent"}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => decorate("==")}
-            style={{ background: "#fffbcc" }}>{TEXT.highlight}</button>
-        } />
+      {/* 12/10 KHW: 옛 [표 고치기]·[새 표 넣기] 줄은 뺐다 (표는 [✏️ 메일 모양에서 고치기]에서). 형광펜만 남긴다.
+          누르는 동안 본문 고르기가 풀리지 않게 mousedown을 막는다 */}
+      <div style={{ marginTop: 8 }}>
+        <button type="button" title={TEXT.highlightTitle} disabled={sent}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => decorate("==")}
+          style={{ background: "#fffbcc" }}>{TEXT.highlight}</button>
+      </div>
       <div style={{ display: "flex", gap: 8, marginTop: side ? 4 : 8 }}>
         {side && (
           <pre ref={aiRef} onScroll={syncScroll} style={{ ...BOX, background: color.frame }}>
@@ -355,13 +337,12 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
         )}
         {/* 본문 안에는 색을 칠할 수 없어서, 같은 모양의 색 표시 층을 뒤에 깔고 본문 바탕을 투명하게 한다 */}
         <div style={{ position: "relative", flex: "1 1 0", minWidth: 0, height: BOX.height }}>
-          {(marks || tableLines || hasHl) && (
+          {(marks || hasHl) && (
             <div ref={backRef} aria-hidden style={{ ...BOX, position: "absolute", inset: 0, width: "100%", background: color.surface, pointerEvents: "none" }}>
-              <Marked text={body} marks={marks ? diff.editChanged : new Set<number>()} bg={EDIT_MARK} showText={false} focus={tableLines} />
+              <Marked text={body} marks={marks ? diff.editChanged : new Set<number>()} bg={EDIT_MARK} showText={false} />
             </div>
           )}
-          <textarea ref={editRef} aria-label={TEXT.editLabel} value={body} onChange={(e) => { setBody(e.target.value); setTableLines(null); }}
-            onMouseUp={markCursor} onKeyUp={markCursor}
+          <textarea ref={editRef} aria-label={TEXT.editLabel} value={body} readOnly={sent} onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
               // 메일에 쓰는 꾸밈 단축키: Ctrl+B 굵게, Ctrl+U 밑줄
               if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
@@ -369,8 +350,8 @@ export function DraftEditor({ draft, archive, folderSet, onSaved, onDirtyChange 
               if (k !== "b" && k !== "u") return;
               e.preventDefault();
               decorate(k === "b" ? "**" : "__");
-            }} onPaste={onPaste} onScroll={syncScroll}
-            style={{ ...BOX, position: "relative", width: "100%", background: marks || tableLines || hasHl ? "transparent" : color.surface }} />
+            }} onPaste={sent ? undefined : onPaste} onScroll={syncScroll}
+            style={{ ...BOX, position: "relative", width: "100%", background: marks || hasHl ? "transparent" : color.surface }} />
         </div>
       </div>
       </>

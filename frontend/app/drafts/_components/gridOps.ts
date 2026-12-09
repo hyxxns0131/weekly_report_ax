@@ -1,6 +1,6 @@
-// 메일 모양에서 바로 고치기(3단계)의 표 동작: 행·열 넣기·지우기, 칸 합치기·풀기, 형광펜, 엑셀 붙여넣기.
-// 규칙은 [표 고치기](TableEditor.tsx)와 같다 (합친 칸 ^ <, 머리줄과 본문은 합치지 않음, 덩어리 맨 위 행을 지우면
-// 아래 행이 값을 물려받음). 4단계에서 [표 고치기]를 이 화면으로 합칠 때 TableEditor도 이 함수를 쓰게 한다.
+// 메일 모양에서 바로 고치기(3단계)의 표 동작: 행·열 넣기·지우기·옮기기, 칸 합치기·풀기, 형광펜, 엑셀 붙여넣기.
+// 규칙: 합친 칸 ^ <, 머리줄과 본문은 합치지 않음, 덩어리 맨 위 행을 지우면 아래 행이 값을 물려받음.
+// 12/10 KHW(4단계): 옛 [표 고치기] 창(TableEditor)을 지우고 표 고치기는 이 화면 하나로 모았다.
 // 모든 함수는 글(grid)을 바꾸지 않고 새 글을 돌려준다.
 // grid: 머리줄부터 모든 행 (grid[0] = 첫 머리줄, 서버 data-r 번호와 같음), heads: 머리줄 수.
 import { type Deco, isMarked, markCell, unmarkCell } from "./highlight";
@@ -133,4 +133,45 @@ export function pasteBlock({ grid, heads }: Grid, r: number, c: number, block: s
     });
   });
   return { grid: G, heads };
+}
+
+/**
+ * 본문 행 r을 한 칸 위(-1)·아래(+1)로 옮긴다. 머리줄은 옮기지 않는다 (옛 [표 고치기]의 행 끌어 옮기기, 12/10).
+ * 합친 칸이 몰래 다른 행과 붙지 않게: 옮긴 행·빠진 자리 아래 행·들어간 자리 아래 행의 "^"는 값으로 바꾼다.
+ */
+export function moveRow({ grid, heads }: Grid, r: number, dir: -1 | 1): OpResult & { at?: number } {
+  const dest = r + dir;
+  if (r < heads) return { error: "열 이름 줄은 옮길 수 없어요." };
+  if (dest < heads || dest >= grid.length) return { error: dir < 0 ? "맨 위 행이에요." : "맨 아래 행이에요." };
+  const res = resolveMerges(grid, heads);
+  const fill = (i: number, only?: (j: number) => boolean) =>
+    grid[i].map((v, j) => (v.trim() === UP && (!only || only(j)) ? res[i][j] : v));
+  const items = grid.map((row, i) => ({ row, i }));
+  // 빠진 자리 아래 행: 옮긴 행이 덩어리 맨 위였던 칸만 값을 물려받는다
+  if (r + 1 < grid.length) items[r + 1] = { row: fill(r + 1, (j) => (grid[r][j] ?? "").trim() !== UP), i: r + 1 };
+  const [moved] = items.splice(r, 1);
+  items.splice(dest, 0, { row: fill(moved.i), i: moved.i });
+  // 들어간 자리 아래 행의 "^"가 옮긴 행과 합쳐지지 않게
+  if (dest + 1 < items.length) items[dest + 1] = { row: fill(items[dest + 1].i), i: items[dest + 1].i };
+  return { grid: items.map((x) => [...x.row]), heads, at: dest };
+}
+
+/** 엑셀에서 붙인 행(from~to) 중 빈 칸이 있는 열 (c1~c2). 엑셀의 합친 칸은 맨 위 칸에만 글자가 오고 나머지는 빈 칸으로 붙는다. */
+export function blankCols({ grid, heads }: Grid, from: number, to: number, c1: number, c2: number): number[] {
+  const out: number[] = [];
+  for (let j = c1; j <= c2; j += 1) {
+    if (grid.some((row, i) => i > Math.max(from, heads) && i <= to && (row[j] ?? "").trim() === "")) out.push(j);
+  }
+  return out;
+}
+
+/** 붙인 행(from~to)에서 col 열의 빈 칸을 모두 위 칸과 합친다 ("^"). 바꾼 칸 수도 돌려준다. */
+export function fillBlanksUp({ grid, heads }: Grid, from: number, to: number, col: number): Grid & { n: number } {
+  let n = 0;
+  const G = grid.map((row, i) => row.map((v, j) => {
+    if (j !== col || i <= Math.max(from, heads) || i > to || v.trim() !== "") return v;
+    n += 1;
+    return UP;
+  }));
+  return { grid: G, heads, n };
 }

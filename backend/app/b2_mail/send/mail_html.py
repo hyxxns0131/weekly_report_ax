@@ -470,7 +470,8 @@ def to_plain(body: str) -> str:
 def to_html(body: str, marks: bool = False) -> str:
     """일반 글 본문 → HTML 문서 한 개.
 
-    marks: 메일 모양에서 바로 고치기(3단계) 화면용. 글 줄은 data-line(본문 줄 번호)을 단 span으로,
+    marks: 메일 모양에서 바로 고치기(3단계) 화면용. 글 줄은 data-line(본문 줄 번호)을 단 span으로
+    (섹션 제목은 data-kind="title", 사진 자리는 data-kind="photo"),
     표는 data-start·칸마다 data-r·data-c를 단다. 모양(글자·색·표)은 그대로라 복사본과 같아 보인다.
     """
     lines = body.replace("\r\n", "\n").split("\n")
@@ -488,7 +489,15 @@ def to_html(body: str, marks: bool = False) -> str:
             table = []
         text = _text_line(line)
         if marks:
-            text = f'<span data-line="{i}">{text or "&nbsp;"}</span>'
+            # 섹션 제목·사진 자리 줄은 화면에서 한 줄씩 고정, 나머지 글 줄은 덩어리로 고친다 (12/10)
+            kind = (
+                ' data-kind="title"'
+                if text.startswith(f'<span style="{TITLE_STYLE}">')
+                else ' data-kind="photo"'
+                if PHOTO.match(line.strip())
+                else ""
+            )
+            text = f'<span data-line="{i}"{kind}>{text or "&nbsp;"}</span>'
         out.append(text + "<br>")
     if table:
         out.append(_table(table, start if marks else None))

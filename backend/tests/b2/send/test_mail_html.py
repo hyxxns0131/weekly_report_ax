@@ -346,3 +346,15 @@ def test_underscores_in_cell_link_are_not_marks() -> None:
     assert 'href="https://ex.com/x__y">가상 회사</a></td>' in out
     out = to_html("| 회사 |\n|---|\n| **[가상 회사](https://ex.com/x__y) // 2줄** |")
     assert "**" not in out and "__" not in out.replace("x__y", "")
+
+
+def test_marks_title_and_photo_lines_for_block_editing() -> None:
+    """메일 모양 고치기: 섹션 제목·사진 자리 줄만 data-kind를 단다 (12/10)."""
+    from app.b2_mail.send.mail_html import _layout
+
+    name = _layout()[0][0]
+    out = to_html(f"1. {name}\n   안내 글\n   [사진: 가상 사진]", marks=True)
+    assert '<span data-line="0" data-kind="title">' in out
+    assert '<span data-line="1">' in out
+    assert '<span data-line="2" data-kind="photo">' in out
+    assert "data-kind" not in to_html(f"1. {name}")
