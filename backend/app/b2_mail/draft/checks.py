@@ -17,8 +17,17 @@ OTHER_CUSTOMER = "다른 고객사명 포함"
 UNKNOWN_NUMBER = "원문에 없는 숫자"
 NOT_CHECKED = "고친 본문을 검사하지 못했습니다"
 PHOTO_LEFT = "사진 자리 남음 (Gmail에 붙여 넣은 뒤 사진으로 바꿔 주세요)"
+# 출처 말고 다른 칸의 '확인 필요' (법령 대상 제품·조건, 팁 근거 등, 12/9 KHW)
+MISSING_LEFT = "'확인 필요' 남음"
 # 본문 검사에서 나온 경고. 본문이 바뀌면 이것만 지우고 다시 검사한다 (다른 경고는 그대로).
-BODY_CHECK_PREFIXES = (MISSING_SOURCE, OTHER_CUSTOMER, UNKNOWN_NUMBER, NOT_CHECKED, PHOTO_LEFT)
+BODY_CHECK_PREFIXES = (
+    MISSING_SOURCE,
+    OTHER_CUSTOMER,
+    UNKNOWN_NUMBER,
+    NOT_CHECKED,
+    PHOTO_LEFT,
+    MISSING_LEFT,
+)
 
 
 def corpus(ws: WeeklySelection) -> str:
@@ -41,6 +50,16 @@ def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> li
     missing = body.count("출처: 확인 필요") + body.count(LINK_MISSING)
     if missing:
         warnings.append(f"{MISSING_SOURCE} {missing}건")
+    left = [
+        ln.strip()
+        for ln in body.splitlines()
+        if "확인 필요" in ln and "출처: 확인 필요" not in ln and LINK_MISSING not in ln
+    ]
+    if left:
+        where = ", ".join(_short_line(ln) for ln in left[:3])
+        warnings.append(
+            f"{MISSING_LEFT} {len(left)}줄: {where} (메일에 그대로 나가요. 채우거나 지워 주세요)"
+        )
     for name in other_customer_names:
         if name and name in body:
             warnings.append(f"{OTHER_CUSTOMER}: {name}")
@@ -52,6 +71,13 @@ def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> li
     if photos:
         warnings.append(f"{PHOTO_LEFT} {photos}곳")
     return warnings
+
+
+def _short_line(ln: str) -> str:
+    """경고에 보여 줄 줄 앞부분 (링크 주소·표시 기호 빼고 25자)."""
+    ln = re.sub(r"\]\([^)]*\)", "]", ln).replace("[", "").replace("]", "")
+    ln = re.sub(r"[*_=#|]", "", ln).strip()
+    return f"'{ln[:25]}…'" if len(ln) > 25 else f"'{ln}'"
 
 
 def other_warnings(warnings: list[str]) -> list[str]:

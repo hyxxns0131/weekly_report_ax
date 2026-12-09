@@ -1,6 +1,7 @@
 """B2-02~04 메일 초안 만들기. 담당자용 1통 + 관련 고객사마다 1통.
 
-다시 만들어도 final_body는 그대로 두고 ai_body만 바꾼다 (AGENTS.md 5-6).
+다시 만들 때 AI 본문이 바뀌었으면 본문도 새 AI 초안으로 바꾼다 (12/9 KHW 결정, AGENTS.md 5-6 예외).
+담당자가 고쳐 저장한 본문은 수정 이력에 남아 있어 되살릴 수 있다.
 """
 
 import json
@@ -88,29 +89,34 @@ def _save(
     prev: dict[tuple[str, str | None], MailDraft],
     cfg: dict[str, Any],
 ) -> MailDraft:
-    """초안 저장 (B2-04 규칙, AGENTS.md 5-6).
+    """초안 저장 (B2-04 규칙, 12/9 KHW: 다시 만들면 새 초안으로).
 
-    - 담당자가 고친 본문(final_body)이 있으면 그 본문을 검사한다. 실제로 나갈 글이라서.
-    - 고친 본문이 있는데 AI 본문이 바뀌면 "AI 초안 바뀜"을 단다. 담당자가 다시 저장할 때까지 남긴다.
-    - 고친 본문 없이 AI 본문 그대로 승인했는데 AI 본문이 바뀌면 승인을 푼다.
+    - AI 본문이 바뀌었으면 본문을 새 AI 초안으로 바꾼다. 담당자가 고친 본문(final_body)은 지우고
+      "본문을 새 초안으로 바꿈"을 단다. 고친 본문은 저장할 때 수정 이력에 남았다.
+    - AI 본문이 그대로면 담당자가 고친 본문을 그대로 둔다 (바뀔 내용이 없으므로).
+    - AI 본문이 바뀌면 승인을 푼다 (새 본문을 다시 확인해야 하므로).
     - 발송한 초안은 보낸 기록이라 건드리지 않는다 (고치기와 같이 다시 만들기도 막는다).
     """
     old = prev.get((str(new.kind), new.customer_id))
     if old is not None and old.status == MailStatus.sent:
         return old
-    edited = old is not None and old.final_body is not None
-    body = old.final_body if old is not None and old.final_body is not None else new.ai_body
+    ai_changed = old is not None and old.ai_body != new.ai_body
+    replaced = ai_changed and old is not None and old.final_body is not None
+    keep = old is not None and old.final_body is not None and not ai_changed
+    body = old.final_body if keep and old is not None and old.final_body else new.ai_body
     warnings = check(body) + extra
     note = cfg["draft_warnings"]
-    ai_changed = old is not None and old.ai_body != new.ai_body
-    if edited and old is not None and (ai_changed or note["ai_changed"] in old.warnings):
-        warnings.append(note["ai_changed"])
-    revoke = old is not None and not edited and ai_changed and old.status == MailStatus.approved
+    if replaced:
+        warnings.append(note["replaced"])
+    revoke = ai_changed and old is not None and old.status == MailStatus.approved
     if revoke:
         warnings.append(note["approval_revoked"])
     saved = repo.upsert_draft(new.model_copy(update={"warnings": warnings}))
+    if replaced:
+        repo.update_draft(saved.id, final_body=None)
     if revoke:
         repo.revoke_approval(saved.id)
+    if replaced or revoke:
         got = repo.get_draft(saved.id)
         assert got is not None
         return got
@@ -147,7 +153,7 @@ def save_edit(
     rest = [
         w
         for w in checks.other_warnings(d.warnings)
-        if w not in (note["ai_changed"], note["approval_revoked"])
+        if w not in (note["ai_changed"], note["approval_revoked"], note["replaced"])
     ]
     try:
         ws = load_selection(d.run_id, token, source)

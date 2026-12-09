@@ -168,6 +168,7 @@ def check_lines(
     out += _group(t["check_board"], [_board_line(i, names or {}) for i in extra])
     out += _group(t["check_unconfirmed"], [_short(c) for c in changes if not c.final_summary])
     out += _group(t["check_mismatch"], [_short(c) for c in changes if c.crosscheck in MISMATCH])
+    out += _group(t["check_missing"], missing_lines(changes, reannounce))
     out += _group(
         t["check_window"],
         [_short(c) for c in changes if _out_of_window(c, period)],
@@ -179,6 +180,51 @@ def check_lines(
         out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
+    return out
+
+
+def _missing_labels(lines: list[str]) -> list[str]:
+    """'확인 필요'가 든 줄의 이름 (예: "1. 대상 제품: 확인 필요" → "대상 제품")."""
+    out: list[str] = []
+    for ln in lines:
+        if MISSING not in ln or _LAW_HEAD.match(ln.strip()):
+            continue
+        label = re.sub(r"^\s*(?:#|\d+[.)]|[-·■])?\s*", "", ln.split(":")[0]).strip()
+        out.append(label if ":" in ln and label else ln.strip()[:30])
+    return out
+
+
+def missing_lines(changes: list[LawChange], reannounce: str | None) -> list[str]:
+    """새 개정·재안내 글에서 '확인 필요'가 남은 법령마다 한 줄 (12/9 KHW: 메일에 그대로 나가서).
+
+    제목 줄의 날짜·번호가 '확인 필요'면 그 법령도 넣는다.
+    """
+    out: list[str] = []
+    for c in changes:
+        body = line(c)
+        if MISSING in body:
+            labels = _missing_labels(body.splitlines()[1:])
+            head = MISSING in body.splitlines()[0]
+            what = " · ".join(([] if not head else ["제목 칸"]) + labels)
+            out.append(f"{_short(c)} → {what}")
+    if reannounce:
+        title = ""
+        block: list[str] = []
+        blocks: list[tuple[str, list[str]]] = []
+        for ln in reannounce.splitlines():
+            if _LAW_HEAD.match(ln.strip()):
+                if title or block:
+                    blocks.append((title, block))
+                title, block = unlink(ln.strip()).lstrip("# "), []
+            else:
+                block.append(ln)
+        blocks.append((title, block))
+        for title, rows in blocks:
+            labels = _missing_labels(rows)
+            if MISSING in title:
+                labels = ["제목 칸", *labels]
+            if labels:
+                out.append(f"   - {title or '재안내 글'} → {' · '.join(labels)}")
     return out
 
 

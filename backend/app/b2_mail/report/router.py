@@ -57,18 +57,23 @@ def get_reannounce_options(
 
 class SectionOrderBody(BaseModel):
     order: list[str]  # 섹션 이름: unfit, inspection, law, tip (부적합은 늘 맨 앞으로 고쳐 저장)
+    # [이번 주 빼기]로 뺀 섹션 (이 주에만, 부적합은 뺄 수 없음). 보내지 않으면(None) 그대로 둔다
+    dropped: list[str] | None = None
 
 
 @router.get("/runs/{run_id}/report/order", response_model=SectionOrderBody)
 def get_order(run_id: int) -> SectionOrderBody:
-    """저장해 둔 섹션 순서 (없으면 기본 순서)."""
-    return SectionOrderBody(order=service.get_section_order(run_id))
+    """저장해 둔 섹션 순서 (없으면 기본 순서)와 이번 주 뺀 섹션."""
+    return SectionOrderBody(
+        order=service.get_section_order(run_id), dropped=service.get_section_dropped(run_id)
+    )
 
 
 @router.put("/runs/{run_id}/report/order", response_model=SectionOrderBody)
 def put_order(run_id: int, body: SectionOrderBody) -> SectionOrderBody:
-    """섹션 순서 저장. 다시 조립하면 메일 본문 번호에 반영된다."""
-    return SectionOrderBody(order=service.set_section_order(run_id, body.order))
+    """섹션 순서·이번 주 뺀 섹션 저장. 다시 조립하면 메일 본문(번호 포함)에 반영된다."""
+    order, dropped = service.set_section_order(run_id, body.order, body.dropped)
+    return SectionOrderBody(order=order, dropped=dropped)
 
 
 class CountsOut(BaseModel):
@@ -90,6 +95,7 @@ def get_counts(
 class ReadyOut(BaseModel):
     blocked: bool  # True면 [보고서 조립]·[메일 초안 만들기]를 잠근다
     message: str | None = None  # b1이 준 안내 문구 (검토 필요 N건 등)
+    built: bool = False  # 이 주에 조립한 보고서가 있으면 True (버튼 이름 [보고서 재조립])
 
 
 @router.get("/runs/{run_id}/report/ready", response_model=ReadyOut)
@@ -101,9 +107,10 @@ def get_ready(
     잠그는 것은 '검토 필요가 남음'(409)뿐이다. b1이 꺼져 있는 등 다른 오류는 잠그지 않고,
     [보고서 조립]을 눌렀을 때 오류 칸에 그대로 보여 준다.
     """
+    built = service.is_built(run_id)
     try:
         load_selection(run_id, token, source)
     except B1Unavailable as e:
         if e.status_code == 409:
-            return ReadyOut(blocked=True, message=str(e))
-    return ReadyOut(blocked=False)
+            return ReadyOut(blocked=True, message=str(e), built=built)
+    return ReadyOut(blocked=False, built=built)
