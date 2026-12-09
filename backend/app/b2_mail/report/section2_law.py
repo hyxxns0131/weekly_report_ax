@@ -117,6 +117,37 @@ def _out_of_window(c: LawChange, period: tuple[date, date]) -> bool:
     return not (start <= d <= end)
 
 
+def _new_day(c: LawChange) -> date | None:
+    return c.promulgated_at or c.effective_at
+
+
+def order_new(changes: list[LawChange]) -> list[LawChange]:
+    """메일 법령 순서 ① 최근 공지 먼저 (12/8 미팅): 공포·고시일(없으면 시행일)이 늦은 것부터.
+    날짜가 둘 다 없으면 맨 뒤. 같은 날은 b1이 준 순서 그대로."""
+    dated = [(d, c) for c in changes if (d := _new_day(c)) is not None]
+    dated.sort(key=lambda p: p[0], reverse=True)
+    return [c for _, c in dated] + [c for c in changes if _new_day(c) is None]
+
+
+def _as_date(v: str | None) -> date | None:
+    """'2026-12-01'·'2026.12.01.' 같은 b1 날짜 글 → date. 못 읽으면 None."""
+    m = re.search(r"(\d{4})\D(\d{1,2})\D(\d{1,2})", v or "")
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+    except ValueError:
+        return None
+
+
+def order_options(opts: list["ReannounceOption"], today: date) -> list["ReannounceOption"]:
+    """재안내 고르기 순서 ② 곧 시행 먼저 (12/8 미팅): 아직 시행 전인 것은 시행일이 가까운 순,
+    그다음 이미 시행된 것은 최근 시행 순, 시행일을 모르는 것은 맨 뒤."""
+    dated = [(d, o) for o in opts if (d := _as_date(o.effective_at)) is not None]
+    soon = sorted((p for p in dated if p[0] >= today), key=lambda p: p[0])
+    past = sorted((p for p in dated if p[0] < today), key=lambda p: p[0], reverse=True)
+    unknown = [o for o in opts if _as_date(o.effective_at) is None]
+    return [o for _, o in soon + past] + unknown
+
+
 def _group(title: str, lines: list[str]) -> list[str]:
     return [f"  ■ {title} ({len(lines)}건)", *lines] if lines else []
 

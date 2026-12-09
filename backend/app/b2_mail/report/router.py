@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.b2_mail.input import B1Unavailable, load_reannounce, load_selection
 from app.b2_mail.report import section2_law, service
 from app.core.auth.deps import current_token
+from app.core.storage.local_db import now_kst
 
 router = APIRouter()
 
@@ -52,7 +53,8 @@ def get_reannounce_options(
         rows = load_reannounce(run_id, token, source)
     except B1Unavailable as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
-    return [section2_law.reannounce_option(r) for r in rows]
+    opts = [section2_law.reannounce_option(r) for r in rows]
+    return section2_law.order_options(opts, now_kst().date())  # 곧 시행 먼저 (12/8 미팅)
 
 
 class SectionOrderBody(BaseModel):
