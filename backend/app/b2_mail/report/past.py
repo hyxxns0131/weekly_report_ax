@@ -30,7 +30,7 @@ class PastText(BaseModel):
     title: str  # 목록 이름 (법령명들 또는 팁 주제·첫 줄)
     text: str  # 글상자에 넣을 글 그대로
     # law = 법령 재안내 / 팁: fixed 고정 주제 · week 이번 주 자료 · own 직접 쓴 글
-    kind: Literal["law", "fixed", "week", "own"]
+    kind: Literal["law", "fixed", "week", "own", "upload"]
     topic_id: str | None = None  # 팁 주제 (직접 쓴 글이면 None)
     sent_on: str | None = None  # 그 주 메일을 보낸 날 "12/05" (안 보냈으면 None)
     weeks: int = 1  # 같은 글을 쓴 주 수
@@ -58,9 +58,16 @@ def _sent_on(drafts: list[MailDraft]) -> str | None:
     return f"{at.month:02d}/{at.day:02d}"
 
 
-def _tip_kind(topic_id: str | None, fixed: dict[str, str]) -> Literal["fixed", "week", "own"]:
+UPLOAD_TOPIC = "upload"  # tips/upload.py와 같은 값 (AI활용 주간 검역 정보 만들기)
+
+
+def _tip_kind(
+    topic_id: str | None, fixed: dict[str, str]
+) -> Literal["fixed", "week", "own", "upload"]:
     if topic_id is None:
         return "own"
+    if topic_id == UPLOAD_TOPIC:
+        return "upload"
     return "fixed" if topic_id in fixed else "week"
 
 
@@ -85,7 +92,7 @@ def past_texts(
             out[text].weeks += 1
             continue
         if field == "reannounce":
-            kind: Literal["law", "fixed", "week", "own"] = "law"
+            kind: Literal["law", "fixed", "week", "own", "upload"] = "law"
             topic_id, title = None, _law_title(text)
         else:
             topic_id = body.get("tip_topic")

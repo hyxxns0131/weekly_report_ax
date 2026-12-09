@@ -358,7 +358,7 @@ weekly_report/
 │  │
 │  ├─ prompts/
 │  │  ├─ b1/  LSH   classify.v1.md · extract.v1.md · law_summary.v1.md · match_assist.v1.md
-│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md · tips.v2.md (12/5 관세법인 검역 담당자 페르소나, 지금 쓰는 것)
+│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md · tips.v2.md (12/5 관세법인 검역 담당자 페르소나, [주제 고르기] 초안) · tips.v3.md (12/10 올린 자료 요약, 'AI활용 주간 검역 정보 만들기')
 │  ├─ templates/   KHW   staff_summary.md.j2 · customer_mail.md.j2 · parts/section1.md.j2 · section2.md.j2 · section3.md.j2
 │  ├─ config/
 │  │  ├─ b1/  LSH   sources.json · scope.json · food_types.json · countries.json · customers/sample_*.json
@@ -639,6 +639,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/b2/runs/{run_id}/report/reannounce/options | 재안내 칸 고르기 목록: b1에서 재안내를 허용한 지난 개정(#96)을 메일 양식 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)로. 조문 원문은 화면 [원문 보기] 전용, 메일에 넣지 않음 | B2-01 |
 | GET | /api/b2/runs/{run_id}/report/reannounce/past | [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글(지금 주 제외, 같은 글은 최신 주 한 줄, 보낸 날 참고 표시) | B2-01 |
 | GET | /api/b2/runs/{run_id}/tip/past | 오늘의 팁 [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글(직접 쓴 글 포함) | B2-07 |
+| POST | /api/b2/runs/{run_id}/tips/summarize | 'AI활용 주간 검역 정보 만들기'(SAMC 12/10): 올린 글·PDF·사진·hwpx·txt를 AI가 '주간 검역 정보 안내' 모양으로 요약한 초안 (저장 안 함, 파일도 안 남김). 글은 고객사 이름을 가리고, PDF는 pypdf로 검사해 이름이 있으면 원본 대신 이름을 가린 글로만 보냄, 사진·스캔 PDF는 `no_customer_ack` 없으면 400, AI 꺼짐 409 | B2-07 |
 | POST | /api/b2/runs/{run_id}/drafts | 메일 초안 생성 | B2-02,03 |
 | GET | /api/b2/runs/{run_id}/drafts | 초안 목록 | B2-04 |
 | PATCH | /api/b2/drafts/{draft_id} | 본문 수정 | B2-04 |

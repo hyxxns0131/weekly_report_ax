@@ -7,6 +7,7 @@ import { color } from "../../../components/ui/tokens";
 import { getPastTips, getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
 import type { PastText, TipDraft, TipTopic } from "../../../lib/types/b2";
 import { pastLabel } from "./pastLabel";
+import { TipUploadDialog } from "./TipUploadDialog";
 
 const TEXT = {
   title: "오늘의 팁",
@@ -20,6 +21,9 @@ const TEXT = {
     `${week}에 쓴 안내를 넣었어요. 날짜·숫자·근거 링크가 지금도 맞는지 확인하고 [저장]을 눌러 주세요.`,
   pastFailed: "지난 안내를 불러오지 못했어요",
   draft: "초안 만들기",
+  // SAMC 12/10 답 [4]-2: 올린 자료를 AI가 요약 (주제 고르기는 그대로 남김)
+  upload: "AI활용 주간 검역 정보 만들기",
+  uploadPut: "올린 자료로 만든 AI 요약을 넣었어요. 원문과 대조하고 출처 줄을 확인한 뒤 [저장]을 눌러 주세요.",
   save: "저장",
   remove: "팁 전체 빼기",
   basis: "근거 (그대로 붙음)",
@@ -59,6 +63,7 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
   const [pastNote, setPastNote] = useState<string | null>(null);
   // 지난 안내에서 불러온 글의 주제 (undefined = 지난 안내를 불러오지 않음, null = 직접 쓴 글)
   const [pastTopic, setPastTopic] = useState<string | null | undefined>(undefined);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   useEffect(() => {
     setPast([]);
@@ -159,6 +164,18 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
     setPastNote(TEXT.pastPicked(p.week_label.replace(/^\d+년\s*/, "")));
   }
 
+  // 'AI활용 주간 검역 정보 만들기' 창의 [글상자에 넣기]
+  function putUpload(d: TipDraft) {
+    if (warnLeave && !window.confirm(TEXT.overwrite)) return;
+    setUploadOpen(false);
+    setTopicId("");
+    setDraft(d);
+    setText(d.text);
+    setSuggested(false);
+    setPastTopic(undefined);
+    setPastNote(TEXT.uploadPut);
+  }
+
   const save = (value: string | null) => run(async () => {
     // 글을 만든 주제: 방금 만든 초안의 주제 → 저장해 둔 글을 고친 것이면 그 주제 → 직접 쓴 글이면 없음
     // 지난 안내를 불러왔으면 그 글의 주제 (12/9)
@@ -213,7 +230,9 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
           )}
         </select>
         <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => setUploadOpen(true)}>{TEXT.upload}</button>
       </div>
+      {uploadOpen && <TipUploadDialog runId={runId} onPut={putUpload} onClose={() => setUploadOpen(false)} />}
       {pastNote && <p style={{ margin: "8px 0 0", color: color.warning, fontSize: 13 }}>{pastNote}</p>}
       {topic && (
         <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>

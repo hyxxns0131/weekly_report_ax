@@ -9,6 +9,8 @@
 import re
 from typing import Any
 
+from app.core import masking
+
 LINK = re.compile(r"https?://\S+")
 # 12/8 전 근거 줄 모양 "국가법령정보센터: https://…" (사이트 이름 + 콜론 + 주소만 있는 줄)
 _SITE_LINE = re.compile(r"^(?P<name>[^\s:][^:]{0,29}?)\s*:\s*(?P<url>https?://\S+)$")
@@ -31,6 +33,24 @@ def _text() -> dict[str, Any]:
 
     data: dict[str, Any] = config()["section3"]
     return data
+
+
+_TOKEN = re.compile(r"\[C\d{3,}\]")  # masking.token() 모양
+
+
+def hide_customers(tip: str | None, names: masking.NameMap) -> tuple[str | None, bool]:
+    """고객사 메일용 팁: 고객사 이름을 '해당 화주'로 바꾼다.
+
+    팁은 모든 고객사에 같이 가는 글이라 다른 고객사 이름이 나가면 안 된다 (12/10 KHW).
+
+    담당자용 요약은 이 함수를 쓰지 않는다(실제 이름 그대로). 바꾼 게 있으면 True.
+    """
+    if not tip:
+        return tip, False
+    masked = masking.mask(tip, names)
+    if masked == tip:
+        return tip, False
+    return _TOKEN.sub(_text()["customer_hidden"], masked), True
 
 
 def has_basis(tip: str | None) -> bool:
