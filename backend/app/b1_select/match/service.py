@@ -24,7 +24,7 @@ from app.b1_select.match.rules import (
     product,
 )
 from app.core.config import REPO_ROOT
-from app.core.schema import Category, CustomerMatch, ExtractedInfo
+from app.core.schema import Category, Confidence, CustomerMatch, ExtractedInfo
 from app.core.storage import repo
 
 MATCH_JSON = REPO_ROOT / "backend" / "config" / "b1" / "match.json"
@@ -98,3 +98,20 @@ def match_item(item_id: str, customers: list[Customer] | None = None) -> None:
 
 def clear_item(item_id: str) -> None:
     repo.delete_ai_matches(item_id)
+
+
+def confirm_candidates(item_id: str) -> int:
+    """담당자가 항목을 '관련'으로 정하면 그 항목의 △ 후보 고객사(AI 보통 신뢰도)도 확정한다 (12-09).
+
+    메일(b2 section1)에는 확정된 고객사(final_matched=True 또는 AI 높음)만 들어간다. 항목만 관련으로
+    바꾸고 △ 고객사를 그대로 두면 고객사별 요약에 '검토 필요'가 남고, 메일에서는 말없이 빠진다.
+    담당자가 이미 정한 고객사(final_matched)는 건드리지 않는다 (AGENTS.md 0-5).
+    확정한 수를 돌려준다.
+    """
+    n = 0
+    for m in repo.list_matches_for_item(item_id):
+        if m.final_matched is None and m.ai_matched and m.confidence != Confidence.high:
+            m.final_matched = True
+            repo.save_match(m)
+            n += 1
+    return n
