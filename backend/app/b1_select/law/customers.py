@@ -164,11 +164,23 @@ def to_mail(run_id: int, law: LawChange, customers: list[Customer] | None = None
 
 
 def for_mail(run_id: int) -> dict[str, list[str]]:
-    """b2용 {법령 id: [고객사 id]}. 메일로 가는 법령만, 담당자가 제외하지 않은 고객사."""
+    """b2용 {법령 id: [고객사 id]}. 메일로 가는 법령만, 담당자가 제외하지 않은 고객사.
+
+    12-09: 관련 고객사가 없는 이번 주 법령은 빈 목록으로 넣는다. 담당자용 요약에는 들어가고
+    (result.py), 고객사 메일에서는 빠진다. b2는 이 목록에 없는 법령을 모든 고객사에 넣으므로
+    (누락 방지) 빈 목록이 꼭 있어야 한다."""
     customers = load_customers()
+    run = local_db.get_run(run_id)
     out: dict[str, list[str]] = {}
     for law in notices.live_laws(run_id):
         if not to_mail(run_id, law, customers):
+            alone = (
+                run is not None
+                and in_period(law, run.period_start, run.period_end)
+                and state(run_id, law, customers) == Label.irrelevant
+            )
+            if alone:
+                out[law.id] = []
             continue
         on = [
             m.customer_id

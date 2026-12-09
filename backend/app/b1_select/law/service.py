@@ -249,7 +249,7 @@ def fetch(run_id: int) -> LawFetchResult:
     picked += watch.upcoming(start, end, {c.id for c in picked})
     watch.remember(picked)
     picked = crosscheck.crosscheck(picked, notices=[])
-    # 식약처 공지도 법령 묶음으로 (12-08). 공지를 읽었으면 법제처와 이름으로 대조한다 (B1-14)
+    # 식약처 공지를 읽었으면 법제처와 이름으로 대조만 한다 (B1-14). 공지는 항목 카드로 (12-09)
     raws = notices.raw_notices(run_id)
     if raws:
         for c in picked:
