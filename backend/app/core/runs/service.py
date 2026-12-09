@@ -35,7 +35,7 @@ class RunStatus(BaseModel):
     counts: RunCounts
     steps: list[StepStatus]
     current: dict[Group, str | None]  # 탭마다 지금 단계 key (모두 끝났으면 None)
-    materials_ready: bool  # 자료 선별·고객사 매칭 3단계가 모두 끝났는지
+    materials_ready: bool  # 메일로 넘어갈 만큼 자료 선별이 끝났는지 (b1 잠금과 같은 기준)
     todos: list[Todo]  # 사람이 확인할 일 (0건은 뺀다)
 
 
@@ -147,6 +147,8 @@ def run_status(run: local_db.RunRow) -> RunStatus:
         counts=c,
         steps=steps,
         current=current,
-        materials_ready=current["b1"] is None,
+        # 12/10 KHW: 자료 선별 화면(b1 잠금)과 같은 기준. 추출 칸 '확인 필요'는 메일에
+        # "확인 필요"로 나가도 되는 칸이라 잠그지 않는다 (단계 바에는 "확인 필요 N칸"으로 남는다)
+        materials_ready=c.raw_items > 0 and c.selected >= c.raw_items and c.review_needed == 0,
         todos=_todos(c, local_db.run_mails(run.id)),
     )

@@ -111,4 +111,6 @@ export interface ReannounceOption {
   articles: string | null; // 조문 원문: [원문 보기] 전용, 메일에 넣지 않는다
   ai_used: boolean; // 확인한 요지가 없어 AI 발췌를 씀 → "확인 필요" 경고
   source_url: string | null;
+  promulgated_at?: string | null; // 고르기 목록에 붙이는 공포·고시일 (12/10)
+  effective_at?: string | null; // 시행일
 }

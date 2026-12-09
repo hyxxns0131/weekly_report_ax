@@ -17,6 +17,8 @@ import type { ReannounceOption } from "../../../lib/types/b2";
 
 const TEXT = {
   title: "법령 재안내",
+  dates: (p: string, e: string) => ` · 공포·고시 ${p} · 시행 ${e}`,
+  noDate: "확인 필요",
   help:
     "지난 개정을 다시 알리고 싶을 때 씁니다. 새 개정이 없는 주에는 법령 섹션에 이 글만, 새 개정이 있는 주에는 개정 목록 아래에 붙습니다. 맨 앞 안내 문장은 보고서가 붙여 줍니다(고른 법령이 있으면 \"…이전에 안내드린 「법령명」의 개정사항에 대하여 재안내드립니다.\", 직접 쓴 글뿐이면 \"…중요한 내용을 재안내드립니다.\"). 아래에서 법령을 고르면 글이 채워지고, 1. 대상 제품·2. 조건은 원문을 보고 직접 채워 주세요. # 요약 줄은 형광펜(==…==)이 기본이라 필요 없으면 지워 주세요.",
   placeholder:
@@ -196,7 +198,7 @@ export function ReannouncePanel({
           <option value="" disabled>{TEXT.pick}</option>
           {options.map((o) => (
             <option key={o.law_id} value={o.law_id} disabled={inText.includes(o)}>
-              {o.title}{inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
+              {label(o)}{inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
             </option>
           ))}
         </select>
@@ -213,7 +215,7 @@ export function ReannouncePanel({
           <div style={{ color: color.muted, marginBottom: 4 }}>{TEXT.inText}</div>
           {inText.map((o) => (
             <div key={o.law_id} style={{ marginBottom: 4 }}>
-              {o.title}{" "}
+              {label(o)}{" "}
               {isSaved(o) ? <Badge tone="success">{TEXT.savedTag}</Badge> : <Badge tone="warning">{TEXT.draftTag}</Badge>}{" "}
               {o.ai_used && <span title={TEXT.aiUsedTitle}><Badge tone="warning">{TEXT.aiUsed}</Badge></span>}{" "}
               <button type="button" disabled={!o.articles}
@@ -286,3 +288,15 @@ function removeLawBlock(text: string, head: string): string {
   while (start > 0 && lines[start - 1].trim() === "") start -= 1;
   return [...lines.slice(0, start), ...lines.slice(end)].join("\n").trim();
 }
+
+/** "2026-12-03" → "12/3". 없으면 "확인 필요". */
+function md(d: string | null | undefined): string {
+  const m = d?.match(/^\d{4}-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : TEXT.noDate;
+}
+
+/** 고르기 목록 이름 뒤에 붙이는 날짜 (12/10, 미팅 12/8: 법령마다 공포·고시일·시행일). */
+const dates = (o: ReannounceOption): string => TEXT.dates(md(o.promulgated_at), md(o.effective_at));
+
+/** b1 이름 끝의 "(시행 …)"은 빼고 공포·고시일·시행일을 함께 붙인다 (같은 날짜가 두 번 보이지 않게). */
+const label = (o: ReannounceOption): string => o.title.replace(/\s*\(시행 [^)]*\)\s*$/, "") + dates(o);

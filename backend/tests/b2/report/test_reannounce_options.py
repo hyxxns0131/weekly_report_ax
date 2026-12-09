@@ -163,3 +163,33 @@ def test_old_saved_text_moves_source_to_heading() -> None:
         "직접 쓴 글\n출처: https://example.com/x"
     )
     assert "](https://example.com/law/1)" in render([], old)
+
+
+def test_target_and_conditions_from_b1() -> None:
+    """b1이 준 대상 제품·고객사 지침을 그대로 쓴다 (12/10). 이어 붙은 "- " 항목은 줄로 나눈다."""
+    from app.b2_mail.report.section2_law import reannounce_option
+
+    text = reannounce_option(
+        {
+            "law_id": "law:1",
+            "law_name": "가상 고시",
+            "target_products": "위스키, 브랜디",
+            "conditions": "- 신청서를 새 서식으로 낼 것. - 수수료는 민원 방식에 따라 다름.",
+        }
+    ).text.splitlines()
+    assert text[1] == "1. 대상 제품: 위스키, 브랜디"
+    assert text[2:5] == [
+        "2. 조건:",
+        "  - 신청서를 새 서식으로 낼 것.",
+        "  - 수수료는 민원 방식에 따라 다름.",
+    ]
+
+
+def test_single_condition_stays_on_one_line() -> None:
+    from app.b2_mail.report.section2_law import reannounce_option
+
+    text = reannounce_option(
+        {"law_id": "law:2", "law_name": "가상 고시", "conditions": "표시를 고칠 것."}
+    ).text
+    assert "1. 대상 제품: 확인 필요" in text
+    assert "2. 조건: 표시를 고칠 것." in text

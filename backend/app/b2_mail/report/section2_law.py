@@ -15,7 +15,7 @@
 """
 
 import re
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel
@@ -101,15 +101,20 @@ def line(c: LawChange) -> str:
 
 
 def _short(c: LawChange) -> str:
-    return f"   - 「{_v(c.law_name)}」 ({_v(c.number)}) · 시행 {_v(c.effective_at)}"
+    return (
+        f"   - 「{_v(c.law_name)}」 ({_v(c.number)}) · "
+        f"공포·고시 {_v(c.promulgated_at)} · 시행 {_v(c.effective_at)}"
+    )
 
 
-def _out_of_window(c: LawChange, period: tuple[date, date], lookback: int) -> bool:
-    """시행일이 없거나, 보고 기간(월요일 - lookback일 ~ 일요일) 밖이면 True (시행 예정 포함)."""
-    if c.effective_at is None:
-        return True
+def _out_of_window(c: LawChange, period: tuple[date, date]) -> bool:
+    """이번 주 새 법령이 아니면 True. b1 result.in_period와 같은 규칙 (12/10, #127 뒤):
+    공포·고시일 기준, 공포일이 없으면 시행일, 둘 다 없으면 기간 안으로 본다."""
+    d = c.promulgated_at or c.effective_at
+    if d is None:
+        return False
     start, end = period
-    return not (start - timedelta(days=lookback) <= c.effective_at <= end)
+    return not (start <= d <= end)
 
 
 def _group(title: str, lines: list[str]) -> list[str]:
@@ -165,7 +170,7 @@ def check_lines(
     out += _group(t["check_mismatch"], [_short(c) for c in changes if c.crosscheck in MISMATCH])
     out += _group(
         t["check_window"],
-        [_short(c) for c in changes if _out_of_window(c, period, int(t["lookback_days"]))],
+        [_short(c) for c in changes if _out_of_window(c, period)],
     )
     if reannounce and allowed_heads is not None:
         # 날짜 모양을 맞춰 비교한다: #101 전에 저장한 글은 "2026-11-27" 모양이다 (#101 리뷰)
@@ -303,6 +308,9 @@ class ReannounceOption(BaseModel):
     articles: str | None  # 조문 원문: 화면 [원문 보기] 전용, 메일에 넣지 않는다
     ai_used: bool  # 담당자가 확인한 요지가 없어 AI 발췌를 썼다 → 화면에 "확인 필요" 경고
     source_url: str | None
+    # 고르기 목록에 붙이는 날짜 (12/10, 미팅 12/8 "법령마다 공포·고시일, 시행일 표시")
+    promulgated_at: str | None = None
+    effective_at: str | None = None
 
 
 def _s(raw: dict[str, Any], key: str) -> str | None:
@@ -310,12 +318,37 @@ def _s(raw: dict[str, Any], key: str) -> str | None:
     return str(v).strip() if v not in (None, "") and str(v).strip() else None
 
 
+def _bullets(text: str) -> list[str]:
+    """b1 고객사 지침 글 → 줄 목록.
+    줄바꿈이나 "… . - …"처럼 한 줄에 이어 붙은 "- " 항목을 나눈다."""
+    parts: list[str] = []
+    for line in text.splitlines():
+        parts += re.split(r"(?<=[.。])\s+-\s+", line.strip())
+    return [p.strip().removeprefix("- ").strip() for p in parts if p.strip(" -")]
+
+
+def _target_lines(form: list[str], raw: dict[str, Any]) -> list[str]:
+    """1. 대상 제품 / 2. 조건 줄 (12/10 KHW). b1이 준 값(담당자 수정본 → AI 초안)을 쓰고,
+    없으면 "확인 필요". 조건이 여러 개면 "2. 조건:" 아래에 "- " 줄로 나눈다."""
+    products_label, conditions_label = form[0], form[1]
+    products = _s(raw, "target_products") or MISSING
+    out = [f"{products_label}: {products}"]
+    items = _bullets(_s(raw, "conditions") or "")
+    if not items:
+        out.append(f"{conditions_label}: {MISSING}")
+    elif len(items) == 1:
+        out.append(f"{conditions_label}: {items[0]}")
+    else:
+        out += [f"{conditions_label}:", *(f"  - {i}" for i in items)]
+    return out
+
+
 def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
     """b1 재안내 항목 → 과거 메일(4·6·8·10번) 모양의 글.
 
     # [「법령명」 구분 (번호 · 공포·고시 날짜 · 시행 날짜)](링크)  ← 제목에 원문 링크 (12/8)
-    1. 대상 제품: 확인 필요      ← b1에 없는 칸. 담당자가 원문을 읽고 채운다
-    2. 조건: 확인 필요
+    1. 대상 제품: 위스키      ← b1 target_products (담당자 수정본 → AI 초안), 없으면 확인 필요
+    2. 조건: …               ← b1 conditions, 여러 개면 "  - " 줄로 (12/10)
     # 요약 : 확인한 요지 (없으면 AI 발췌)
 
     첫 안내 문장("이번주는 … 재안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
@@ -337,7 +370,7 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
             f"공포·고시 {day(_s(raw, 'promulgated_at'))} · 시행 {day(_s(raw, 'effective_at'))})",
             _s(raw, "source_url"),
         ),
-        *(f"{label}: {MISSING}" for label in t["reannounce_form"]),
+        *_target_lines(t["reannounce_form"], raw),
         f"=={head} : {rows[0]}==" if len(rows) == 1 else f"=={head} :==",
         *(f"  =={r}==" for r in (rows if len(rows) > 1 else [])),
     ]
@@ -348,6 +381,8 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
         articles=_s(raw, "articles"),
         ai_used=summary is None and ai is not None,
         source_url=_s(raw, "source_url"),
+        promulgated_at=_s(raw, "promulgated_at"),
+        effective_at=_s(raw, "effective_at"),
     )
 
 

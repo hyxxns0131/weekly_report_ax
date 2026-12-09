@@ -325,3 +325,12 @@ def test_photo_placeholder_line_becomes_box() -> None:
     out = to_html("   [사진: 위반 제품 사진]")
     assert "📷 사진 넣을 자리: 위반 제품 사진" in out
     assert "dashed" in out
+
+
+def test_bold_whole_type_cell_stays_bold_on_both_lines() -> None:
+    """칸 통째로 굵게: "[제품구분] 품목"도, 칸 안 줄바꿈( // )을 넘어도
+    "**"가 글자로 남지 않는다 (12/10)."""
+    for cell in ("**[기구] 가상 용기**", "**[기구] // 가상 용기**"):
+        out = to_html(f"| 제품명 |\n|---|\n| {cell} |")
+        assert "**" not in out
+        assert "<b>[기구]</b><br><b>가상 용기</b>" in out

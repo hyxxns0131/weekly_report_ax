@@ -226,15 +226,47 @@ def _th(cell: str, rs: int = 1, cs: int = 1, pos: str = "") -> str:
     return f'<th bgcolor="{bg}"{pos} style="{style}"{_span(rs, cs)}>{inner}</th>'
 
 
-def _cell_html(cell: str) -> str:
-    return "<br>".join(_cell_part(p) for p in cell.split(CELL_BR))
+_MARKS = ("**", "__", "==")
+_EDGE_MARKS = re.compile(r"^((?:\*\*|__|==)*)(.*?)((?:\*\*|__|==)*)$", re.S)
 
 
-def _cell_part(cell: str) -> str:
-    m = _TYPE_CELL.match(cell)
+def _balanced(parts: list[str]) -> list[str]:
+    """칸 안 줄바꿈( // )을 넘는 꾸밈(**·__·==)을 줄마다 닫고 다시 연다 (12/10 KHW).
+    "**[구분] // 품목**"을 통째로 굵게 하면 줄마다 "**"가 하나씩만 남아
+    글자로 보이던 것을 막는다."""
+    out: list[str] = []
+    carry = ""
+    for p in parts:
+        p = carry + p
+        open_marks = [m for m in _MARKS if p.count(m) % 2]
+        out.append(p + "".join(reversed(open_marks)))
+        carry = "".join(open_marks)
+    return out
+
+
+def _pairs(marks: str) -> list[str]:
+    return [marks[i : i + 2] for i in range(0, len(marks), 2)]
+
+
+def _type_split(part: str) -> list[str]:
+    """ "[제품구분] 품목명"은 두 줄로 보인다. 앞뒤 꾸밈(**…**)이 있어도 두 줄 모두에 꾸밈을 둔다."""
+    m = _TYPE_CELL.match(part)
     if m:
-        return f"{html.escape(m.group(1))}<br>{_inline(m.group(2))}"
-    return _inline(cell)
+        return [m.group(1), m.group(2)]
+    e = _EDGE_MARKS.match(part)
+    if e and e.group(1) and _pairs(e.group(1)) == _pairs(e.group(3))[::-1]:
+        t = _TYPE_CELL.match(e.group(2))
+        if t:
+            return [
+                f"{e.group(1)}{t.group(1)}{e.group(3)}",
+                f"{e.group(1)}{t.group(2)}{e.group(3)}",
+            ]
+    return [part]
+
+
+def _cell_html(cell: str) -> str:
+    parts = [q for p in _balanced(cell.split(CELL_BR)) for q in _type_split(p)]
+    return "<br>".join(_inline(p) for p in parts)
 
 
 Pos = tuple[int, int]
