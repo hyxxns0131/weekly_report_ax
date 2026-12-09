@@ -275,3 +275,30 @@ def test_other_news_not_in_customer_mail(
     assert "C003" not in _by_customer(drafts)
     for d in drafts:
         assert news_title not in d["ai_body"], d["customer_id"]
+
+
+def test_tip_customer_names_only_in_staff_mail(
+    client: TestClient, auth_headers: dict[str, str], use_demo: Loader
+) -> None:
+    """팁 속 고객사 이름: 담당자용 요약은 그대로, 고객사 메일은 '해당 화주'로 (12/10 KHW)."""
+    use_demo(None)
+    run_id = _run(client, auth_headers)
+    tip = "회수 안내\n1) C사 수입 간장이 회수되었습니다.\n출처: 식약처 https://www.mfds.go.kr/x"
+    res = client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": tip}, headers=auth_headers)
+    assert res.status_code == 200, res.text
+    drafts = _drafts(client, auth_headers, run_id)
+    assert "C사 수입 간장" in _staff(drafts)["ai_body"]
+    mail = _by_customer(drafts)["C003"]
+    assert "해당 화주 수입 간장" in mail["ai_body"] and "C사" not in mail["ai_body"]
+    assert any("해당 화주" in w for w in mail["warnings"])
+
+
+def test_hide_customers_unit() -> None:
+    from app.b2_mail.report import section3_tip as s3
+
+    assert s3.hide_customers("A사와 a사 안내", {"C001": "A사"}) == (
+        "해당 화주와 해당 화주 안내",
+        True,
+    )
+    assert s3.hide_customers("일반 안내", {"C001": "A사"}) == ("일반 안내", False)
+    assert s3.hide_customers(None, {"C001": "A사"}) == (None, False)

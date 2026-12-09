@@ -96,7 +96,10 @@ def body(
         ),
         "inspection": section1_unfit.render_inspection(items, {}, show_customers=False),
         "law": section2_law.render(laws, again),
-        "tip": section3_tip.render(out.report.section3_tip),
+        # 팁은 모든 고객사에 같이 가는 글: 고객사 이름은 '해당 화주'로 (담당자용은 실제 이름, 12/10)
+        "tip": section3_tip.render(
+            section3_tip.hide_customers(out.report.section3_tip, out.customer_names)[0]
+        ),
     }
     # [이번 주 빼기]로 뺀 섹션은 담당자용처럼 고객사 메일에서도 뺀다 (12/8 미팅)
     bodies = drop(bodies, out.section_dropped)
@@ -125,7 +128,12 @@ def is_dropped(d: MailDraft) -> bool:
 
 
 def warnings(out: ReportOut, customer_id: str, cfg: dict[str, Any]) -> list[str]:
+    w = cfg["customer_warnings"]
+    found: list[str] = []
     count = len(pending_items(out, customer_id))
-    if not count:
-        return []
-    return [cfg["customer_warnings"]["pending_items"].format(count=count)]
+    if count:
+        found.append(w["pending_items"].format(count=count))
+    tip = out.report.section3_tip
+    if section3_tip.render(tip) and section3_tip.hide_customers(tip, out.customer_names)[1]:
+        found.append(w["tip_names_hidden"])
+    return found

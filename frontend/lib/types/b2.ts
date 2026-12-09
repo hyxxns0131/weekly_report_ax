@@ -111,7 +111,7 @@ export interface PastText {
   week_label: string; // "2026년 12월 1주차"
   title: string; // 법령명들 또는 팁 주제·첫 줄
   text: string; // 글상자에 넣을 글
-  kind: "law" | "fixed" | "week" | "own"; // 법령 재안내 / 팁: 고정 주제·이번 주 자료·직접 쓴 글
+  kind: "law" | "fixed" | "week" | "own" | "upload"; // 법령 재안내 / 팁: 고정 주제·이번 주 자료·직접 쓴 글·AI 요약(올린 자료)
   topic_id: string | null;
   sent_on: string | null; // 그 주 메일을 보낸 날 "12/05" (참고용)
   weeks: number; // 같은 글을 쓴 주 수

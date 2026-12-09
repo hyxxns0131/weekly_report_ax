@@ -12,6 +12,19 @@ export const makeTipDraft = (runId: number, topicId: string, useAi = true) =>
     body: JSON.stringify({ topic_id: topicId, use_ai: useAi }),
   });
 
+// 'AI활용 주간 검역 정보 만들기' (SAMC 12/10): 올린 자료 요약 초안. 저장하지 않는다.
+// data는 base64 (data: 머리 없이). 고객사 이름은 서버가 가리거나 검사해 막는다.
+export type UploadFile = { name: string; mime: string; data: string };
+export type SummarizeBody = {
+  text: string;
+  files: UploadFile[];
+  source_name: string;
+  source_url: string;
+  no_customer_ack: boolean; // 사진·스캔 PDF: "고객사 이름이 없는 자료예요" 체크
+};
+export const summarizeUpload = (runId: number, body: SummarizeBody) =>
+  apiFetch<TipDraft>(`/b2/runs/${runId}/tips/summarize`, { method: "POST", body: JSON.stringify(body) });
+
 // [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글 (지금 주 제외, 최신 주 먼저)
 export const getPastTips = (runId: number) => apiFetch<PastText[]>(`/b2/runs/${runId}/tip/past`);
 

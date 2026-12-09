@@ -10,10 +10,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_selection
+from app.b2_mail.input import B1Unavailable, load_customer_names, load_selection
 from app.b2_mail.report.past import PastText, past_texts
 from app.b2_mail.report.service import set_tip
 from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
+from app.b2_mail.tips.upload import SummarizeIn, UploadProblem, summarize
 from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
 from app.core.auth.deps import current_token
 from app.core.period import shown_period
@@ -96,6 +97,29 @@ def make_draft(
     if found is None:
         raise HTTPException(status_code=404, detail="주제를 찾지 못했습니다")
     return ai_draft(found) if body.use_ai else rule_draft(found)
+
+
+@router.post("/runs/{run_id}/tips/summarize", response_model=TipDraft)
+def summarize_upload(
+    run_id: int,
+    body: SummarizeIn,
+    token: Annotated[str | None, Depends(current_token)],
+    source: str = "api",
+) -> TipDraft:
+    """'AI활용 주간 검역 정보 만들기': 올린 자료 요약 초안 (SAMC 12/10). 저장하지 않는다.
+
+    고객사 이름은 가리거나(글) 검사해 막는다(PDF). 사진·스캔 PDF는 담당자 체크가 있어야 보낸다.
+    """
+    if get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="주간 실행을 찾지 못했습니다")
+    try:
+        names = load_customer_names(token, source)
+    except B1Unavailable as e:  # 고객사 이름을 모르면 가릴 수 없으니 보내지 않는다
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    try:
+        return summarize(body, names)
+    except UploadProblem as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
 
 
 @router.get("/runs/{run_id}/tip", response_model=TipBody)
