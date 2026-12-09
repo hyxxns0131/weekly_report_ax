@@ -54,6 +54,7 @@ const TEXT = {
   saved: "저장됨 · 보고서를 조립하면 '주간 법령 개정 소식'에 들어가요",
   savedUnused: "저장됨 · 보고서를 조립하면 '주간 법령 개정 소식'의 새 개정 목록 아래에 들어가요",
   unsaved: "저장하지 않은 수정이 있습니다",
+  droppedOut: "저장됨 · 이번 주 뺀 섹션이라 메일에 안 들어가요 · 넣으려면 위 '메일 섹션 순서'에서 [다시 넣기]",
   done: "저장했어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
   removed: "재안내 글을 뺐어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
   failed: "저장하지 못했어요",
@@ -64,10 +65,12 @@ const TEXT = {
 export function ReannouncePanel({
   runId,
   hasNewLaw,
+  droppedThisWeek,
   onSaved,
 }: {
   runId: number;
   hasNewLaw: boolean | null; // 보고서를 아직 조립하지 않았으면 null (모름)
+  droppedThisWeek: boolean; // 메일 섹션 순서에서 '주간 법령 개정 소식'을 이번 주 뺐으면 true
   onSaved: () => void; // 저장했다 (부모가 '바뀐 내용 있음'을 표시한다)
 }) {
   const [saved, setSaved] = useState<string | null>(null);
@@ -172,7 +175,9 @@ export function ReannouncePanel({
             {hasNewLaw ? TEXT.hintNew : TEXT.hintNoNew(options?.length ?? 0)}
           </span>
         )}
-        {saved && !dirty && <Badge tone="success">{hasNewLaw ? TEXT.savedUnused : TEXT.saved}</Badge>}
+        {saved && !dirty && (droppedThisWeek
+          ? <Badge tone="warning">{TEXT.droppedOut}</Badge>
+          : <Badge tone="success">{hasNewLaw ? TEXT.savedUnused : TEXT.saved}</Badge>)}
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}{" "}
         {stale.length > 0 && <Badge tone="danger">{TEXT.staleBadge(stale.length)}</Badge>}
       </summary>

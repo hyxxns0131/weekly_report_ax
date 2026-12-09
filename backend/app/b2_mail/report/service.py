@@ -210,8 +210,13 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
     bodies, present = _bodies(report, names, cfg, reannounce)
     suffix = unfit_suffix(cfg, ws.period_end)
     # 이번 주 뺀 섹션은 확인 목록도 숨긴다 (예: 법령을 뺐으면 '재안내 글을 써 주세요'가 안 뜨게)
+    check_items, check_review = items, section1_unfit.pick_review(ws.items)
+    if "inspection" in dropped:  # 검사지시를 뺐으면 그 줄도 숨긴다
+        insp = section1_unfit.INSPECTION
+        check_items = [i for i in items if section1_unfit.category_of(i) not in insp]
+        check_review = [i for i in check_review if section1_unfit.category_of(i) not in insp]
     checks = [
-        section1_unfit.check_lines(items, names, section1_unfit.pick_review(ws.items)),
+        section1_unfit.check_lines(check_items, names, check_review),
         []
         if "law" in dropped
         else section2_law.check_lines(

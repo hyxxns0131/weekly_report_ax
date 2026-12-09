@@ -101,7 +101,9 @@ def body(
     # [이번 주 빼기]로 뺀 섹션은 담당자용처럼 고객사 메일에서도 뺀다 (12/8 미팅)
     bodies = drop(bodies, out.section_dropped)
     if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
-        bodies["unfit"] = f"  {rcfg['empty_section1_customer']}"
+        # 검사지시 섹션을 이번 주 뺐으면 문장에서도 '검사지시'를 뺀다 (12/9)
+        key = "inspection" in out.section_dropped and "empty_section1_customer_unfit"
+        bodies["unfit"] = f"  {rcfg[key or 'empty_section1_customer']}"
     order = out.section_order or section_order(None, rcfg)
     # 부적합 기간도 담당자용처럼 제목 뒤에 붙인다: 어느 주 자료인지 고객사도 알 수 있게 (12/5)
     period = unfit_suffix(rcfg, out.report.period_end)

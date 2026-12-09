@@ -14,7 +14,7 @@ import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
-import { buildReport, getReportReady, getSectionCounts } from "../../lib/api/b2/report";
+import { buildReport, getReportReady, getSectionCounts, getSectionOrder } from "../../lib/api/b2/report";
 import { getArchive } from "../../lib/api/b2/send";
 import type { ArchiveState, ReportOut, SectionId } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
@@ -136,6 +136,12 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     if (step !== "report" || blocked !== null) return;
     getSectionCounts(run.id).then((r) => setPreCounts(r.counts)).catch(() => setPreCounts(null));
   }, [run.id, step, blocked, countsTick]);
+  // 이번 주 뺀 섹션: 재안내·팁 칸에 "뺀 섹션이라 안 들어가요"를 보여 주려고 같이 읽는다 (12/9)
+  const [dropped, setDropped] = useState<SectionId[]>([]);
+  useEffect(() => {
+    if (step !== "report") return;
+    getSectionOrder(run.id).then((r) => setDropped(r.dropped ?? [])).catch(() => setDropped([]));
+  }, [run.id, step, countsTick]);
 
   // 세 칸 중 하나를 저장했다: 보고서는 다시 조립하지 않고 '바뀐 내용 있음'만 표시한다 (12/9 KHW: 몰래 반영되면 헷갈림)
   function changed() {
@@ -268,8 +274,8 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
           {/* 메일 섹션 순서 (끌어서 바꾸기) → 보고서에 넣을 글: 법령 재안내 → 오늘의 팁 */}
           <SectionOrderPanel runId={run.id} counts={preCounts} onSaved={changed} />
           <ReannouncePanel runId={run.id} hasNewLaw={report ? report.report.section2_items.length > 0 : null}
-            onSaved={changed} />
-          <TipPanel runId={run.id} onSaved={changed} />
+            droppedThisWeek={dropped.includes("law")} onSaved={changed} />
+          <TipPanel runId={run.id} droppedThisWeek={dropped.includes("tip")} onSaved={changed} />
           {/* 다 정한 뒤 조립 (12/9 KHW): 처음은 [보고서 조립], 이미 있으면 [보고서 재조립] */}
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "4px 0 14px" }}>
             <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => void assemble()}>
