@@ -1,4 +1,8 @@
-"""B1-11 검역 이력 CI 통화 → 원산지, 원산지만 다르면 "검토 필요: 원산지 다름" (가상 데이터만)."""
+"""B1-11 원산지 판단 (가상 데이터만).
+
+- 검역 이력의 결제 통화(CI 통화)로는 원산지를 정하지 않는다 (12-09 기업 미팅).
+- 담당자가 고객사 등록에 원산지를 넣었을 때 원산지만 다르면 "검토 필요: 원산지 다름".
+"""
 
 from app.b1_select.match import history
 from app.b1_select.match.customers import Customer, Keyword
@@ -34,21 +38,14 @@ def _book() -> dict[str, list[dict[int, str]]]:
     }
 
 
-def test_currency_country() -> None:
-    assert history.currency_country("JPY") == "일본"
-    assert history.currency_country("CNY (중국 엔화)") == "중국"
-    assert history.currency_country("EUR") is None  # 유로존 여러 나라
-    assert history.currency_country("USD") is None
-    assert history.currency_country("") is None
-
-
-def test_keywords_get_origin_from_currency() -> None:
+def test_currency_does_not_set_origin() -> None:
+    """12-09 기업 미팅: 원산지가 중국·태국이어도 달러로 결제하는 경우가 많아
+    결제 통화(CI 통화)로 원산지를 추정하지 않는다. 검역 이력 키워드는 모두 전 국가."""
     [c] = history.from_workbook(_book(), {})  # type: ignore[arg-type]
     by_food = {k.food_type: k.origin_country for k in c.keywords}
-    assert by_food["카레"] == "일본"
-    assert by_food["고춧가루"] == "중국"
-    assert by_food["과실주"] is None  # EUR → 전 국가
-    assert by_food["향미유"] is None  # 신고 탭에 없는 제조사 → 전 국가
+    assert set(by_food) >= {"카레", "과실주", "고춧가루", "향미유"}
+    assert all(origin is None for origin in by_food.values())  # JPY·CNY도 원산지로 바꾸지 않음
+    assert not hasattr(history, "currency_country")
 
 
 def _cust() -> Customer:

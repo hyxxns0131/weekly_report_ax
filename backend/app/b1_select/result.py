@@ -68,8 +68,8 @@ def build(run_id: int) -> WeeklySelection:
     items = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        # 식약처 공지는 항목이 아니라 법령으로 간다 (12-08, law/notices.py)
-        if sel is None or not to_mail(sel) or notices.in_law_section(raw):
+        # 식약처 공지도 다른 원문 항목처럼 여기로 온다 (12-09, law/notices.py)
+        if sel is None or not to_mail(sel):
             continue
         items.append(
             SelectedItem(
@@ -92,10 +92,13 @@ def build(run_id: int) -> WeeklySelection:
                     "ai_summary": tidy_excerpt(law.ai_summary),  # 예전에 저장된 발췌도 정리
                 }
             )
-            # 기간 안 + 관련 고객사 있음 (12-08: 법령도 고객사로 판정, law/customers.py)
+            # 기간 안 + 관련 고객사 있음(고객사 메일) 또는 관련 고객사 없음(담당자용 요약에만).
+            # 12-09 사용자 결정: 고객사가 없어도 이번 주 새 법령은 담당자가 보고서에서 봐야 한다.
+            # 고객사 메일에는 /law/customers의 빈 목록으로 빠진다 (law/customers.for_mail).
+            # 검토 필요(△ 후보만)는 메일 탭이 잠겨 여기까지 오지 않는다 (laws_unconfirmed).
             for law in notices.live_laws(run_id)
             if in_period(law, run.period_start, run.period_end)
-            and law_customers.state(run_id, law, customers) == Label.relevant
+            and law_customers.state(run_id, law, customers) != Label.review_needed
         ],
     )
 
@@ -105,8 +108,6 @@ def review_left(run_id: int) -> int:
     n = 0
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if notices.in_law_section(raw):
-            continue  # 법령 묶음에서 고객사로 정한다
         if sel is not None and (sel.final_label or sel.ai_label) == Label.review_needed:
             n += 1
     return n
