@@ -170,10 +170,12 @@ def test_unconfirmed_law_in_period_blocks_mail(
     assert [c["id"] for c in ok.json()["law_changes"]] == ["law:t1"]
 
 
-def test_law_without_customers_does_not_block_or_go_to_mail(
+def test_law_without_customers_goes_to_staff_summary_only(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
-    """관련 고객사가 없는 법령은 막지도 않고 메일로도 안 간다 (12-08 사용자 결정)."""
+    """관련 고객사가 없는 이번 주 법령은 메일 탭을 막지 않는다 (12-08).
+    12-09 사용자 결정: 담당자용 요약에는 들어가고(law_changes), 고객사 메일에서는 빠진다
+    (/law/customers에 빈 목록 → b2가 어느 고객사 메일에도 넣지 않음)."""
     from datetime import date
 
     from app.core.schema import LawChange
@@ -190,4 +192,11 @@ def test_law_without_customers_does_not_block_or_go_to_mail(
     repo.save_law(run["id"], law)
     ok = client.get(f"/api/b1/runs/{run['id']}/result", headers=h)
     assert ok.status_code == 200
-    assert ok.json()["law_changes"] == []
+    assert [c["id"] for c in ok.json()["law_changes"]] == ["law:t3"]
+    to_customers = client.get(f"/api/b1/runs/{run['id']}/law/customers", headers=h).json()
+    assert to_customers == {"law:t3": []}
+
+    from app.b2_mail.report.section2_law import for_customer
+
+    kept, _ = for_customer([law], None, "C001", to_customers)
+    assert kept == []  # 고객사 메일에는 안 들어감

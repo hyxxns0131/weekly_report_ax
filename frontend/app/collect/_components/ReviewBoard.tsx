@@ -14,8 +14,7 @@ import { AiSummaryBox, plainText } from "./AiSummaryBox";
 import type { Category, Label, LawChange, Run } from "../../../lib/types/core";
 import { HelpTip } from "./HelpTip";
 import { ReviewItem } from "./ReviewItem";
-import { showToast, ToastHost } from "./Toast";
-import { setLabel } from "../../../lib/api/b1/classify";
+import { ToastHost } from "./Toast";
 
 const TEXT = {
   step: "② 확인·수정",
@@ -61,12 +60,17 @@ const TEXT = {
   laws: "📜 최신 법령",
   lawWaitCount: (n: number) => `(△ ${n}건 확인 전)`,
   reannounce: "재안내",
-  lawHint: "이번 주 법령 = 보고 기간에 공포·고시된 개정. 부적합처럼 고객사로 정합니다: ✔ 관련 고객사가 있으면 메일로 가고, 없으면 보내지 않습니다. 이번 주 법령이 위, 재안내 후보가 아래입니다",
+  lawHint: "이번 주 법령 = 보고 기간에 공포·고시된 개정. 부적합처럼 고객사로 정합니다: ✔ 관련 고객사가 있으면 그 고객사 메일과 담당자용 요약으로 가고, 없으면 담당자용 요약에만 들어갑니다(고객사 메일에는 안 감). 순서: ① 이번 주 공포·고시(최신순) ② 곧 시행(시행일 가까운 순) ③ 같은 날짜끼리는 영향이 큰(식품 전반·고객사 많은) 개정 먼저",
   reannounceHint: "재안내 a/b = 시행일이 14일 안으로 다가온 지난 개정 b건 중 [재안내]를 켠 수. 켜고 ✔ 관련 고객사가 있어야 메일로 갑니다",
   lawIn: "✔ 메일로",
   lawWait: "△ 고객사 확인",
   lawWaitTarget: "△ 대상 제품 확인",
   lawNoCustomer: "관련 고객사가 없습니다 · 메일로 안 감",
+  lawStaffOnly: "관련 고객사 없음 · 담당자용 요약에만",
+  lawStaffOnlyHint: "이번 주 새 법령이라 담당자용 요약에는 들어갑니다. 고객사 메일에는 들어가지 않습니다. 보낼 고객사가 있으면 아래에서 추가하세요.",
+  allFoods: "식품 전반",
+  customersN: (n: number) => `고객사 ${n}곳`,
+  impactHint: "영향 범위: 관련 고객사(✔·△, 제외한 곳 빼고) 수. 같은 날짜끼리는 영향이 큰 개정을 위에 둡니다",
   lawBody: "📢 공지 내용",
   lawCustomers: "🏢 고객사 판단",
   open: "원문 보기 ↗",
@@ -83,11 +87,7 @@ const TEXT = {
   saving: "저장 중…",
   saved: "✔ 저장했어요 · 담당자 확인으로 바뀌었어요. 메일 탭에서 보고서 조립을 다시 누르면 반영돼요.",
   savedShort: "✔ 저장함",
-  noticeTag: "식약처 공지",
   lawTag: "법령",
-  drop: "✖ 무관으로",
-  dropHint: "이 공지를 보내지 않습니다. 아래 ✖ 무관 묶음에 카드로 옮겨지고, 거기서 [✔ 관련으로] 누르면 돌아옵니다",
-  dropped: "공지를 무관으로 옮겼어요",
   editHint:"고친 요지가 메일에 들어갑니다. AI가 다시 요약해도 덮어쓰지 않습니다.",
   missing: "확인 필요",
 };
@@ -114,14 +114,6 @@ function categoryOf(r: ItemRow): Category {
   return r.selection ? (r.selection.final_category ?? r.selection.ai_category) : "other";
 }
 
-// 식약처 공지는 항목 카드가 아니라 📜 법령 묶음에 보인다 (12-08, backend law/notices.py).
-// 무관으로 옮긴 공지만 ✖ 무관 묶음에 카드로 남는다.
-const NOTICE_SOURCE = "mfds_notice";
-const NOTICE_KIND = "식약처 공지";
-
-function inLawSection(r: ItemRow, l: Label): boolean {
-  return r.raw.source === NOTICE_SOURCE && l !== "irrelevant";
-}
 
 /** 이번 주 새 법령인가 (12-08 기업 미팅: 공포·고시일 기준, backend result.py in_period).
  *  공포일이 없으면 시행일, 둘 다 없으면 이번 주. 아니면 재안내 후보(시행일이 14일 안으로 다가온 개정)다. */
@@ -169,15 +161,32 @@ export function lawCounts(
   return { inside: inLaws.length, toMail, wait, out: out.length, allowed, mail: toMail + outMail, total: laws.length };
 }
 
-/** 정렬 (12-08): 이번 주 법령(법제처 + 식약처 공지)을 공포·고시일 최신순으로 위에,
- *  재안내 후보(곧 시행)는 시행일이 가까운 순으로 아래에. 따로 나누지는 않는다 */
-function sortLaws(laws: LawChange[], run: Run): LawChange[] {
+/** 영향 범위 (12-09): 대상 제품이 식품 전반인가 + 관련 고객사 수(✔·△, 제외한 곳은 빼고) */
+function lawImpact(data: OneClickData, lawId: string): { all: boolean; customers: number } {
+  const t = data.lawTargets[lawId];
+  return {
+    all: Boolean(t && t.scope === "all" && !t.unclear),
+    customers: lawRows(data, lawId).filter((m) => m.final_matched ?? m.ai_matched).length,
+  };
+}
+
+/** 정렬 (12-09 기업 답변 순서): ① 최근 일주일간 공지된 법령(공포·고시일 최신순)
+ *  ② 곧 시행되는 법령(시행일 가까운 순) ③ 여러 화주에 영향을 주는 개정(같은 날짜끼리는
+ *  식품 전반 → 관련 고객사 많은 순). 중요도는 AI가 아니라 고객사 판단 숫자로 정한다 */
+function sortLaws(laws: LawChange[], run: Run, data: OneClickData): LawChange[] {
+  const impact = (l: LawChange) => {
+    const x = lawImpact(data, l.id);
+    return (x.all ? 1000 : 0) + x.customers;
+  };
   return [...laws].sort((a, b) => {
     const ia = lawInPeriod(a, run) ? 0 : 1;
     const ib = lawInPeriod(b, run) ? 0 : 1;
     if (ia !== ib) return ia - ib;
-    if (ia === 0) return (b.promulgated_at ?? b.effective_at ?? "").localeCompare(a.promulgated_at ?? a.effective_at ?? "");
-    return (a.effective_at ?? "").localeCompare(b.effective_at ?? "");
+    const byDate =
+      ia === 0
+        ? (b.promulgated_at ?? b.effective_at ?? "").localeCompare(a.promulgated_at ?? a.effective_at ?? "")
+        : (a.effective_at ?? "").localeCompare(b.effective_at ?? "");
+    return byDate !== 0 ? byDate : impact(b) - impact(a);
   });
 }
 
@@ -340,7 +349,7 @@ function Laws({
       {open && (
         <div style={{ display: "grid", gap: space.sm, marginTop: space.sm }}>
           {data.laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
-          {sortLaws(data.laws, run).map((l) => (
+          {sortLaws(data.laws, run, data).map((l) => (
             <LawCard
               key={l.id}
               law={l}
@@ -351,6 +360,7 @@ function Laws({
               onChanged={onChanged}
               matches={lawRows(data, l.id)}
               target={data.lawTargets[l.id]}
+              impact={lawImpact(data, l.id)}
               allowed={allowedIds.includes(l.id)}
               onAllowed={(ids) => {
                 setAllowedIds(ids); // 보드의 메일로 [법령 n] 칩도 같이 바뀐다
@@ -383,6 +393,7 @@ function LawCard({
   onChanged,
   matches,
   target,
+  impact,
   allowed,
   onAllowed,
 }: {
@@ -394,6 +405,7 @@ function LawCard({
   onChanged: () => Promise<void>;
   matches: LawMatchRow[];
   target: LawTarget | undefined;
+  impact: { all: boolean; customers: number };
   allowed: boolean;
   onAllowed: (ids: string[]) => void;
 }) {
@@ -409,7 +421,9 @@ function LawCard({
     : st === "review_needed"
       ? { text: waitTarget ? TEXT.lawWaitTarget : TEXT.lawWait, fg: color.warning }
       : st === "irrelevant"
-        ? { text: TEXT.lawNoCustomer, fg: color.muted }
+        ? inside
+          ? { text: TEXT.lawStaffOnly, fg: color.info, title: TEXT.lawStaffOnlyHint } // 12-09: 담당자용 요약에는 들어감
+          : { text: TEXT.lawNoCustomer, fg: color.muted }
         : null; // 관련인데 재안내를 안 켠 지난 개정: [재안내] 버튼만
   const tip = [
     `${TEXT.promulgated} ${l.promulgated_at ?? TEXT.missing} · ${TEXT.effective} ${l.effective_at ?? TEXT.missing}`,
@@ -436,7 +450,7 @@ function LawCard({
           </button>
         )}
         <span style={{ fontSize: 12, fontWeight: 700, color: color.info, border: `1px solid ${color.info}`, borderRadius: 4, padding: "0 5px" }}>
-          {l.kind === NOTICE_KIND ? TEXT.noticeTag : TEXT.lawTag}
+          {TEXT.lawTag}
         </span>
         <span style={{ flex: 1, minWidth: 200, fontWeight: 700, wordBreak: "break-word" }}>
           {l.law_name ?? TEXT.missing} {l.change_type ?? ""}
@@ -446,9 +460,14 @@ function LawCard({
           </small>{" "}
           <HelpTip lines={tip} />
         </span>
-        {status && <small style={{ fontWeight: 700, color: status.fg }}>{status.text}</small>}
+        {impact.customers > 0 && (
+          <small title={TEXT.impactHint} style={{ color: color.muted, whiteSpace: "nowrap" }}>
+            🏢 {impact.all ? `${TEXT.allFoods} · ` : ""}
+            {TEXT.customersN(impact.customers)}
+          </small>
+        )}
+        {status && <small style={{ fontWeight: 700, color: status.fg }} title={"title" in status ? status.title : undefined}>{status.text}</small>}
         {!inside && <AllowReannounce runId={run.id} lawId={l.id} on={allowed} onToggled={onAllowed} />}
-        {l.kind === NOTICE_KIND && <DropNotice id={l.id} onChanged={onChanged} />}
       </div>
       {open && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: space.md, marginTop: space.sm }}>
@@ -481,34 +500,6 @@ function LawCard({
         </div>
       )}
     </article>
-  );
-}
-
-/** 식약처 공지 → [✖ 무관으로] (12-08). 원문 항목 선별을 무관으로 바꾸면 법령 묶음에서 빠지고 ✖ 무관 묶음에 카드로 간다. */
-function DropNotice({ id, onChanged }: { id: string; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      title={TEXT.dropHint}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await setLabel(id, "irrelevant");
-          await onChanged();
-          showToast(TEXT.dropped, async () => {
-            await setLabel(id, "relevant");
-            await onChanged();
-          });
-        } finally {
-          setBusy(false);
-        }
-      }}
-      style={{ fontSize: 12, padding: "2px 10px", fontWeight: 700, color: color.muted, border: `1px solid ${color.border}`, borderRadius: 8, background: color.surface }}
-    >
-      {TEXT.drop}
-    </button>
   );
 }
 
@@ -561,7 +552,8 @@ export function reviewCounts(
   const by: Record<Label, ItemRow[]> = { relevant: [], review_needed: [], irrelevant: [] };
   for (const r of data.items) {
     const l = labelOf(r);
-    if (l && !inLawSection(r, l)) by[l].push(r);
+    // 12-09: 식약처 공지도 부적합·검사지시처럼 항목 카드로 (backend law/notices.py)
+    if (l) by[l].push(r);
   }
   const n = lawCounts(data, run, []);
   return {
