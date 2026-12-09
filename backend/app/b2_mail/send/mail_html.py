@@ -233,12 +233,15 @@ _EDGE_MARKS = re.compile(r"^((?:\*\*|__|==)*)(.*?)((?:\*\*|__|==)*)$", re.S)
 def _balanced(parts: list[str]) -> list[str]:
     """칸 안 줄바꿈( // )을 넘는 꾸밈(**·__·==)을 줄마다 닫고 다시 연다 (12/10 KHW).
     "**[구분] // 품목**"을 통째로 굵게 하면 줄마다 "**"가 하나씩만 남아
-    글자로 보이던 것을 막는다."""
+    글자로 보이던 것을 막는다.
+    주소 속 "__" 등은 꾸밈 표시가 아니므로 셀 때 주소(맨 주소·[글자](주소))를 빼고 센다
+    (#132 리뷰: "https://…/a__b"에 "__"가 덧붙어 링크가 깨지던 것)."""
     out: list[str] = []
     carry = ""
     for p in parts:
         p = carry + p
-        open_marks = [m for m in _MARKS if p.count(m) % 2]
+        bare = _LINKISH.sub(" ", p)
+        open_marks = [m for m in _MARKS if bare.count(m) % 2]
         out.append(p + "".join(reversed(open_marks)))
         carry = "".join(open_marks)
     return out
