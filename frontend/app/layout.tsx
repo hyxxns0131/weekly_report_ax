@@ -152,6 +152,7 @@ function TopBar({ refreshKey }: { refreshKey: string }) {
 /** 접힌 사이드바 아이콘 (선 아이콘, 글자색을 따른다) */
 const ICON_PATHS: Record<string, string[]> = {
   "/": ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M9.5 21v-6h5v6"],
+  "/auto-report/": ["M6 3h9l4 4v14H6z", "M14 3v5h5", "M9 13h7", "M9 17h5"],
   "/collect/": ["M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z", "m21 21-5.2-5.2"],
   "/drafts/": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
   "/settings/": ["M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4"],
