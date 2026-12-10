@@ -36,9 +36,10 @@ def test_holiday_friday_moves_deadline_to_thursday(
     db: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 12/25(금) 공휴일 → 마감 12/24(목): 월~수만 자동, 목·금은 아님
-    monkeypatch.setattr(
-        holidays, "fetch_year", lambda year: {date(2026, 12, 25)} if year == 2026 else set()
-    )
+    def fake_year(year: int) -> dict[date, str]:  # #152: 날짜 → 공휴일 이름
+        return {date(2026, 12, 25): "기독탄신일"} if year == 2026 else {}
+
+    monkeypatch.setattr(holidays, "fetch_year", fake_year)
     monkeypatch.setattr(holidays, "_memory", {})
     assert auto.check(at("2026-12-23"))[0]
     due, _, end = auto.check(at("2026-12-24"))
@@ -99,3 +100,26 @@ def test_switch_off(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(auto.ENV_SWITCH, "off")
     assert not auto.check(at("2026-12-08"))[0]
     assert auto.start() is None
+
+
+def test_runs_from_nine_am(db: None) -> None:
+    # 수집일이어도 9시 전에는 아님, 9시부터 차례
+    due, reason, _ = auto.check(at("2026-12-08", hour=8))
+    assert not due and "9시" in reason
+    assert auto.check(at("2026-12-08", hour=9))[0]
+    assert auto.check(at("2026-12-08", hour=15))[0]  # 9시에 꺼져 있었으면 그날 따라잡기
+
+
+def test_next_wake_is_nine_or_retry(db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert auto.next_wake(at("2026-12-08", hour=7)) == at("2026-12-08", hour=9)
+    assert auto.next_wake(at("2026-12-08", hour=10)) == at("2026-12-09", hour=9)
+    # 오늘 실패했으면 1시간 뒤 다시
+    from app.b1_select import pipeline
+
+    def broken(run_id: int) -> None:
+        raise RuntimeError("고객사 목록을 읽지 못했습니다")
+
+    monkeypatch.setattr(pipeline, "analyze", broken)
+    t = at("2026-12-08")
+    auto.run_if_due(t)
+    assert auto.next_wake(t + timedelta(minutes=5)) == t + timedelta(hours=1)

@@ -10,12 +10,15 @@
 - 토·일은 막 끝난 주(마감일이 지난 주)라 돌지 않는다. 월요일 첫 수집이 지난 마감일 글
   (17시 뒤에 올라온 것)부터 다시 받는다(collect/service.fetch_window).
 - 마감한 주는 돌지 않는다.
-- 하루 한 번. 전체가 실패하면(예: 고객사 목록을 못 읽음) 1시간 뒤 다시, 하루 3번까지.
+- 수집일마다 하루 한 번, 오전 9시에. 9시 전에는 돌지 않는다.
+  9시에 PC·프로그램이 꺼져 있었으면 그날 켜진 뒤(또는 홈 화면을 연 뒤) 한 번 따라잡는다.
+- 전체가 실패하면(예: 고객사 목록을 못 읽음) 1시간 뒤 다시, 하루 3번까지.
   출처 몇 곳만 실패한 것은 "했음"으로 본다(화면 출처 상태에 남고, 그 출처는 수동 업로드).
 
 누가 부르나
-- start(): 서버가 켜질 때 한 번 부르면 30분마다 확인하는 뒤쪽 일꾼(스레드)을 띄운다.
-  PC·프로그램이 꺼져 있던 날은 건너뛰고, 켜진 뒤 첫 확인 때 따라잡는다.
+- start(): 서버가 켜질 때 한 번 부르면 뒤쪽 일꾼(스레드)이 떠서 매일 오전 9시에 깨어 돌린다
+  (켜질 때 이미 9시가 지났으면 1분 뒤 한 번 확인, 실패하면 1시간 뒤 다시).
+  지금은 main.py에서 부르지 않는다(KHW 변경 요청 대기). 그전에는 아래 run_if_due를 홈 화면이 부른다.
 - run_if_due(): 확인 한 번 (홈 화면이 열릴 때 불러도 된다. 할 일이 없으면 바로 끝난다).
 - 결과는 data/b1_auto_collect.json에 남기고 status()로 읽는다(홈 화면 "자동 수집 12/9 09:02").
 담당자가 고친 값(final_*)은 덮어쓰지 않는다(분석·고객사 판단의 기존 규칙, AGENTS.md 0-5).
@@ -24,7 +27,7 @@
 import logging
 import os
 import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -36,7 +39,7 @@ from app.core.storage import local_db
 log = logging.getLogger(__name__)
 
 AUTO_USER = "자동 수집"
-CHECK_EVERY_SEC = 30 * 60  # 30분마다 "오늘 할 차례인가" 확인
+RUN_AT = time(9, 0)  # 수집일마다 오전 9시
 FIRST_CHECK_SEC = 60  # 서버가 켜지고 1분 뒤 첫 확인 (켜지는 동안 화면을 막지 않게)
 RETRY_AFTER = timedelta(hours=1)
 MAX_TRIES = 3  # 하루에 전체 실패를 다시 시도하는 횟수
@@ -124,6 +127,8 @@ def check(now: datetime) -> tuple[bool, str, date]:
     if today >= end:
         # 마감일 당일, 또는 토·일(막 끝난 주)
         return False, "마감일에는 담당자가 직접 [자동 수집·분석]을 눌러 주세요", end
+    if now.time() < RUN_AT:
+        return False, f"오늘 오전 {RUN_AT.hour}시에 자동 수집해요", end
     run = local_db.run_for_week(end)
     if run is not None and run.closed_at:
         return False, "마감한 주차예요", end
@@ -213,6 +218,15 @@ def status(now: datetime | None = None) -> AutoStatus:
     )
 
 
+def next_wake(now: datetime) -> datetime:
+    """다음에 깨어 확인할 때: 오늘 실패해 다시 할 차례가 남았으면 1시간 뒤, 아니면 다음 오전 9시."""
+    s = load_state()
+    if s.day == now.date() and not s.ok and s.tries < MAX_TRIES and s.at is not None:
+        return max(s.at + RETRY_AFTER, now)
+    nine = now.replace(hour=RUN_AT.hour, minute=RUN_AT.minute, second=0, microsecond=0)
+    return nine if now < nine else nine + timedelta(days=1)
+
+
 def _loop(stop: threading.Event) -> None:
     if stop.wait(FIRST_CHECK_SEC):
         return
@@ -221,7 +235,9 @@ def _loop(stop: threading.Event) -> None:
             run_if_due()
         except Exception as e:  # noqa: BLE001 - 일꾼은 계속 산다
             log.warning("자동 수집 확인 실패: %s", e)
-        if stop.wait(CHECK_EVERY_SEC):
+        now = local_db.now_kst()
+        wait = max((next_wake(now) - now).total_seconds(), 1.0)
+        if stop.wait(wait):
             return
 
 
