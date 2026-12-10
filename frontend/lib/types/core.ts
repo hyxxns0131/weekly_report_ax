@@ -155,6 +155,13 @@ export interface LoginResponse {
   token: string;
   username: string;
   expires_at: number;
+  notice?: string | null; // 구글 로그인에서 일부 권한을 끈 경우 등 안내
+}
+
+/** 로그인 화면에 보일 방법 (12/10 SAMC 6번: 구글 계정 로그인이 기본, 관리자는 비상용) */
+export interface LoginOptions {
+  google: boolean;
+  admin: boolean;
 }
 
 export interface Me {

@@ -1,7 +1,7 @@
 """구글 인증 공통 (Gmail·Drive, C-05). token.json 방식 (기존 도구와 같음).
 
-- 처음 한 번: `cd backend && .venv\\Scripts\\python -m app.core.gmail_client`
-  → 브라우저 로그인 → `GOOGLE_TOKEN_FILE`(token.json) 생성.
+- 12/10부터: 첫 화면 [Google 계정으로 로그인](core/auth/google.py)이 token.json을 만들고 바꾼다.
+  예전 방식(터미널에서 `python -m app.core.gmail_client`)도 남겨 둔다.
 - 서버는 브라우저를 띄우지 않는다. 토큰이 없거나 권한이 모자라면 GoogleAuthError로 이유를 알린다.
 - 로그인은 SCOPES 전부를 한 번에 받는다. 쓰는 곳은 필요한 권한만 get_credentials(scopes)로 요청한다
   (드라이브 읽기는 DRIVE_READ, 드라이브 올리기는 DRIVE_FILE, Gmail 임시보관함·발송은 GMAIL_COMPOSE).
@@ -29,7 +29,8 @@ SCOPES: list[str] = [DRIVE_READ, DRIVE_FILE, GMAIL_COMPOSE]
 # Gmail 받기(gmail.readonly)는 #72에서 수신 기능을 빼며 함께 뺐다. 예전 토큰에 남아 있어도 문제없다.
 
 LOGIN_HINT = (
-    "backend 폴더에서 `.venv\\Scripts\\python -m app.core.gmail_client`로 구글 로그인을 해 주세요."
+    "오른쪽 위 [로그아웃] 뒤 첫 화면 [Google 계정으로 로그인]으로 다시 로그인해 주세요 "
+    "(동의 화면의 모든 칸에 동의)."
 )
 
 

@@ -3,11 +3,14 @@
 // 12/8 KHW: ② 메일 초안과 ③ 승인·복사를 '② 메일 확인·승인' 하나로 합쳤다.
 // - 버튼은 본문 위 한 줄에 하는 순서대로: [메일 모양에서 고치기 | AI 초안과 비교] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
 // - 지금 할 차례 버튼만 파랗게. 저장 안 한 수정이 있으면 승인을 잠근다 (고치기 전 글이 승인되지 않게)
+// - 12/10 SAMC 6번(구글 계정 로그인): [복사] 옆에 [Gmail 임시보관함에 저장]을 다시 넣었다. 승인한 메일만,
+//   로그인한 구글 계정의 임시보관함에 표·링크 그대로 들어간다. 받는 사람 확인·보내기는 Gmail에서 사람이 한다. [복사]도 그대로.
 // - 12/8 미팅(D-16): 기본 화면은 메일 모양 그대로 눌러서 고치기(MailEditView). AI 초안과 비교(12/10, 예전 이름 '글로 고치기')는 AI 초안 나란히 보기·고친 곳 표시가 필요할 때. 본문 글을 직접 고칠 수도 있다
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
-import { approve } from "../../../lib/api/b2/send";
+import { approve, toGmailDraft } from "../../../lib/api/b2/send";
+import { getMe } from "../../../lib/api/core";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
@@ -53,6 +56,11 @@ const TEXT = {
   save: "💾 저장",
   approve: "✔ 승인",
   copy: "📋 복사",
+  gmail: "📨 Gmail 임시보관함에 저장",
+  gmailTitle: "승인한 메일을 로그인한 구글 계정의 Gmail 임시보관함에 넣어요(표·링크 그대로). 보내기는 Gmail에서 직접 해 주세요. 다시 누르면 같은 임시 메일을 새 내용으로 바꿔요.",
+  gmailNeed: "먼저 [승인]해 주세요. 승인한 메일만 임시보관함에 넣어요.",
+  gmailOk: "Gmail 임시보관함에 넣었어요. Gmail → 임시보관함에서 받는 사람을 확인하고 보내 주세요.",
+  gmailOpen: "Gmail 임시보관함 열기",
   more: "⋯",
   moreTitle: "그 밖의 기능",
   loadAi: "↩ AI 초안 불러오기",
@@ -147,6 +155,14 @@ const BOX: CSSProperties = {
 };
 
 // 12/10 SAMC: 메일마다 있던 [드라이브에 보관]은 뺐다. 드라이브 저장은 주차 마감 때 담당자용 요약 1통만 자동 (B2-08).
+// Gmail 임시보관함 주소. 구글 로그인이면 그 계정으로 연다(브라우저에 구글 계정이 여럿이어도 맞는 계정).
+// 관리자 로그인(아이디가 메일 주소가 아님)이면 브라우저의 첫 번째 계정(u/0)으로 연다.
+function gmailDraftsUrl(user: string | null): string {
+  return user?.includes("@")
+    ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(user)}#drafts`
+    : "https://mail.google.com/mail/u/0/#drafts";
+}
+
 export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   draft: MailDraft;
   onSaved: () => void; // 저장·승인 뒤 목록을 다시 읽는다
@@ -156,6 +172,7 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   const [ack, setAck] = useState(false);
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
   const [body, setBody] = useState("");
   const [side, setSide] = useState(true); // 'AI 초안과 비교'라서 처음부터 나란히
   const [msg, setMsg] = useState<string | null>(null);
@@ -192,6 +209,10 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   useEffect(() => {
     setBody(draft.final_body ?? draft.ai_body);
   }, [draft]);
+  // [Gmail 임시보관함 열기]를 로그인한 구글 계정으로 열려고 읽는다. 못 읽으면 첫 번째 계정(u/0)으로 연다
+  useEffect(() => {
+    getMe().then((m) => setMe(m.username), () => setMe(null));
+  }, []);
   // 저장 뒤 다시 불러와도 "저장했습니다" 안내는 남기고, 다른 초안으로 바꿀 때만 지운다.
   useEffect(() => {
     setMsg(null);
@@ -265,6 +286,9 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
         <span aria-hidden style={{ color: color.muted }}>→</span>
         <button type="button" className={next === "copy" ? "primary" : undefined} disabled={dropped}
           onClick={async () => setMsg(copyResultText(await copyMail(draft.id, body)))}>{TEXT.copy}</button>
+        <button type="button" disabled={busy || dropped || dirty || draft.status !== "approved"}
+          title={draft.status === "draft" ? TEXT.gmailNeed : dirty ? TEXT.needSave : TEXT.gmailTitle}
+          onClick={() => void act(() => toGmailDraft(draft.id), TEXT.gmailOk)}>{TEXT.gmail}</button>
         <span style={{ marginLeft: "auto", position: "relative" }}>
           <button type="button" aria-haspopup="menu" aria-expanded={menu} title={TEXT.moreTitle} onClick={() => setMenu((v) => !v)}>{TEXT.more}</button>
           {menu && (
@@ -280,7 +304,14 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
       </div>
       <p style={{ margin: "6px 2px", minHeight: 20, fontSize: 13 }}>
         {dirty && <span style={{ color: color.warning, marginRight: 8 }}>{TEXT.dirty}</span>}
-        {msg ? <span style={{ color: color.muted }}>{msg}</span>
+        {msg ? (
+          <span style={{ color: color.muted }}>
+            {msg}
+            {msg === TEXT.gmailOk && (
+              <> · <a href={gmailDraftsUrl(me)} target="_blank" rel="noreferrer">{TEXT.gmailOpen}</a></>
+            )}
+          </span>
+        )
           : dirty ? <span style={{ color: color.muted }}>{TEXT.needSave}</span>
           : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span>
           : sent ? <span style={{ color: color.muted }}>{TEXT.sentLocked}</span> : null}
