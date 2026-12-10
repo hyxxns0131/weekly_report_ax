@@ -1,3 +1,4 @@
+// 12/10 홈 UI(LSY 임시): 2×2 숫자 칸 + 제목 옆 '검토 필요 N건' 배지. 메일 숫자는 오늘 할 일 카드로 옮김.
 // 이번 주 한눈에 (C-06, 12/6 KHW): 진행 단계만으로는 이번 주에 무엇이 있는지 안 보여서 숫자 칸을 둔다.
 // 숫자는 현황 API(counts)에서만 읽는다. 누르면 그 내용을 보는 화면으로 간다.
 // 바로 위 페이지 제목 "이번 주 현황"과 겹쳐서 카드 제목은 화면에 쓰지 않는다(읽기 프로그램용 aria-label만, 12/6 KHW).
@@ -11,9 +12,10 @@ import type { LawChange, Run, RunCounts } from "../../lib/types/core";
 
 const TEXT = {
   title: "이번 주 한눈에",
-  unit: { item: "건", customer: "곳", mail: "통" },
-  approved: (n: number, total: number) => `승인 ${n}/${total}`,
-  noMail: "아직 없음",
+  heading: "자료 선별·고객사 매칭",
+  review: (n: number) => `검토 필요 ${n}건`,
+  reviewNone: "검토 필요 없음",
+  unit: { item: "건", customer: "곳" },
   lawLabel: "법령 개정",
   reannounce: (n: number) => `재안내 후보 ${n}건`,
 };
@@ -42,7 +44,6 @@ function lawInPeriod(law: LawChange, run: Run): boolean {
 function tiles(c: RunCounts, laws: LawTally | null): Tile[] {
   // 서버가 옛 응답(새 숫자 칸 없음)을 주면 0으로 본다
   const n = (v: number | undefined) => v ?? 0;
-  const done = c.approved + c.sent;
   return [
     { key: "unfit", label: "부적합", value: n(c.unfit), unit: TEXT.unit.item, href: "/collect/" },
     { key: "inspection", label: "통관단계 검사지시", value: n(c.inspection), unit: TEXT.unit.item, href: "/collect/" },
@@ -57,14 +58,6 @@ function tiles(c: RunCounts, laws: LawTally | null): Tile[] {
       sub: TEXT.reannounce(laws ? laws.out : n(c.laws_out)),
     },
     { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/collect/" },
-    {
-      key: "mails",
-      label: "메일",
-      value: c.drafts,
-      unit: TEXT.unit.mail,
-      href: "/drafts/?step=draft",
-      sub: c.drafts ? TEXT.approved(done, c.drafts) : TEXT.noMail,
-    },
   ];
 }
 
@@ -84,20 +77,41 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
     };
   }, [run]);
   return (
-    <section className="white-card" aria-label={TEXT.title} style={{ marginBottom: 20, padding: "18px 24px" }}>
-      <ul style={{ display: "flex", flexWrap: "wrap", gap: 12, listStyle: "none", margin: 0, padding: 0 }}>
+    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", display: "flex", flexDirection: "column", padding: "24px 30px", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+          <Link href="/collect/" style={{ color: color.text, textDecoration: "none" }}>
+            {TEXT.heading} ›
+          </Link>
+        </h2>
+        <span
+          style={{
+            marginLeft: "auto",
+            fontSize: 15,
+            fontWeight: 700,
+            padding: "5px 12px",
+            borderRadius: 8,
+            color: counts.review_needed ? color.warning : color.muted,
+            background: counts.review_needed ? "#fdf6ec" : "#f6f8fb",
+          }}
+        >
+          {counts.review_needed ? TEXT.review(counts.review_needed) : TEXT.reviewNone}
+        </span>
+      </div>
+      <ul style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "minmax(52px, 1fr)", gap: 10, listStyle: "none", margin: 0, padding: 0 }}>
         {tiles(counts, laws).map((t) => (
-          <li key={t.key} style={{ flex: "1 1 140px", display: "flex" }}>
+          <li key={t.key} style={{ display: "flex" }}>
             <Link
               href={t.href}
-              style={{ display: "block", flex: 1, boxSizing: "border-box", padding: "12px 14px", borderRadius: 14, background: color.frame, color: color.text, textDecoration: "none" }}
+              className="tile"
+              style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, flex: 1, boxSizing: "border-box", padding: "10px 22px", borderRadius: 12, background: "#e6f1fc", border: "1px solid #d3e5f8", color: "#2c4a6e", fontWeight: 600, textDecoration: "none" }}
             >
-              <span style={{ display: "block", fontSize: 13, color: color.muted }}>{t.label}</span>
-              <span style={{ fontSize: 24, fontWeight: 800, color: t.value ? color.text : color.muted }}>
+              <span style={{ fontSize: "clamp(15px, 2.2vh, 19px)" }}>{t.label}</span>
+              <span style={{ fontSize: "clamp(26px, 5vh, 46px)", lineHeight: 1, fontWeight: 800, color: t.value ? "#0a4179" : "#a3adba" }}>
                 {t.value}
-                <span style={{ fontSize: 14, fontWeight: 600, marginLeft: 2 }}>{t.unit}</span>
+                <span style={{ fontSize: "clamp(14px, 2.2vh, 20px)", fontWeight: 600, marginLeft: 2 }}>{t.unit}</span>
               </span>
-              {t.sub && <span style={{ display: "block", fontSize: 12, color: color.muted }}>{t.sub}</span>}
+              {t.sub && <span className="tile-sub" style={{ display: "block", fontSize: 12, color: color.muted }}>{t.sub}</span>}
             </Link>
           </li>
         ))}

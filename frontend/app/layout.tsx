@@ -23,9 +23,10 @@ const TEXT = {
   logout: "로그아웃",
   checking: "로그인 확인 중…",
   today: "오늘",
-  navOpen: "메뉴 열기",
-  navClose: "메뉴 닫기",
-  menu: "메뉴",
+  company: "관세법인 에스에이엠씨",
+  home: "이번 주 현황",
+  range: "수집 범위",
+  sendAt: "안내 발송 예정",
   noRun: "이번 주 실행 없음",
   open: "마감 전",
   closed: "마감됨",
@@ -41,8 +42,6 @@ const BOTTOM: { href: string; label: string }[] = [
   { href: "/settings/", label: "설정" },
   { href: "/connections/", label: "연결 설정" },
 ];
-
-const NAV_KEY = "weekly.nav";
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -62,7 +61,7 @@ function useBadges(): Record<StepGroup, string | null> {
   if (state.kind !== "ok") return { b1: null, b2: null };
   const c = state.status.counts;
   return {
-    b1: c.review_needed > 0 ? `검토 ${c.review_needed}` : null,
+    b1: null, // 12/10 홈 UI: 검토 필요는 홈 숫자 칸 배지에서 보여 주므로 메뉴에서는 뺐다 (시안)
     b2: c.approval_waiting > 0 ? `승인 대기 ${c.approval_waiting}` : null,
   };
 }
@@ -72,8 +71,12 @@ function Sidebar({ pathname, user, onLogout }: { pathname: string; user: string;
   const activeGroup = groupOfPath(pathname);
   return (
     <nav className="app-nav" style={{ background: color.sidebar }}>
-      <div className="nav-title">{TEXT.title}</div>
-      <div className="nav-label">{TEXT.menu}</div>
+      {/* 12/10 홈 UI(LSY 임시, 사용자 허락): 회사 로고 */}
+      <div className="nav-logo" role="img" aria-label={TEXT.title}>
+        <img src="/samc_mark.png" alt="" />
+        {/* 회사 이름은 그림이 아니라 글자로 써서 작게 줄여도 흐리지 않게 */}
+        <span>{TEXT.company}</span>
+      </div>
       {MENU.map((m) => {
         const active = m.group === "home" ? pathname === "/" : activeGroup === m.group;
         const badge = m.group === "home" ? null : badges[m.group];
@@ -106,37 +109,13 @@ function Sidebar({ pathname, user, onLogout }: { pathname: string; user: string;
   );
 }
 
-/** 맨 왼쪽 파란 둥근 띠: 프로그램 표시, 메뉴 열기·닫기(☰), 로그인한 사용자 첫 글자 */
-function Rail({ user, navOpen, onToggleNav }: { user: string; navOpen: boolean; onToggleNav: () => void }) {
-  return (
-    <div className="app-rail">
-      <span className="rail-logo" aria-hidden title={TEXT.title}>
-        검
-      </span>
-      <button
-        type="button"
-        onClick={onToggleNav}
-        aria-label={navOpen ? TEXT.navClose : TEXT.navOpen}
-        aria-expanded={navOpen}
-        title={navOpen ? TEXT.navClose : TEXT.navOpen}
-      >
-        <span aria-hidden>☰</span>
-      </button>
-      <span className="rail-user" aria-hidden title={user}>
-        {user.slice(0, 1)}
-      </span>
-    </div>
-  );
-}
-
-function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean }) {
+function TopBar({ refreshKey }: { refreshKey: string }) {
   // 맨 위 줄: 보고 주차(흰 둥근 칸), 오늘 날짜, 오른쪽 실행 기준·알림 종. 메뉴를 닫으면 프로그램 이름도 보인다
   // 12/7 KHW: 보고 주차는 드롭다운. 지난 주차를 고르면 모든 화면이 그 주차로 바뀐다 (기본은 최신 주차)
   const { state } = useRunStatus();
   const run = state.kind === "ok" ? state.status.run : null;
   return (
     <header className="app-top">
-      {!navOpen && <div style={{ fontSize: 17, fontWeight: 800, marginRight: 8, whiteSpace: "nowrap" }}>{TEXT.title}</div>}
       <div className="top-pill">
         {run ? (
           <WeekPicker run={run} />
@@ -153,6 +132,47 @@ function TopBar({ refreshKey, navOpen }: { refreshKey: string; navOpen: boolean 
         <NoticeBell runId={run?.id ?? null} refreshKey={refreshKey} />
       </div>
     </header>
+  );
+}
+
+/** "2026-12-11" → "12/11(금)" */
+function md(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return `${m}/${d}(${DAYS[new Date(y, m - 1, d).getDay()]})`;
+}
+
+/** 마감일 다음 월요일 (메일이 도착하는 날, AGENTS.md 3장: 월요일 오전 8시) */
+function nextMonday(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const t = new Date(y, m - 1, d);
+  do t.setDate(t.getDate() + 1);
+  while (t.getDay() !== 1);
+  return `${t.getMonth() + 1}/${t.getDate()}(월)`;
+}
+
+/** 홈만: 남색 띠 안의 둘째 줄(오늘·수집 범위·발송 예정)과 제목 (12/10 홈 UI) */
+function HomeBandMeta() {
+  const { state } = useRunStatus();
+  const run = state.kind === "ok" ? state.status.run : null;
+  return (
+    <div className="band-meta">
+      <div className="band-line">
+        <span>
+          {TEXT.today} <b>{today()}</b>
+        </span>
+        {run && (
+          <>
+            <span>
+              {TEXT.range} · <b>{md(run.period_start)} ~ {md(run.period_end)}</b>
+            </span>
+            <span>
+              {TEXT.sendAt} · <b>{nextMonday(run.shown_end)} 08:00</b>
+            </span>
+          </>
+        )}
+      </div>
+      <h1>{TEXT.home}</h1>
+    </div>
   );
 }
 
@@ -178,18 +198,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   const isLogin = pathname === "/login/";
   const [user, setUser] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  // 사이드바 열기·닫기. 마지막 상태를 브라우저에 기억한다 (서버 기능 없음)
-  const [navOpen, setNavOpen] = useState(true);
-  useEffect(() => {
-    if (localStorage.getItem(NAV_KEY) === "closed") setNavOpen(false);
-  }, []);
-  function toggleNav() {
-    setNavOpen((v) => {
-      localStorage.setItem(NAV_KEY, v ? "closed" : "open");
-      return !v;
-    });
-  }
-
   useEffect(() => {
     if (isLogin) return;
     if (!getToken()) {
@@ -225,12 +233,19 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <SearchKey onChange={setSearch} />
             </Suspense>
             <div className="app-frame">
-              <Rail user={user} navOpen={navOpen} onToggleNav={toggleNav} />
-              {navOpen && <Sidebar pathname={pathname} user={user} onLogout={onLogout} />}
+              {/* 12/10 홈 UI: 시안대로 맨 왼쪽 파란 띠는 없애고 메뉴를 늘 연다 (로그인 사용자·로그아웃은 메뉴 아래) */}
+              <Sidebar pathname={pathname} user={user} onLogout={onLogout} />
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>
-                <TopBar refreshKey={refreshKey} navOpen={navOpen} />
+                {pathname === "/" ? (
+                  <div className="home-band">
+                    <TopBar refreshKey={refreshKey} />
+                    <HomeBandMeta />
+                  </div>
+                ) : (
+                  <TopBar refreshKey={refreshKey} />
+                )}
                 <main className="app-body" style={{ minWidth: 0 }}>
-                  <div style={{ padding: "12px 36px 36px 30px", maxWidth: 1400 }}>
+                  <div className="body-inner">
                     <Suspense fallback={null}>
                       <PageStepBar pathname={pathname} />
                     </Suspense>
