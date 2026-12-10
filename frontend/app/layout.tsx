@@ -261,9 +261,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               {navOpen ? (
                 <Sidebar pathname={pathname} user={user} onLogout={onLogout} onCollapse={() => setNav(false)} />
               ) : (
-                <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
-                  ☰
-                </button>
+                // 접어도 흰 사이드바 자리는 남기고 글자만 숨긴다 (12/10)
+                <nav className="app-nav nav-closed" aria-label={TEXT.navOpen}>
+                  <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
+                    ☰
+                  </button>
+                </nav>
               )}
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>
                 {pathname === "/" ? (
