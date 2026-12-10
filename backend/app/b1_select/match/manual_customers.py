@@ -16,6 +16,7 @@
   (customers.load_customers). 고르지 않으면 새 화주. ID는 가명(M001…).
 - 저장: 구글 드라이브 고객사 폴더의 등록 파일이 기준(match/customer_drive.py).
   이 PC의 data/ 파일은 사본이자 대기열이다. 드라이브에 못 올리면 pending으로 두고 다시 올린다.
+  올릴 때는 드라이브를 먼저 읽고 이 PC에서 더한·고친·지운 화주만 합친다(12-10, 통째로 덮지 않게).
   실명은 드라이브와 이 PC에만 둔다. Supabase·GitHub·LLM으로 보내지 않는다 (AGENTS.md 0-3).
 """
 
@@ -221,21 +222,95 @@ def last_id(rows: list[dict[str, Any]], *recorded: Any) -> int:
     return max(nums, default=0)
 
 
-def _push(rows: list[dict[str, Any]], used: int = 0) -> None:
-    last = last_id(rows, _state().get("last_id", 0), used)
+CHANGE_KEYS = ("added", "updated", "removed")
+
+
+def _changes(st: dict[str, Any]) -> dict[str, list[str]]:
+    """드라이브에 아직 못 올린 이 PC 변경 (화주 ID 목록). 12-10 KHW 제보: 통째로 덮어쓰지 않게."""
+    raw = st.get("changes")
+    if isinstance(raw, dict):
+        return {k: [str(x) for x in raw.get(k, [])] for k in CHANGE_KEYS}
+    return {k: [] for k in CHANGE_KEYS}
+
+
+def _record(old: list[dict[str, Any]], new: list[dict[str, Any]], ch: dict[str, list[str]]) -> None:
+    """이번 저장에서 더한·고친·지운 화주를 변경 기록에 더한다."""
+    before = {str(r.get("customer_id")): r for r in old}
+    after = {str(r.get("customer_id")): r for r in new}
+    for cid, row in after.items():
+        if cid not in before:
+            ch["added"].append(cid)
+        elif row != before[cid] and cid not in ch["added"]:
+            ch["updated"].append(cid)
+    for cid in before:
+        if cid not in after:
+            ch["removed"].append(cid)
+            ch["added"] = [x for x in ch["added"] if x != cid]
+            ch["updated"] = [x for x in ch["updated"] if x != cid]
+    for k in CHANGE_KEYS:
+        ch[k] = list(dict.fromkeys(ch[k]))
+
+
+def merge(
+    drive_rows: list[dict[str, Any]],
+    local: list[dict[str, Any]],
+    ch: dict[str, list[str]],
+    last: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """드라이브 목록 + 이 PC 변경만 → 합친 목록, 마지막 번호 (12-10).
+
+    드라이브가 기준이다(다른 PC가 더한 화주를 지키려고). 이 PC에서 지운 화주는 빼고,
+    고친 화주는 이 PC 것으로 바꾸고, 더한 화주는 붙인다. 이 PC에서 더한 번호를 다른 PC가 먼저
+    썼으면(드라이브에 같은 번호가 있으면) 새 번호를 준다.
+    """
+    mine = {str(r.get("customer_id")): r for r in local}
+    out = [r for r in drive_rows if str(r.get("customer_id")) not in ch["removed"]]
+    index = {str(r.get("customer_id")): i for i, r in enumerate(out)}
+    for cid in ch["updated"]:
+        if cid in mine and cid in index:
+            out[index[cid]] = mine[cid]
+        elif cid in mine:
+            out.append(mine[cid])  # 드라이브에 없으면(다른 PC가 지움) 이 PC 것을 남긴다
+    for cid in ch["added"]:
+        if cid not in mine:
+            continue
+        row = mine[cid]
+        if cid in index:  # 다른 PC가 같은 번호를 먼저 씀 → 새 번호
+            last += 1
+            row = {**row, "customer_id": f"{ID_PREFIX}{last:03d}"}
+        out.append(row)
+    return out, last_id(out, last)
+
+
+def _sync(local: list[dict[str, Any]], used: int = 0) -> None:
+    """드라이브를 먼저 읽고, 이 PC 변경만 합쳐서 올린다. 못 올리면 합친 목록을 이 PC에 두고 대기."""
+    st = _state()
+    ch = _changes(st)
+    last = last_id(local, st.get("last_id", 0), used)
     fid = folder_id()
     if not fid:
-        _save_state(rows, pending=False, message=LOCAL_ONLY, last_id=last)
+        _save_state(local, pending=False, message=LOCAL_ONLY, last_id=last, changes=None)
         return
-    res = customer_drive.push(fid, rows, last)
-    meta: dict[str, Any] = {"pending": not res.ok, "message": res.message, "last_id": last}
-    if res.ok:
-        meta["synced_at"] = _now()
-    _save_state(rows, **meta)
+    rows, res = customer_drive.pull(fid)
+    if not res.ok:  # 못 읽으면 합칠 수 없다: 이 PC 목록과 변경 기록을 그대로 두고 다음에 다시
+        _save_state(local, pending=True, message=res.message, last_id=last, changes=ch)
+        return
+    if rows is None:
+        merged = local  # 드라이브에 아직 파일이 없으면 이 PC 목록으로 처음 만든다
+    else:
+        merged, last = merge(rows, local, ch, last_id(rows, last, res.last_id))
+    up = customer_drive.push(fid, merged, last)
+    meta: dict[str, Any] = {"pending": not up.ok, "message": up.message, "last_id": last}
+    if up.ok:
+        meta.update(synced_at=_now(), changes=None)
+    else:
+        # 못 올려도(예: 403 다른 사람 파일) 드라이브 내용은 받아 둔다. 변경은 남겨 다시 올린다
+        meta["changes"] = ch
+    _save_state(merged, **meta)
 
 
 def refresh(force: bool = False) -> None:
-    """드라이브 등록 파일을 이 PC 사본으로 받는다. 못 올린 변경(pending)이 있으면 먼저 올린다."""
+    """드라이브 등록 파일을 이 PC 사본으로 받는다. 못 올린 변경이 있으면 합쳐서 올린다."""
     global _last_pull
     fid = folder_id()
     if not fid or (not force and time.monotonic() - _last_pull < PULL_SEC):
@@ -243,15 +318,27 @@ def refresh(force: bool = False) -> None:
     _last_pull = time.monotonic()
     st = _state()
     local: list[dict[str, Any]] = st.get("customers", [])
-    if st.get("pending"):
-        _push(local)
+    ch = _changes(st)
+    if st.get("pending") and not any(ch.values()):
+        # 12-10 전 형식(변경 기록 없음): 드라이브에 없는 번호만 이 PC가 더한 것으로 본다
+        rows, res = customer_drive.pull(fid)
+        if not res.ok:
+            _save_state(local, message=res.message)
+            return
+        on_drive = {str(r.get("customer_id")) for r in rows or []}
+        ch["added"] = [
+            str(r.get("customer_id")) for r in local if r.get("customer_id") not in on_drive
+        ]
+        _save_state(local, changes=ch)
+    if any(ch.values()):
+        _sync(local)
         return
     rows, res = customer_drive.pull(fid)
     if not res.ok:
         _save_state(local, message=res.message)
     elif rows is None:
         if local:
-            _push(local)  # 드라이브에 아직 파일이 없으면 처음 올린다
+            _sync(local)  # 드라이브에 아직 파일이 없으면 처음 올린다
         else:
             _save_state(local, pending=False, message=res.message)
     else:
@@ -298,7 +385,12 @@ def excluded_of(r: ManualInput) -> list[Keyword]:
 
 
 def _write(rows: list[ManualCustomer], used: int = 0) -> None:
-    _push([r.model_dump(mode="json") for r in rows], used)
+    new = [r.model_dump(mode="json") for r in rows]
+    st = _state()
+    ch = _changes(st)
+    _record(st.get("customers", []), new, ch)
+    _save_state(st.get("customers", []), changes=ch)  # 기록 먼저 (올리다 꺼져도 남게)
+    _sync(new, used)
 
 
 def status() -> StoreStatus:

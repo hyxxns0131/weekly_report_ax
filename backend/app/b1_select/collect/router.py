@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select import closed
-from app.b1_select.collect import carry_over, service
+from app.b1_select.collect import auto, carry_over, service
 from app.b1_select.collect.base import CollectResult
 from app.b1_select.collect.sources import manual_upload, supabase_public
 from app.core.period import ReportPeriod, report_period
@@ -58,6 +58,7 @@ def _run_or_404(run_id: int) -> None:
 def upload(run_id: int, body: UploadRequest) -> CollectResult:
     _run_or_404(run_id)
     closed.stop_if_closed(run_id)
+    auto.stop_if_running()
     if body.filename and body.filename.lower().endswith((".xlsx", ".xls")):
         raise HTTPException(
             status_code=415,
@@ -77,9 +78,23 @@ def upload(run_id: int, body: UploadRequest) -> CollectResult:
 def collect(run_id: int, body: CollectRequest) -> list[CollectResult]:
     _run_or_404(run_id)
     closed.stop_if_closed(run_id)
+    auto.stop_if_running()
     results = service.collect(run_id, body.sources)
     carry_over.carry_over(run_id)  # 같은 주 이전 실행의 원문도 이 실행으로 모은다
     return results
+
+
+@router.get("/collect/auto", response_model=auto.AutoStatus)
+def auto_status() -> auto.AutoStatus:
+    """마지막 자동 수집(시각·결과)과 오늘 자동 수집 차례인지 (홈 화면용, 12-10)."""
+    return auto.status()
+
+
+@router.post("/collect/auto/run", response_model=auto.AutoStatus)
+def auto_run() -> auto.AutoStatus:
+    """오늘 차례면 자동 수집을 한 번 돌린다. 아니면 상태만 (홈 화면을 열 때 불러도 된다).
+    마감일·주말·마감한 주·오늘 이미 한 날은 아무것도 하지 않는다."""
+    return auto.run_if_due()
 
 
 @router.get("/runs/{run_id}/sources", response_model=list[SourceStatus])
