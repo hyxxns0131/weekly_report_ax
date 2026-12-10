@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Health, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -37,6 +37,13 @@ export const getCloseCheck = (runId: number) => apiFetch<CloseCheck>(`/core/runs
 /** 마감(메일을 다 예약했다는 기록)하고 그 주 실행을 돌려받는다. 안 보낸 메일이 있으면 409 */
 export const closeRun = (runId: number) => apiFetch<Run>(`/core/runs/${runId}/close`, { method: "POST" });
 export const reopenRun = (runId: number) => apiFetch<Run>(`/core/runs/${runId}/reopen`, { method: "POST" });
+
+// 마감일과 공휴일 (12/10 KHW). 넣거나 지우면 마감 전 주의 마감일·수집 기간이 바로 바뀐다.
+export const getDeadline = (runId: number) => apiFetch<Deadline>(`/core/runs/${runId}/deadline`);
+export const addHoliday = (date: string, name: string) =>
+  apiFetch<Holiday[]>("/core/holidays", { method: "POST", body: JSON.stringify({ date, name }) });
+export const removeHoliday = (date: string) =>
+  apiFetch<Holiday[]>(`/core/holidays/${date}`, { method: "DELETE" });
 
 export const getRunStatus = (runId: number) => apiFetch<RunStatus>(`/core/runs/${runId}/status`);
 

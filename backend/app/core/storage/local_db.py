@@ -162,6 +162,34 @@ def close_run(run_id: int, closed_by: str) -> None:
         )
 
 
+def refresh_open_periods() -> list[int]:
+    """공휴일이 바뀌면(직접 넣기·지우기) 마감 전 주의 수집 기간을 다시 계산한다 (12/10 KHW).
+
+    예: 금요일을 공휴일로 넣으면 그 주 수집 끝이 금 → 목, 다음 주 수집 시작이 토 → 금으로 바뀐다.
+    마감한 주는 보낸 기록이라 그대로 둔다. 12/7 이전 옛 실행(일요일 끝)도 건드리지 않는다.
+    바뀐 실행 id를 돌려준다.
+    """
+    changed: list[int] = []
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT w.id, w.period_start, w.period_end FROM weekly_run w"
+            " LEFT JOIN run_close c ON c.run_id = w.id WHERE c.run_id IS NULL"
+        ).fetchall()
+        for row in rows:
+            end = date.fromisoformat(row["period_end"][:10])
+            if end.weekday() > 4:  # 옛 실행(월~일 저장)
+                continue
+            period = report_period(friday_of(end))
+            new = (period.period_start.isoformat(), period.period_end.isoformat())
+            if (row["period_start"], row["period_end"]) != new:
+                conn.execute(
+                    "UPDATE weekly_run SET period_start = ?, period_end = ? WHERE id = ?",
+                    (*new, row["id"]),
+                )
+                changed.append(int(row["id"]))
+    return changed
+
+
 def reopen_run(run_id: int) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM run_close WHERE run_id = ?", (run_id,))

@@ -342,3 +342,23 @@ export interface ConnStatus {
   hint: string;
   last_test: ConnTest | null;
 }
+
+// 마감일과 공휴일 (C-06, 12/10 KHW). 이번 주 현황 마감 칸.
+export interface Holiday {
+  date: string;
+  name: string;
+  manual: boolean; // 담당자가 직접 넣은 날
+}
+
+/** ok: 공휴일 달력 받음 / failed: 공공데이터포털 연결 실패 / empty: 그해 공휴일이 아직 안 올라옴 */
+export type CalendarState = "ok" | "failed" | "empty";
+
+export interface Deadline {
+  run_id: number;
+  shown_start: string; // 부적합일자 시작 (첫 평일)
+  shown_end: string; // 마감일 (마지막 평일)
+  calendar: CalendarState;
+  calendar_year: number;
+  week_holidays: Holiday[]; // 이 주(월~금) 공휴일
+  manual_days: Holiday[]; // 직접 넣은 공휴일 전체
+}
