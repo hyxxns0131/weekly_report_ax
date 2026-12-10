@@ -89,6 +89,7 @@ DEFS: list[_Def] = [
         name="구글 드라이브",
         usage="고객사 목록·키워드, 법령자료 폴더 읽기, 확정 보고서 보관",
         env_names=[
+            "GOOGLE_LOGIN_EMAILS",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET",
             "GOOGLE_TOKEN_FILE",
@@ -98,8 +99,8 @@ DEFS: list[_Def] = [
     _Def(
         id="gmail",
         name="Gmail",
-        usage="승인한 메일 초안 저장·발송(B2-05)",
-        env_names=["GOOGLE_TOKEN_FILE", "GMAIL_SENDER"],
+        usage="승인한 메일을 로그인한 구글 계정의 임시보관함에 저장(B2-05)",
+        env_names=["GOOGLE_LOGIN_EMAILS", "GOOGLE_TOKEN_FILE", "GMAIL_SENDER"],
     ),
     _Def(
         id="law_api",
@@ -166,8 +167,7 @@ def _configured(cid: ConnId) -> tuple[bool, str]:
     if cid in ("google_drive", "gmail"):
         return (
             s.google_token_file.exists(),
-            "구글 로그인 토큰이 없습니다. backend 폴더에서 "
-            "`python -m app.core.gmail_client`로 로그인해 주세요.",
+            "구글 권한이 아직 없습니다. 첫 화면 [Google 계정으로 로그인]으로 로그인해 주세요.",
         )
     if cid == "law_api":
         return bool(s.law_api_oc), ".env에 LAW_API_OC(법제처 OPEN API 아이디)를 넣어 주세요."
@@ -228,7 +228,7 @@ def _check_drive() -> str:
         folder = get_settings().drive_law_folder_id
         if folder:
             svc.files().get(fileId=folder, fields="id", supportsAllDrives=True).execute()
-            return "드라이브 읽기 성공 · 법령자료 폴더 열림"
+            return f"드라이브 읽기 성공 · 법령자료 폴더 열림{_account_note()}"
     except HttpError as e:
         status = getattr(e.resp, "status", "?")
         if str(status) == "404":
@@ -236,7 +236,7 @@ def _check_drive() -> str:
         raise CheckFailed(f"드라이브 오류 (HTTP {status})") from e
     except Exception as e:  # 네트워크 등
         raise CheckFailed(f"드라이브에 접속하지 못했습니다: {type(e).__name__}") from e
-    return "드라이브 읽기 성공"
+    return f"드라이브 읽기 성공{_account_note()}"
 
 
 def _check_gmail() -> str:
@@ -249,11 +249,20 @@ def _check_gmail() -> str:
         raise CheckFailed("구글 로그인 토큰을 읽지 못했습니다.") from e
     if not any(sc.startswith(GMAIL_SCOPE_PREFIX) for sc in (creds.scopes or [])):
         raise CheckFailed(
-            "구글 로그인은 되어 있지만 Gmail 권한이 아직 없습니다. "
-            "권한을 더한 뒤 다시 로그인해 주세요: "
-            "backend 폴더에서 `.venv\\Scripts\\python -m app.core.gmail_client`"
+            "구글 로그인은 되어 있지만 Gmail 권한이 없습니다. 로그아웃 뒤 "
+            "[Google 계정으로 로그인]에서 Gmail 칸까지 동의해 주세요."
         )
-    return "Gmail 권한 있음"
+    return f"Gmail 권한 있음{_account_note()}"
+
+
+def _account_note() -> str:
+    """구글 로그인 때 적어 둔 계정 (core/auth/google.py). 예전 토큰엔 없다."""
+    try:
+        info = json.loads(get_settings().google_token_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    account = info.get("account")
+    return f" · {account} 계정" if account else ""
 
 
 def _check_law() -> str:

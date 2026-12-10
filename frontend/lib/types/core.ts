@@ -155,6 +155,13 @@ export interface LoginResponse {
   token: string;
   username: string;
   expires_at: number;
+  notice?: string | null; // 구글 로그인에서 일부 권한을 끈 경우 등 안내
+}
+
+/** 로그인 화면에 보일 방법 (12/10 SAMC 6번: 구글 계정 로그인이 기본, 관리자는 비상용) */
+export interface LoginOptions {
+  google: boolean;
+  admin: boolean;
 }
 
 export interface Me {
@@ -361,4 +368,48 @@ export interface Deadline {
   calendar_year: number;
   week_holidays: Holiday[]; // 이 주(월~금) 공휴일
   manual_days: Holiday[]; // 직접 넣은 공휴일 전체
+}
+
+// 보고서 자동 생성 (KHS, 12/10). backend/app/core/auto_report/service.py와 같은 모양.
+export type AutoStepState = "wait" | "running" | "done" | "skipped" | "failed";
+export interface AutoStep {
+  id: string;
+  name: string;
+  state: AutoStepState;
+  message: string;
+}
+export interface AutoJob {
+  run_id: number | null;
+  week_label: string;
+  state: "idle" | "running" | "done" | "failed" | "needs_review";
+  started_at: string | null;
+  finished_at: string | null;
+  started_by: string | null;
+  message: string;
+  steps: AutoStep[];
+  reannounce_auto: boolean;
+  reannounce_by_ai: boolean;
+  reannounce_reason: string;
+  tip_auto: boolean;
+  tip_title: string;
+}
+export interface AutoStatus {
+  job: AutoJob;
+  run_id: number | null;
+  week_label: string;
+  deadline: string;
+  before_cutoff: boolean;
+  closed: boolean;
+}
+export interface AutoGmailItem {
+  draft_id: number;
+  subject: string;
+  result: "saved" | "skipped" | "failed";
+  message: string;
+}
+export interface AutoGmailOut {
+  saved: number;
+  skipped: number;
+  failed: number;
+  items: AutoGmailItem[];
 }

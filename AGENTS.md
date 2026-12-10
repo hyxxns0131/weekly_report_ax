@@ -87,14 +87,16 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 
 ### 0-6-1. 로그인 (C-08)
 - **첫 화면은 로그인이다.** 로그인하지 않으면 `/login`으로 보낸다. 화면은 정적 export라서 막는 일은 `layout.tsx`(KHS)에서 화면 쪽 확인 + FastAPI에서 실제 차단, 두 겹으로 한다.
-- **모든 API는 로그인이 필요하다.** 예외는 `/api/core/health`, `/api/core/auth/login` 두 개뿐. 기능 라우터는 `main.py`에서 `core/auth/deps.py`의 `require_login`을 한 번에 걸어 둔다(각 기능 폴더에서 따로 걸지 않는다).
+- **구글 계정 로그인이 기본이다 (12/10 SAMC 6번).** 첫 화면 [Google 계정으로 로그인] → 구글 로그인·동의 → 서버가 계정을 확인한다. 들어올 수 있는 계정은 `.env`의 `GOOGLE_LOGIN_EMAILS`(지금은 하나, 쉼표로 여럿)뿐이다. 받은 권한(드라이브 읽기·저장, Gmail 임시보관함)은 `token.json`에 저장되어 드라이브·Gmail이 그대로 쓴다(터미널 로그인 불필요). 동의 화면을 매번 띄워 refresh token을 새로 받으므로, 구글 앱이 '테스트 중'이어도 매일 쓰면 7일 만료에 걸리지 않는다. 담당자별 계정·회사 구글 외부 앱 허용은 이관 때 정한다.
+- **관리자 아이디·비밀번호는 비상용이다.** 구글을 못 쓸 때(인터넷·구글 설정 문제) 로그인 화면 아래 작은 [관리자 로그인]으로 들어간다.
+- **모든 API는 로그인이 필요하다.** 예외는 `/api/core/health`, `/api/core/auth/login`, `/api/core/auth/options`, `/api/core/auth/google/start`·`callback`·`finish`뿐. 기능 라우터는 `main.py`에서 `core/auth/deps.py`의 `require_login`을 한 번에 걸어 둔다(각 기능 폴더에서 따로 걸지 않는다).
 - **관리자 계정은 `.env`에만 있다.** `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 코드·문서·커밋·로그에 쓰지 않는다. 비교는 `secrets.compare_digest`로 한다.
-- 메일 승인 기록의 `approved_by`는 로그인한 사용자 이름으로 채운다.
+- 메일 승인 기록의 `approved_by`는 로그인한 사용자 이름(구글 로그인이면 구글 주소)으로 채운다.
 
 ### 0-7. 메일
 - **자동 발송 기능을 만들지 않는다.** 순서는 항상 `초안 저장 → 담당자 승인 → Gmail 초안함 저장 → 발송`이다. (12/1 변경, KHW 요청: Gmail 초안함의 메일은 Gmail에서 바로 보낼 수 있으므로 승인 뒤에만 저장한다)
 - 발송 API와 Gmail 초안함 저장 API는 승인 기록(승인자, 승인 시각)이 없는 초안을 거부해야 한다(409).
-- **화면 (12/3 KHW 결정):** [Gmail 초안함에 저장]·[발송] 버튼은 화면에서 뺐다(담당자가 Gmail 토큰 로그인을 못 함). 지금은 `승인 → [복사] → 담당자 메일 프로그램에서 직접 발송`. 위 API는 남겨 두고, 다시 살릴지는 마지막에 기업과 상의한다.
+- **화면 (12/3 KHW 결정 → 12/10 SAMC 6번):** [발송] 버튼은 없다. 12/3에 뺀 [Gmail 초안함에 저장]은 구글 계정 로그인이 생겨 **[Gmail 임시보관함에 저장]**으로 [복사] 옆에 다시 넣었다(승인한 메일만, 로그인한 계정의 임시보관함). 순서: `승인 → [복사] 또는 [Gmail 임시보관함에 저장] → 담당자가 메일 프로그램·Gmail에서 직접 발송`. 발송 API는 남겨 둔다.
 
 ### 0-8. Git
 - **AI는 커밋·push·PR을 하지 않는다.** 파일만 로컬 작업 폴더에 반영하고, 커밋·PR 생성·머지는 사람이 직접 한다.
@@ -291,6 +293,7 @@ weekly_report/
 │  │  │  │  ├─ local_db.py   public_db.py   drive.py
 │  │  │  ├─ ai/                                     AI 상태·모델 선택·연결 검사 API (C-02)
 │  │  │  ├─ connections/                            외부 연결 상태·연결 검사 (C-01, 연결 설정 화면)
+│  │  │  ├─ auto_report/                            보고서 자동 생성 (12/10): 한 번에 만들기·재안내 고르기·팁 랜덤·Gmail 넣기
 │  │  │  └─ runs/                                   주간 실행·현황·알림 (C-06)
 │  │  │     ├─ router.py   service.py
 │  │  │
@@ -371,8 +374,9 @@ weekly_report/
 ├─ frontend/                                   Next.js, 정적 export
 │  ├─ package.json  package-lock.json  next.config.ts                   KHS
 │  ├─ app/
-│  │  ├─ layout.tsx                            KHS  사이드바 3개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
+│  │  ├─ layout.tsx                            KHS  사이드바 4개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
+│  │  ├─ auto-report/  page.tsx  _components/   KHS  보고서 자동 생성 (12/10, 버튼 2개: 메일 한 번에 만들기 · Gmail 임시보관함)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
 │  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
@@ -604,6 +608,10 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 |---|---|---|---|
 | GET | /api/core/health | 상태·LLM 사용 여부 (로그인 없이 호출 가능) | C-01 |
 | POST | /api/core/auth/login | 로그인 `{username, password}` → 세션 토큰 (로그인 없이 호출 가능) | C-08 |
+| GET | /api/core/auth/options | 로그인 화면에 보일 방법 `{google, admin}` (로그인 없이) | C-08 |
+| GET | /api/core/auth/google/start | 구글 로그인 주소 `?return_to=로그인 화면 주소`(우리 화면만, 로그인 없이). 허용 계정·구글 클라이언트 없으면 503 | C-08 |
+| GET | /api/core/auth/google/callback | 구글이 돌려보내는 곳(로그인 없이). 허용 계정이면 권한을 token.json에 저장하고 로그인 화면으로 `?google_code=일회용 번호`(1분), 아니면 `?google_error=not_allowed·denied·expired·failed` | C-08 |
+| POST | /api/core/auth/google/finish | 일회용 번호 → 세션 토큰 `{code}` (한 번만, 로그인 없이). 일부 권한을 끄고 동의했으면 `notice` | C-08 |
 | POST | /api/core/auth/logout | 로그아웃 | C-08 |
 | GET | /api/core/auth/me | 로그인한 사용자 확인 | C-08 |
 | GET | /api/core/ai/status | AI 연결 상태(꺼짐·키 없음·연결 확인 전·연결됨·연결 실패), 지금 AI 회사·모델, 모델 목록. 키 값은 돌려주지 않는다 | C-02 |
@@ -612,6 +620,9 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/core/connections | 외부 연결 목록과 상태(AI·Supabase 읽기·쓰기·구글 드라이브·Gmail·법제처). 키·토큰 값은 돌려주지 않는다 | C-01 |
 | POST | /api/core/connections/{conn_id}/test | 그 연결만 다시 검사(읽기만, 1건 조회). 결과는 `data/connections.json` | C-01 |
 | POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산. 기준일이 없으면 오늘 날짜의 주차(월~금은 그 주, 토·일은 막 끝난 주, 없으면 만든다). 실행 정보에 표기 기간 `shown_start`·`shown_end`(월~금)가 붙는다 | C-06 |
+| GET | /api/core/auto-report/status | 보고서 자동 생성: 이번 주 주차·마감 상태와 마지막 작업 진행 | 보고서 자동 생성 |
+| POST | /api/core/auto-report/run | [메일 한 번에 만들기]: 수집·분석 → 재안내·팁 → 보고서 → 메일 초안을 뒤에서 실행 (검토 필요가 남으면 멈춤) | 보고서 자동 생성 |
+| POST | /api/core/auto-report/{run_id}/to-gmail | [Gmail 임시보관함에 넣기]: 경고 없는 초안 승인 + Gmail 초안함 저장. 발송하지 않음 | 보고서 자동 생성 |
 | GET | /api/core/runs | 보고 주차 드롭다운 목록 (주마다 하나, 최신이 먼저) | C-06 |
 | GET | /api/core/runs/{run_id}/close | 주차 마감 체크리스트 | C-06 |
 | POST | /api/core/runs/{run_id}/close | 주차 마감 = 메일을 다 예약했다는 기록 (안 보낸 메일이 있으면 409, 다음 주는 열지 않음) | C-06 |
@@ -708,7 +719,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | 구글 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CREDENTIALS_FILE(예전 방식, 위 2개가 비었을 때만), GOOGLE_TOKEN_FILE, DRIVE_CUSTOMERS_FOLDER_ID, DRIVE_REPORTS_FOLDER_ID, DRIVE_LAW_FOLDER_ID, GMAIL_SENDER, GMAIL_STAFF_TO, MAIL_SEND_ENABLED |
 | 공공 데이터 | LAW_API_OC, DATA_GO_KR_SERVICE_KEY, FOODSAFETY_API_KEY, COLLECT_USER_AGENT, COLLECT_DELAY_SEC, 출처별 `<출처ID>_API`·`<출처ID>_API_KEY` 5쌍(IMPFOOD_UNFIT, IMPFOOD_INSPECTION, IMPFOOD_LAW_POLICY, MFDS_NOTICE, GYEONGIN_NEWSLETTER, 선택) |
 | Supabase | SUPABASE_URL, SUPABASE_ANON_KEY(publishable 키), SUPABASE_SERVICE_ROLE_KEY(secret 키, PM만). 확인 위치는 5-2-1 |
-| 로그인 | ADMIN_USERNAME, ADMIN_PASSWORD, AUTH_SECRET_KEY, AUTH_SESSION_HOURS |
+| 로그인 | GOOGLE_LOGIN_EMAILS(구글 계정 로그인 허용 주소, 기본), ADMIN_USERNAME, ADMIN_PASSWORD(비상용), AUTH_SECRET_KEY, AUTH_SESSION_HOURS |
 | 화면 | `frontend/.env.local`: NEXT_PUBLIC_API_BASE (비밀값 금지) |
 
 ---

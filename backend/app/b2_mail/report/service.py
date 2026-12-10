@@ -43,6 +43,8 @@ class ReportOut(BaseModel):
     # 이번 주 뺀 섹션(section_dropped)도 내용이 있으면 키가 남는다 (화면: '이번 주 뺌').
     section_counts: dict[str, int] = {}
     section_dropped: list[str] = []  # 담당자가 [이번 주 빼기]로 뺀 섹션 (12/8 미팅, 이 주에만)
+    # 내용이 없어도 "해당 없음" 문장으로 남길 섹션 (보고서 자동 생성 탭이 켠 주, KHS 12/10)
+    keep_empty: list[str] = []
 
 
 def config() -> dict[str, Any]:
@@ -76,6 +78,12 @@ def drop(bodies: dict[str, str], dropped: list[str]) -> dict[str, str]:
     return {sid: ("" if sid in dropped else body) for sid, body in bodies.items()}
 
 
+def keep_empty(saved: dict[str, Any], dropped: list[str]) -> list[str]:
+    """보고서 자동 생성 탭(KHS)이 켠 주: 내용이 없어도 '해당 없음' 문장으로 남길 섹션.
+    담당자가 [이번 주 빼기]로 뺀 섹션은 그대로 뺀다."""
+    return [s for s in saved.get("keep_empty_sections") or [] if s not in dropped]
+
+
 def unfit_suffix(cfg: dict[str, Any], period_end: date) -> dict[str, str]:
     """부적합 섹션 제목 뒤 " (부적합일자 : M/D~M/D)" (담당자용·고객사 메일 공통).
 
@@ -97,9 +105,13 @@ def compose(
     """
     cfg = cfg or config()
     names: dict[str, str] = cfg["section_names"]
+    keep: list[str] = cfg.get("keep_empty") or []
+    empties: dict[str, str] = cfg.get("empty_sections") or {}
     parts: list[str] = []
     for sid in order:
         body = bodies.get(sid, "")
+        if not body and sid in keep and empties.get(sid):
+            body = f"   {empties[sid]}"  # 보고서 자동 생성: 빈 섹션도 "해당 없음"으로 남긴다
         if body:
             title = f"{len(parts) + 1}. {names[sid]}{(suffix or {}).get(sid, '')}"
             parts.append(f"{title}\n{body}")
@@ -260,7 +272,8 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         ),
         [] if "tip" in dropped else section3_tip.check_lines(tip),
     ]
-    text = compose(drop(bodies, dropped), order, cfg, suffix)
+    keep = keep_empty(saved, dropped)
+    text = compose(drop(bodies, dropped), order, {**cfg, "keep_empty": keep}, suffix)
     check = _check_text(cfg, checks)
     repo.save_report(
         run_id,
@@ -271,6 +284,11 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
             "reannounce": reannounce,
             **({"section_order": saved["section_order"]} if saved.get("section_order") else {}),
             **({"section_dropped": dropped} if dropped else {}),
+            **(
+                {"keep_empty_sections": saved["keep_empty_sections"]}
+                if saved.get("keep_empty_sections")
+                else {}
+            ),
             "text": text,
             "check": check,
             **({"archive": archive} if archive else {}),
@@ -285,6 +303,7 @@ def build(run_id: int, token: str | None, source: str = "api") -> tuple[ReportOu
         section_order=order,
         section_counts=present,
         section_dropped=dropped,
+        keep_empty=keep,
     )
     return out, ws
 
