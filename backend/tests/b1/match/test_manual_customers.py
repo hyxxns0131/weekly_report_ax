@@ -133,6 +133,80 @@ def test_drive_last_id_kept_on_pull(monkeypatch: pytest.MonkeyPatch) -> None:
     assert c.customer_id == "M008" and pushed[-1] == 8
 
 
+class FakeDrive:
+    """가상 드라이브 등록 파일 (다른 PC가 쓴 내용 + 올리기 성공·실패)."""
+
+    def __init__(self, rows: list[dict[str, object]], last: int, push_ok: bool = True) -> None:
+        self.rows, self.last, self.push_ok = rows, last, push_ok
+        self.pushed: list[list[dict[str, object]]] = []
+
+    def pull(self, fid: str) -> tuple[list[dict[str, object]], customer_drive.DriveResult]:
+        return [dict(r) for r in self.rows], customer_drive.DriveResult(ok=True, last_id=self.last)
+
+    def push(self, fid: str, rows: list[dict[str, object]], last_id: int = 0) -> object:
+        self.pushed.append(rows)
+        if not self.push_ok:
+            return customer_drive.DriveResult(ok=False, message="드라이브 저장 대기 (403)")
+        self.rows, self.last = [dict(r) for r in rows], last_id
+        return customer_drive.DriveResult(ok=True)
+
+
+def _use(monkeypatch: pytest.MonkeyPatch, d: FakeDrive) -> None:
+    monkeypatch.setattr(manual_customers, "folder_id", lambda: "virtual-folder")
+    monkeypatch.setattr(customer_drive, "pull", d.pull)
+    monkeypatch.setattr(customer_drive, "push", d.push)
+
+
+def _row(cid: str, name: str) -> dict[str, object]:
+    return {"customer_id": cid, "display_name": name, "products": "주류"}
+
+
+def _ids() -> list[str]:
+    return [
+        str(r["customer_id"])
+        for r in json.loads(manual_customers.store_path().read_text("utf-8"))["customers"]
+    ]
+
+
+def test_pending_still_reads_drive_and_never_overwrites(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-10 KHW 제보: 올리기가 403이어도 드라이브 내용을 받고, 드라이브를 통째로 덮지 않는다."""
+    p = manual_customers.store_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    old = {"pending": True, "last_id": 2, "customers": [_row("M001", "A사"), _row("M002", "B사")]}
+    p.write_text(json.dumps(old), encoding="utf-8")
+    d = FakeDrive([_row("M005", "E사"), _row("M006", "F사")], last=6, push_ok=False)
+    _use(monkeypatch, d)
+    manual_customers.refresh(force=True)
+    assert set(_ids()) == {"M001", "M002", "M005", "M006"}  # 드라이브 것도 보인다
+    assert {r["customer_id"] for r in d.pushed[-1]} >= {"M005", "M006"}  # 올릴 때도 지킨다
+    assert manual_customers.status().pending  # 못 올린 건 계속 대기
+    # 새 화주 번호는 드라이브 번호(6) 다음
+    d.push_ok = True
+    assert (
+        manual_customers.add(ManualInput(display_name="G사", products="과자")).customer_id == "M007"
+    )
+    assert {r["customer_id"] for r in d.rows} == {"M001", "M002", "M005", "M006", "M007"}
+    assert not manual_customers.status().pending
+
+
+def test_two_pcs_same_number_gets_new_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    """다른 PC가 M002를 먼저 올렸으면 이 PC의 새 화주는 다음 번호로, 지우기는 그 화주만."""
+    d = FakeDrive([_row("M001", "A사")], last=1)
+    _use(monkeypatch, d)
+    manual_customers.refresh(force=True)
+    d.rows, d.last = [_row("M001", "A사"), _row("M002", "B사")], 2  # 다른 PC가 B사를 더함
+    c = manual_customers.add(ManualInput(display_name="C사", products="과자"))
+    assert c.customer_id == "M002"  # 이 PC는 아직 모름
+    assert [(r["customer_id"], r["display_name"]) for r in d.rows] == [
+        ("M001", "A사"),
+        ("M002", "B사"),
+        ("M003", "C사"),
+    ]
+    assert _ids() == ["M001", "M002", "M003"]
+    manual_customers.delete("M001")
+    assert [r["customer_id"] for r in d.rows] == ["M002", "M003"]
+
+
 def test_manual_customer_api(client: TestClient, auth_headers: dict[str, str]) -> None:
     h = auth_headers
     base = "/api/b1/settings/customers/manual"
