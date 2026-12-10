@@ -16,6 +16,7 @@
 """
 
 from datetime import date
+from html import escape
 from typing import Any
 
 from pydantic import BaseModel
@@ -46,7 +47,9 @@ NO_STAFF = (
 NO_RUN = "이 주차를 찾지 못했습니다."
 
 TIME_FMT = "%Y-%m-%d %H:%M"
-BOM = "﻿"  # 내려받아 메모장으로 열어도 한글이 깨지지 않게
+LOCK_REASON = "주차 마감 때 저장한 담당자용 요약 메일입니다. 고치지 말아 주세요."
+HEAD_KEY = "padding:2px 12px 2px 0;color:#666;font-size:10pt"
+HEAD_VAL = "padding:2px 0;font-size:10pt"
 
 
 class ArchiveError(Exception):
@@ -122,21 +125,32 @@ def _t(value: Any) -> str:
     return value.strftime(TIME_FMT) if value is not None else "-"
 
 
-def mail_text(d: MailDraft, run: local_db.RunRow, user: str) -> str:
-    """드라이브에 올리는 글: 머리(제목·주차·기간·승인·마감) + [복사]와 같은 일반 글 본문."""
+def mail_doc(d: MailDraft, run: local_db.RunRow, user: str) -> str:
+    """드라이브에 올리는 HTML (드라이브가 구글 문서로 바꾼다, 12/10 KHW).
+
+    머리(제목·주차·기간·상태·승인·마감·저장) + 메일 미리보기와 같은 본문(표·링크·굵은 글씨).
+    글 파일(.txt)로 올리면 표가 '| 중국 | … |' 기호로 보여서 바꿨다.
+    """
     status = "보냄 (주차 마감 체크)" if d.status == MailStatus.sent else "승인함"
-    closed = f"{run.closed_by} · {run.closed_at[:16]}" if run.closed_at else "마감 전"
+    closed = (
+        f"{run.closed_by} · {run.closed_at[:16].replace('T', ' ')}" if run.closed_at else "마감 전"
+    )
     head = [
-        f"제목: {d.subject}",
-        f"주차: {run.week_label}",
-        f"보고 기간: {run.shown_start} ~ {run.shown_end}",
-        f"상태: {status}",
-        f"승인: {d.approved_by or '-'} · {_t(d.approved_at)}",
-        f"마감: {closed}",
-        f"저장: {user} · {now_kst().strftime(TIME_FMT)}",
+        ("제목", d.subject),
+        ("주차", run.week_label),
+        ("보고 기간", f"{run.shown_start} ~ {run.shown_end}"),
+        ("상태", status),
+        ("승인", f"{d.approved_by or '-'} · {_t(d.approved_at)}"),
+        ("마감", closed),
+        ("저장", f"{user} · {now_kst().strftime(TIME_FMT)}"),
     ]
-    body = mail_html.to_plain(gmail_draft.body_of(d))
-    return BOM + "\n".join([*head, "", "-" * 40, "", body, ""])
+    rows = "".join(
+        f'<tr><td style="{HEAD_KEY}">{escape(k)}</td><td style="{HEAD_VAL}">{escape(v)}</td></tr>'
+        for k, v in head
+    )
+    top = f'<table style="border-collapse:collapse">{rows}</table><hr>'
+    page = mail_html.to_html(gmail_draft.body_of(d))
+    return page.replace("<body>", f"<body>{top}", 1)
 
 
 # ── 보관 기록 (weekly_report body_json의 "archive") ─────────
@@ -232,7 +246,13 @@ def archive_week(run_id: int, user: str) -> ArchiveRecord:
         try:
             folder = drive.ensure_folder(root, folder_name(run.period_end))
             f = drive.upload_file(
-                folder, file_name(run), mail_text(d, run, user), "text/plain", replace=True
+                folder,
+                file_name(run),
+                mail_doc(d, run, user),
+                "text/html",
+                replace=True,
+                as_doc=True,
+                lock=LOCK_REASON,
             )
         except GoogleAuthError as e:
             raise ArchiveNotReady(f"{NO_LOGIN} (사유: {e})") from e

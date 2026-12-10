@@ -99,7 +99,7 @@ export interface ArchiveRecord {
 export interface ArchiveState {
   folder_set: boolean; // 보관 폴더 ID가 있는지 (값은 화면에 오지 않는다)
   folder_name: string | null; // 이 주 폴더 이름 ('월~마감일 주간 검역 보고')
-  file_name: string | null; // '2026년 12월 2주차 담당자용 요약 메일.txt'
+  file_name: string | null; // '2026년 12월 2주차 담당자용 요약 메일' (구글 문서)
   staff: ArchiveRecord | null;
 }
 
