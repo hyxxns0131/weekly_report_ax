@@ -69,7 +69,7 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
             run_id=run_id,
             kind=MailKind.customer,
             customer_id=cid,
-            subject=cfg["subject_customer"].format(week_label=out.report.week_label),
+            subject=staff.subject(out, cfg["subject_customer"]),
             ai_body=customer.body(out, cid, cfg, reannounce, law_customers, reannounce_ids),
         )
         extra = customer.warnings(out, cid, cfg)
