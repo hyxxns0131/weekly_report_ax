@@ -59,13 +59,12 @@ def compose(title: str, points: list[str], notes: list[str], closing: str, basis
 
 
 def rule_draft(topic: Topic, warnings: list[str] | None = None) -> TipDraft:
-    """AI 없이 만드는 초안. 이번 주 주제는 원문 사실을, 고정 주제는 빈 칸을 문장 자리에 둔다."""
-    cfg = config()
-    t = cfg["texts"]
-    if topic.kind == "week":
-        points, closing = list(topic.facts), t["closing_week"]
-    else:
-        points, closing = [t["point_placeholder"]], t["closing_fixed"]
+    """AI 없이 만드는 초안. 문장 자리에 빈 칸('(담당자 작성 …')을 둔다.
+
+    '이번 주 자료에서' 주제는 12/10 KHW 결정으로 지웠다 → 주제는 모두 고정(추가 포함) 주제다.
+    """
+    t = config()["texts"]
+    points, closing = [t["point_placeholder"]], t["closing_fixed"]
     text = compose(topic.title, points, [], closing, topic.basis)
     return TipDraft(topic_id=topic.id, text=text, by_ai=False, warnings=warnings or [])
 
@@ -124,8 +123,7 @@ def ai_draft(topic: Topic) -> TipDraft:
     numbering = " ".join(str(n) for n in range(1, len(points) + 1))
     source = "\n".join([topic.title, topic.guide, *topic.facts, numbering])
     body, warnings = _flag_numbers(body, source, t["warn_number"])
-    if topic.kind == "fixed":
-        warnings.insert(0, t["warn_fixed_ai"])
+    warnings.insert(0, t["warn_fixed_ai"])
     text = "\n".join([body, *topic.basis])
     return TipDraft(
         topic_id=topic.id, text=text, by_ai=True, prompt_version=version, warnings=warnings

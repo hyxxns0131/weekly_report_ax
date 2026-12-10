@@ -61,16 +61,28 @@ export interface DraftHistoryRow {
 export interface TipTopic {
   id: string;
   title: string;
-  kind: "fixed" | "week"; // 고정 주제 / 이번 주 자료에서 만든 주제
+  category: string; // 분야 (12/10 KHW: 신고·서류 / 검사 / 표시·성분 / 영업·기타 + 담당자가 만든 분야)
+  kind: string; // 늘 "fixed" ('이번 주 자료에서' 주제는 12/10 지움)
+  custom: boolean; // 담당자가 화면에서 추가한 주제 (고치기·지우기 가능)
   guide: string;
-  basis: string[]; // 근거·출처 줄 + 링크 (설정·원문 값, AI가 쓰지 않음)
+  basis: string[]; // 근거·출처 줄 + 링크 (설정·담당자 값, AI가 쓰지 않음)
   facts: string[];
+  basis_changed_on: string | null; // 근거(법령·기준)가 바뀐 날 "YYYY-MM-DD". 이 날 전 지난 글에 경고
 }
 
 export interface TipTopics {
   topics: TipTopic[];
-  suggested_id: string | null; // 미리 골라 둘 주제: 고정 주제를 주마다 돌아가며 (12/5), 고정 주제가 없을 때만 이번 주 주제
-  week_error: string | null; // b1 결과를 못 읽으면 고정 주제만
+  categories: string[]; // 분야 순서
+  suggested_id: string | null; // 미리 골라 둘 주제: 고정 주제를 주마다 돌아가며 (12/5)
+}
+
+// [+ 주제 추가]·[고치기] 창 값. 기본 주제는 basis_changed_on만 바뀐다.
+export interface TipTopicInput {
+  title: string;
+  category: string;
+  guide: string;
+  links: string[]; // 근거 줄 ("자료 이름 https://…"), 1개 이상 링크 필요
+  basis_changed_on: string | null;
 }
 
 export interface TipDraft {
@@ -119,15 +131,28 @@ export interface ArchiveHistoryItem {
 
 // 재안내 칸 고르기 목록 한 줄 (b1 #96 재안내 허용 법령 → b2 메일 양식 글)
 // 지난 안내 불러오기 한 줄 (B2-01·07, 12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기")
+export interface PastTips {
+  items: PastText[];
+  warn: string; // 기준이 바뀌기 전 글에 붙이는 경고 문구
+}
+
 export interface PastText {
-  run_id: number; // 이 글을 마지막으로 쓴 주
+  run_id: number | null; // 이 글을 마지막으로 쓴 주 (과거 메일에서 넣은 팁은 null)
   week_label: string; // "2026년 12월 1주차"
   title: string; // 법령명들 또는 팁 주제·첫 줄
   text: string; // 글상자에 넣을 글
-  kind: "law" | "fixed" | "week" | "own" | "upload"; // 법령 재안내 / 팁: 고정 주제·이번 주 자료·직접 쓴 글·AI 요약(올린 자료)
+  kind: "law" | "fixed" | "other" | "own" | "upload"; // 법령 재안내 / 팁: 고정 주제·지금은 없는 주제·직접 쓴 글·AI 요약(올린 자료)
   topic_id: string | null;
   sent_on: string | null; // 그 주 메일을 보낸 날 "12/05" (참고용)
   weeks: number; // 같은 글을 쓴 주 수
+  written_on: string | null; // 쓴 날 (그 주 마감 금요일, 과거 메일은 발송일)
+  // 아래는 '지난 팁 불러오기'만 채운다 (법령 재안내는 기본값)
+  key: string; // 목록 키 ("run:12", "mail:3")
+  group: string; // 묶음 (분야 · 예전 주제 · 직접 쓴 글)
+  from_mail: boolean; // 과거 메일 10통에서 넣은 글
+  mail_week: string | null; // 과거 메일 제목 주차 "8월 1주차"
+  older: boolean; // 같은 주제의 더 최근 글이 있음 → "예전 글"
+  basis_changed: boolean; // 그 주제의 '기준 바뀐 날짜'보다 먼저 쓴 글 → 경고
 }
 
 export interface ReannounceOption {
