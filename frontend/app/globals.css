@@ -175,7 +175,6 @@ pre { font-family: inherit; line-height: 1.7; }
 .app-nav .nav-logo span { font-size: 14.5px; font-weight: 700; color: #4a4a4a; letter-spacing: -0.02em; }
 .app-nav { overflow-x: hidden; overflow-y: auto; }
 /* 메뉴 접기(«)·펼치기(☰) (12/10) */
-.app-nav { position: sticky; }
 .app-nav .nav-collapse { position: absolute; top: 12px; right: 10px; width: 26px; height: 26px; padding: 0; border-radius: 8px; font-size: 15px; line-height: 1; color: #6b7a90; border-color: var(--border); box-shadow: none; }
 .app-nav .nav-logo { margin-top: 18px; }
 .app-nav.nav-closed { width: 64px; padding: 14px 0; align-items: center; gap: 6px; }
@@ -183,7 +182,7 @@ pre { font-family: inherit; line-height: 1.7; }
 .app-nav .nav-icon { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; margin: 0; border-radius: 12px; color: #6b7a90; }
 .app-nav .nav-icon:hover { background: #f3f7fc; color: #0a4179; }
 .app-nav .nav-icon.active { background: #f1f5fa; color: #0a4179; }
-.app-nav .nav-icon:nth-child(5) { margin-top: auto; }
+.app-nav .nav-icon.nav-icon-bottom-first { margin-top: auto; }
 .nav-open { width: 40px; height: 40px; padding: 0; border-radius: 12px; font-size: 18px; color: #0a4179; background: #fff; border-color: var(--border); box-shadow: none; }
 .app-nav a.active { background: #f1f5fa; color: #0a4179; }
 .today-card { padding: 24px 30px; }

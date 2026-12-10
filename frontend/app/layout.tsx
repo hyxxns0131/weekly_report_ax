@@ -285,11 +285,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
                     ☰
                   </button>
+                  {/* 아래쪽 묶음(설정·연결 설정)의 첫 아이콘부터 맨 아래로 내린다 (메뉴 수가 바뀌어도 안전, #159 리뷰) */}
                   {/* 접힌 상태에서도 아이콘으로 각 화면에 바로 간다. 이름은 마우스를 올리면 보인다 */}
-                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m) => {
+                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m, i) => {
                     const active = normalize(m.href) === pathname;
                     return (
-                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
+                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}${i === MENU.length ? " nav-icon-bottom-first" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
                         <NavIcon href={m.href} />
                       </Link>
                     );
