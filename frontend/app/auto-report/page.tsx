@@ -33,8 +33,9 @@ const TEXT = {
   gmail: "✉ Gmail 임시보관함에 넣기",
   gmailBusy: "넣는 중…",
   confirm: (n: number) =>
-    `경고 없는 메일 ${n}통을 승인하고 Gmail 임시보관함에 넣습니다.\n발송은 하지 않습니다. 승인자는 로그인한 사용자로 남아요.\n계속할까요?`,
-  gmailNote: "경고가 있는 메일은 넣지 않고 건너뛰어요(보고서·메일 탭에서 확인 후 승인). 발송은 Gmail에서 직접 해요.",
+    `메일 ${n}통을 승인하고 Gmail 임시보관함에 넣습니다.\n'확인 필요' 같은 경고가 있어도 넣어요(경고는 결과에 보여 줘요).\n발송은 하지 않습니다. 승인자는 로그인한 사용자로 남아요.\n계속할까요?`,
+  gmailNote: "경고가 있어도 임시보관함에 넣고, 결과에 경고를 보여 줘요. 다른 고객사 이름이 든 메일만 넣지 않아요. 발송은 Gmail에서 직접 해요.",
+  noMail: "메일 초안이 생기면 눌러요",
 };
 
 const card = {
@@ -113,6 +114,7 @@ export default function AutoReportPage() {
   const job = st?.job;
   const runId = job?.run_id ?? st?.run_id ?? null;
   const locked = !st || st.closed || running || starting;
+  const gmailOff = gmailBusy || running || mailCount === 0 || !!st?.closed;
 
   return (
     <>
@@ -139,8 +141,31 @@ export default function AutoReportPage() {
           >
             {running || starting ? TEXT.running : TEXT.run}
           </button>
-          <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.flow}</span>
+          {runId !== null && (
+            <button
+              type="button"
+              onClick={toGmail}
+              disabled={gmailOff}
+              title={mailCount === 0 ? TEXT.noMail : undefined}
+              style={{
+                background: "#0b3d91",
+                color: "#fff",
+                border: "none",
+                borderRadius: 10,
+                padding: "12px 22px",
+                fontSize: 16,
+                fontWeight: 700,
+                cursor: gmailOff ? "not-allowed" : "pointer",
+                opacity: gmailOff ? 0.6 : 1,
+              }}
+            >
+              {gmailBusy ? TEXT.gmailBusy : TEXT.gmail}
+            </button>
+          )}
         </div>
+        <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>{TEXT.flow}</div>
+        {runId !== null && <div style={{ color: color.muted, fontSize: 12, marginTop: 2 }}>{TEXT.gmailNote}</div>}
+        {gmail && <GmailResult out={gmail} />}
         {st?.closed && <p style={{ color: color.danger, fontSize: 13 }}>{TEXT.closed}</p>}
         {st && !st.closed && st.before_cutoff && (
           <p style={{ color: color.warning, fontSize: 13 }}>{TEXT.cutoff(st.deadline)}</p>
@@ -168,26 +193,6 @@ export default function AutoReportPage() {
 
       {runId !== null && (
         <section style={card}>
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
-            <button
-              type="button"
-              onClick={toGmail}
-              disabled={gmailBusy || running || mailCount === 0 || !!st?.closed}
-              style={{
-                background: "#0b3d91",
-                color: "#fff",
-                border: "none",
-                borderRadius: 10,
-                padding: "10px 18px",
-                fontSize: 15,
-                fontWeight: 700,
-                cursor: gmailBusy || running || mailCount === 0 ? "not-allowed" : "pointer",
-                opacity: gmailBusy || running || mailCount === 0 ? 0.6 : 1,
-              }}
-            >
-              {gmailBusy ? TEXT.gmailBusy : TEXT.gmail}
-            </button>
-          </div>
           <SectionPanel runId={runId} reload={reload} />
           <MailResults
             runId={runId}
@@ -195,10 +200,6 @@ export default function AutoReportPage() {
             job={job ?? null}
             onCount={setMailCount}
           />
-          {gmail && <GmailResult out={gmail} />}
-          <p style={{ marginTop: 12, padding: 10, borderRadius: 10, background: "#fff8e1", fontSize: 13 }}>
-            {TEXT.gmailNote}
-          </p>
         </section>
       )}
       {job?.reannounce_auto && (

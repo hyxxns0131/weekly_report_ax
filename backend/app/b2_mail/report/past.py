@@ -24,16 +24,28 @@ from app.core.storage.local_db import list_runs
 TITLE_MAX = 40
 
 
+PastKind = Literal["law", "fixed", "other", "own", "upload"]
+
+
 class PastText(BaseModel):
-    run_id: int  # 이 글을 마지막으로 쓴 주의 실행
+    run_id: int | None  # 이 글을 마지막으로 쓴 주의 실행 (과거 메일에서 넣은 팁은 None)
     week_label: str  # "2026년 12월 1주차"
     title: str  # 목록 이름 (법령명들 또는 팁 주제·첫 줄)
     text: str  # 글상자에 넣을 글 그대로
-    # law = 법령 재안내 / 팁: fixed 고정 주제 · week 이번 주 자료 · own 직접 쓴 글
-    kind: Literal["law", "fixed", "week", "own", "upload"]
+    # law = 법령 재안내 / 팁: fixed 고정(추가 포함) 주제 · other 지금은 없는 주제(예전 '이번 주
+    # 자료' 주제·지운 추가 주제) · own 직접 쓴 글 · upload 올린 자료 AI 요약
+    kind: PastKind
     topic_id: str | None = None  # 팁 주제 (직접 쓴 글이면 None)
     sent_on: str | None = None  # 그 주 메일을 보낸 날 "12/05" (안 보냈으면 None)
     weeks: int = 1  # 같은 글을 쓴 주 수
+    written_on: date | None = None  # 쓴 날 (그 주 마감 금요일, 과거 메일은 발송일)
+    # 아래는 '지난 팁 불러오기'(tips/past_list.py)가 채운다
+    key: str = ""  # 화면 목록 키 ("run:12", "mail:3")
+    group: str = ""  # 목록 묶음 이름 (분야 · '예전 주제' · '직접 쓴 글')
+    from_mail: bool = False  # 과거 메일 10통에서 넣은 글
+    mail_week: str | None = None  # 과거 메일 제목 주차 ("8월 1주차")
+    older: bool = False  # 같은 주제의 더 최근 글이 있음 → "예전 글"
+    basis_changed: bool = False  # 그 주제의 '기준 바뀐 날짜'보다 먼저 쓴 글 → 경고
 
 
 def _first_line(text: str) -> str:
@@ -61,14 +73,13 @@ def _sent_on(drafts: list[MailDraft]) -> str | None:
 UPLOAD_TOPIC = "upload"  # tips/upload.py와 같은 값 (AI활용 주간 검역 정보 만들기)
 
 
-def _tip_kind(
-    topic_id: str | None, fixed: dict[str, str]
-) -> Literal["fixed", "week", "own", "upload"]:
+def _tip_kind(topic_id: str | None, fixed: dict[str, str]) -> PastKind:
+    """'이번 주 자료에서' 주제(12/10 지움)나 지운 추가 주제로 쓴 글은 other (주제 칸만 빈다)."""
     if topic_id is None:
         return "own"
     if topic_id == UPLOAD_TOPIC:
         return "upload"
-    return "fixed" if topic_id in fixed else "week"
+    return "fixed" if topic_id in fixed else "other"
 
 
 def past_texts(
@@ -92,7 +103,7 @@ def past_texts(
             out[text].weeks += 1
             continue
         if field == "reannounce":
-            kind: Literal["law", "fixed", "week", "own", "upload"] = "law"
+            kind: PastKind = "law"
             topic_id, title = None, _law_title(text)
         else:
             topic_id = body.get("tip_topic")
@@ -106,5 +117,7 @@ def past_texts(
             kind=kind,
             topic_id=topic_id,
             sent_on=_sent_on(repo.list_drafts(run.id)),
+            written_on=friday_of(date.fromisoformat(run.period_end)),
+            key=f"run:{run.id}",
         )
     return list(out.values())

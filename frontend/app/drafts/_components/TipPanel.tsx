@@ -1,25 +1,39 @@
 "use client";
 // B2-07 오늘의 팁 (KHW, P2). 주제 고르기 → 초안 → 담당자가 다듬어 저장 → 보고서·메일 검역 정보 섹션.
 // 근거 줄("근거:"/"출처:" + 링크)이 있어야 검역 정보 섹션에 들어간다. 초안은 저장한 뒤에만 쓰인다.
-import { useEffect, useState } from "react";
+// 12/10 KHW 인수인계: [분야 ▾][주제 ▾] 두 단계 · [+ 주제 추가]·[고치기]·[지우기] ·
+// [📚 지난 팁 불러오기 ▾]를 따로 둔다(법령 재안내 칸과 같은 모양). '이번 주 자료에서' 주제는 지웠다.
+import { useCallback, useEffect, useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { getPastTips, getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
+import { deleteTipTopic, getPastTips, getTip, getTopics, makeTipDraft, setTip } from "../../../lib/api/b2/tips";
 import type { PastText, TipDraft, TipTopic } from "../../../lib/types/b2";
-import { pastLabel } from "./pastLabel";
+import { TipTopicDialog } from "./TipTopicDialog";
 import { TipUploadDialog } from "./TipUploadDialog";
 
 const TEXT = {
   title: "오늘의 팁",
   pick: "주제 고르기",
-  week: "이번 주 자료에서",
-  fixed: "고정 주제",
-  // 지난 안내 (12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기, 직접 쓴 안내도 함께", 12/9 KHW)
-  past: "지난 안내 (예전 주에 저장한 글)",
-  pastOverwrite: "입력한 팁 글이 고른 지난 안내로 바뀝니다. 계속할까요?",
-  pastPicked: (week: string) =>
-    `${week}에 쓴 안내를 넣었어요. 날짜·숫자·근거 링크가 지금도 맞는지 확인하고 [저장]을 눌러 주세요.`,
-  pastFailed: "지난 안내를 불러오지 못했어요",
+  category: "분야",
+  allCategories: "분야 전체",
+  addTopic: "+ 주제 추가",
+  editTopic: "고치기",
+  deleteTopic: "지우기",
+  deleteConfirm: (title: string) => `'${title}' 주제를 지울까요? 이 주제로 예전에 쓴 글은 '지난 팁'에 그대로 남아요.`,
+  changedOn: (d: string) => `기준 바뀐 날짜: ${d}`,
+  // 지난 팁 (12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기", 12/10 KHW: 재안내처럼 따로 고르기)
+  past: "📚 지난 팁 불러오기",
+  noPast: "아직 불러올 지난 팁 글이 없어요.",
+  olderLine: "└ 예전 글",
+  pastMail: (week: string | null, sent: string | null) => `과거 메일 ${week ?? ""} (${sent ?? "?"})`,
+  pastSent: (sent: string | null) => (sent ? `${sent} 보냄` : "보내기 전"),
+  pastWeeks: (n: number) => `${n}주에 씀`,
+  pastOverwrite: "입력한 팁 글이 고른 지난 글로 바뀝니다. 계속할까요?",
+  pastPicked: (when: string) =>
+    `${when}에 쓴 글을 넣었어요. 날짜·숫자·근거 링크가 지금도 맞는지 확인하고 [저장]을 눌러 주세요.`,
+  pastFailed: "지난 팁을 불러오지 못했어요",
+  sameTopic: (n: number) => `이 주제로 쓴 지난 글 ${n}개`,
+  sameTopicLoad: "불러오기",
   draft: "초안 만들기",
   // SAMC 12/10 답 [4]-2: 올린 자료를 AI가 요약 (주제 고르기는 그대로 남김)
   upload: "AI활용 주간 검역 정보 만들기",
@@ -40,7 +54,6 @@ const TEXT = {
   overwrite: "입력한 팁 글이 새 초안으로 바뀝니다. 계속할까요?",
   leave: "오늘의 팁에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   placeholder: "주제를 고르고 [초안 만들기]를 누르거나 직접 적어 주세요. 마지막에 \"근거:\" 또는 \"출처:\" 줄과 링크가 있어야 보고서에 들어갑니다.",
-  weekError: "이번 주 자료를 읽지 못해 고정 주제만 보여 줍니다",
   suggested: "추천 주제(고정 주제를 주마다 돌아가며)로 규칙 초안을 미리 채웠어요. AI 초안은 [초안 만들기]를 눌러 주세요. 확인한 뒤 [저장]을 눌러야 들어갑니다.",
 };
 
@@ -50,7 +63,9 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
   onSaved: () => void;
 }) {
   const [topics, setTopics] = useState<TipTopic[]>([]);
-  const [weekError, setWeekError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [category, setCategory] = useState(""); // "" = 분야 전체
+  const [dialog, setDialog] = useState<TipTopic | "add" | null>(null);
   const [topicId, setTopicId] = useState("");
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
@@ -59,16 +74,37 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false); // 추천 주제로 미리 채운 초안인지
-  const [past, setPast] = useState<PastText[]>([]);
+  const [past, setPast] = useState<PastText[] | null>(null); // null = 불러오는 중
+  const [pastWarn, setPastWarn] = useState("");
   const [pastNote, setPastNote] = useState<string | null>(null);
   // 지난 안내에서 불러온 글의 주제 (undefined = 지난 안내를 불러오지 않음, null = 직접 쓴 글)
   const [pastTopic, setPastTopic] = useState<string | null | undefined>(undefined);
   const [uploadOpen, setUploadOpen] = useState(false);
 
-  useEffect(() => {
-    setPast([]);
-    getPastTips(runId).then(setPast).catch((e) => setPastNote(`${TEXT.pastFailed} (${e instanceof Error ? e.message : ""})`));
+  const loadPast = useCallback(() => {
+    getPastTips(runId)
+      .then((r) => { setPast(r.items); setPastWarn(r.warn); })
+      .catch((e) => { setPast([]); setPastNote(`${TEXT.pastFailed} (${e instanceof Error ? e.message : ""})`); });
   }, [runId]);
+
+  useEffect(() => {
+    setPast(null);
+    loadPast();
+  }, [loadPast]);
+
+  // 주제를 추가·고치기·지운 뒤 목록을 다시 읽는다 (기준 바뀐 날짜가 지난 팁 경고에도 쓰여서 지난 팁도 다시)
+  async function reloadTopics(pick?: string) {
+    const t = await getTopics(runId).catch(() => null);
+    if (!t) return;
+    setTopics(t.topics);
+    setCategories(t.categories);
+    if (pick !== undefined) {
+      setTopicId(pick);
+      const found = t.topics.find((x) => x.id === pick);
+      if (found) setCategory(found.category);
+    }
+    loadPast();
+  }
 
   // 저장한 팁이 없으면 추천 주제(고정 주제를 주마다 돌아가며, 12/5)를 골라 초안을 채워 둔다. 이번 주 주제는 목록에서 고른다.
   // 저장은 하지 않는다: 담당자가 확인하고 [저장]을 눌러야 검역 정보 섹션에 들어간다.
@@ -86,7 +122,9 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
       setText(s.tip ?? "");
       if (!t) return;
       setTopics(t.topics);
-      setWeekError(t.week_error);
+      setCategories(t.categories);
+      const shown = t.topics.find((x) => x.id === (s.tip ? s.topic_id : t.suggested_id));
+      if (shown) setCategory(shown.category);
       if (s.tip || !t.suggested_id) return;
       setTopicId(t.suggested_id);
       const d = await makeTipDraft(runId, t.suggested_id, false).catch(() => null);
@@ -152,16 +190,37 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
     });
   };
 
-  // 주제 고르기에서 '지난 안내'를 고르면 바로 글상자를 그 글로 바꾼다 (팁은 한 주에 한 주제)
-  function pickPast(i: number) {
-    const p = past[i];
+  // [지난 팁 불러오기]에서 고르면 바로 글상자를 그 글로 바꾼다 (팁은 한 주에 한 주제)
+  function pickPast(p: PastText | undefined) {
     if (!p || (warnLeave && !window.confirm(TEXT.pastOverwrite))) return;
-    setTopicId(p.topic_id && topics.some((t) => t.id === p.topic_id) ? p.topic_id : "");
+    const t = topics.find((x) => x.id === p.topic_id);
+    setTopicId(t ? t.id : "");
+    if (t) setCategory(t.category);
     setDraft(null);
     setSuggested(false);
     setText(p.text);
     setPastTopic(p.topic_id);
-    setPastNote(TEXT.pastPicked(p.week_label.replace(/^\d+년\s*/, "")));
+    const when = p.from_mail ? TEXT.pastMail(p.mail_week, p.sent_on) : p.week_label.replace(/^\d+년\s*/, "");
+    setPastNote(`${TEXT.pastPicked(when)}${p.basis_changed ? ` ${pastWarn}` : ""}`);
+  }
+
+  // 지난 팁 목록 한 줄: "주제 · 12월 1주차 · 12/05 보냄" / "주제 · 과거 메일 8월 1주차 (8/3)"
+  function pastLine(p: PastText): string {
+    const when = p.from_mail
+      ? TEXT.pastMail(p.mail_week, p.sent_on)
+      : `${p.week_label.replace(/^\d+년\s*/, "")} · ${TEXT.pastSent(p.sent_on)}`;
+    const more = p.weeks > 1 ? ` · ${TEXT.pastWeeks(p.weeks)}` : "";
+    const head = p.older ? `${TEXT.olderLine} · ` : "";
+    const warn = p.basis_changed ? ` · ${pastWarn}` : "";
+    return `${head}${p.title} · ${when}${more}${warn}`;
+  }
+
+  function removeTopic(t: TipTopic) {
+    if (!window.confirm(TEXT.deleteConfirm(t.title))) return;
+    void run(async () => {
+      await deleteTipTopic(t.id);
+      await reloadTopics("");
+    });
   }
 
   // 'AI활용 주간 검역 정보 만들기' 창의 [글상자에 넣기]
@@ -191,7 +250,10 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
     onSaved();
   });
 
-  const group = (kind: TipTopic["kind"]) => topics.filter((t) => t.kind === kind);
+  const shownTopics = category ? topics.filter((t) => t.category === category) : topics;
+  const pastRows = past ?? [];
+  const pastGroups = [...new Set(pastRows.map((p) => p.group))];
+  const sameTopic = topic ? pastRows.filter((p) => p.topic_id === topic.id) : [];
   const isIn = (t: TipTopic) => !!saved && t.id === savedTopic;
   const label = (t: TipTopic) => (isIn(t) ? `✓ ${t.title} (${TEXT.inReport})` : t.title);
   const savedTitle = topics.find((t) => t.id === savedTopic)?.title ?? null;
@@ -207,31 +269,49 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
         )}
         {dirty && <Badge tone="warning">{TEXT.unsaved}</Badge>}
       </summary>
-      {weekError && <p style={{ color: color.warning }}>{TEXT.weekError} ({weekError})</p>}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+        <select value={category} aria-label={TEXT.category} onChange={(e) => {
+          setCategory(e.target.value);
+          const cur = topics.find((t) => t.id === topicId);
+          if (cur && e.target.value && cur.category !== e.target.value) setTopicId("");
+        }}>
+          <option value="">{TEXT.allCategories}</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
         <select value={topicId} aria-label={TEXT.pick} onChange={(e) => {
-          const v = e.target.value;
-          if (v.startsWith("past:")) pickPast(Number(v.slice(5)));
-          else setTopicId(v);
+          setTopicId(e.target.value);
+          const t = topics.find((x) => x.id === e.target.value);
+          if (t && !category) setCategory(t.category);
         }}>
           <option value="">{TEXT.pick}</option>
-          <optgroup label={TEXT.fixed}>
-            {group("fixed").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
-          </optgroup>
-          {group("week").length > 0 && (
-            <optgroup label={TEXT.week}>
-              {group("week").map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
-            </optgroup>
-          )}
-          {past.length > 0 && (
-            <optgroup label={TEXT.past}>
-              {past.map((p, i) => <option key={p.run_id} value={`past:${i}`}>{pastLabel(p)}</option>)}
-            </optgroup>
-          )}
+          {shownTopics.map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
         </select>
+        <button type="button" disabled={busy} onClick={() => setDialog("add")}>{TEXT.addTopic}</button>
+        {topic && <button type="button" disabled={busy} onClick={() => setDialog(topic)}>{TEXT.editTopic}</button>}
+        {topic?.custom && <button type="button" disabled={busy} onClick={() => removeTopic(topic)}>{TEXT.deleteTopic}</button>}
         <button type="button" disabled={busy || !topic} onClick={makeDraft}>{TEXT.draft}</button>
         <button type="button" className="primary" disabled={busy} onClick={() => setUploadOpen(true)}>{TEXT.upload}</button>
       </div>
+      <div style={{ marginTop: 8 }}>
+        {past && past.length === 0 ? (
+          <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.noPast}</span>
+        ) : (
+          <select value="" aria-label={TEXT.past} disabled={busy || !past}
+            onChange={(e) => pickPast(pastRows.find((p) => p.key === e.target.value))} style={{ maxWidth: "100%" }}>
+            <option value="" disabled>{TEXT.past}</option>
+            {pastGroups.map((g) => (
+              <optgroup key={g} label={g}>
+                {pastRows.filter((p) => p.group === g).map((p) => <option key={p.key} value={p.key}>{pastLine(p)}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        )}
+      </div>
+      {dialog && (
+        <TipTopicDialog topic={dialog === "add" ? null : dialog} categories={categories}
+          onClose={() => setDialog(null)}
+          onSaved={(t) => { setDialog(null); void reloadTopics(t.id); }} />
+      )}
       {uploadOpen && <TipUploadDialog runId={runId} onPut={putUpload} onClose={() => setUploadOpen(false)} />}
       {pastNote && <p style={{ margin: "8px 0 0", color: color.warning, fontSize: 13 }}>{pastNote}</p>}
       {topic && (
@@ -239,6 +319,13 @@ export function TipPanel({ runId, droppedThisWeek, onSaved }: {
           {saved && (isIn(topic)
             ? <div style={{ color: color.success, fontWeight: 600 }}>{TEXT.thisIn}</div>
             : <div style={{ color: color.warning, fontWeight: 600 }}>{TEXT.thisOut}</div>)}
+          {sameTopic.length > 0 && (
+            <div style={{ color: color.text }}>
+              {TEXT.sameTopic(sameTopic.length)} ·{" "}
+              <button type="button" disabled={busy} onClick={() => pickPast(sameTopic[0])}>{TEXT.sameTopicLoad}</button>
+            </div>
+          )}
+          {topic.basis_changed_on && <div style={{ color: color.warning }}>{TEXT.changedOn(topic.basis_changed_on)}</div>}
           <div>{topic.guide}</div>
           {topic.facts.length > 0 && <div>{TEXT.facts}: {topic.facts.join(" / ")}</div>}
           <div>{TEXT.basis}: {topic.basis.join(" ")}</div>

@@ -406,6 +406,7 @@ export interface AutoGmailItem {
   subject: string;
   result: "saved" | "skipped" | "failed";
   message: string;
+  warnings: string[]; // 넣을 때 확인한 것으로 본 경고 (12/10)
 }
 export interface AutoGmailOut {
   saved: number;

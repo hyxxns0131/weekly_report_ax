@@ -40,12 +40,14 @@ def test_past_reannounce_and_tips(client: TestClient, auth_headers: dict[str, st
     assert rows[0]["title"] == "「식품등의 표시기준」" and rows[0]["sent_on"] == "11/27"
     assert rows[0]["text"] == LAW
 
-    tips = client.get(f"/api/b2/runs/{now}/tip/past", headers=auth_headers).json()
+    # 팁은 과거 메일 글도 함께 나온다(12/10) → 프로그램에서 저장한 글만 본다
+    got = client.get(f"/api/b2/runs/{now}/tip/past", headers=auth_headers).json()["items"]
+    tips = sorted((t for t in got if t["run_id"] is not None), key=lambda t: -t["run_id"])
     assert [(t["run_id"], t["kind"]) for t in tips] == [(w2, "own"), (w1, "fixed")]
     assert tips[0]["title"] == "직접 쓴 안내" and tips[0]["topic_id"] is None
     assert tips[1]["topic_id"] == "same_vessel" and tips[1]["sent_on"] is None
     assert w3 not in [t["run_id"] for t in tips]
 
     # 지난 주를 보고 있으면 이번 주 글도 '지난 안내'로 나온다 (기간 제한 없음)
-    old = client.get(f"/api/b2/runs/{w1}/tip/past", headers=auth_headers).json()
-    assert [t["run_id"] for t in old] == [now, w2]
+    old = client.get(f"/api/b2/runs/{w1}/tip/past", headers=auth_headers).json()["items"]
+    assert sorted(t["run_id"] for t in old if t["run_id"] is not None) == [w2, now]
