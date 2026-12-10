@@ -62,22 +62,22 @@ export function NewsCard({ runId }: { runId: number }) {
   const hidden = list.length - shown.length;
 
   return (
-    <section className="white-card" aria-label="이번 주 알림" style={{ flex: "1 1 380px", padding: "20px 26px", minWidth: 0 }}>
-      <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>{TEXT.title(list.length)}</h2>
+    <section className="white-card" aria-label="이번 주 알림" style={{ flex: "1 1 380px", padding: "24px 30px", minWidth: 0 }}>
+      <h2 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>{TEXT.title(list.length)}</h2>
       {error && <p style={{ color: color.danger, margin: 0 }}>{TEXT.failed}</p>}
       {items && list.length === 0 && <p style={{ color: color.muted, margin: 0 }}>{TEXT.none}</p>}
       <ul ref={listRef} style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {shown.map((n, i) => (
-          <li key={n.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 0", borderTop: i ? `1px solid ${color.border}` : "none" }}>
+          <li key={n.id} className="news-row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 0", minWidth: 0, borderTop: i ? `1px solid ${color.border}` : "none" }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: "#0a4179", background: "#e6f1fc", padding: "3px 9px", borderRadius: 6, whiteSpace: "nowrap" }}>
               {TEXT.kind[n.kind]}
             </span>
             {n.url ? (
-              <a href={n.url} target="_blank" rel="noreferrer" className="news-link" style={{ color: color.text, fontSize: 15.5, fontWeight: 600 }}>
+              <a href={n.url} target="_blank" rel="noreferrer" className="news-link news-title" style={{ color: "#1b2a3d", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {n.title} <span aria-hidden style={{ color: color.muted, fontSize: 12 }}>↗</span>
               </a>
             ) : (
-              <span style={{ fontSize: 15.5, fontWeight: 600 }}>{n.title}</span>
+              <span className="news-title" style={{ fontWeight: 600 }}>{n.title}</span>
             )}
           </li>
         ))}

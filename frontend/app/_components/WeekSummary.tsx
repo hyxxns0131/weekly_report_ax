@@ -77,9 +77,9 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
     };
   }, [run]);
   return (
-    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", display: "flex", flexDirection: "column", padding: "20px 26px", minWidth: 0 }}>
+    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", display: "flex", flexDirection: "column", padding: "24px 30px", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 17 }}>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
           <Link href="/collect/" style={{ color: color.text, textDecoration: "none" }}>
             {TEXT.heading} ›
           </Link>
@@ -87,9 +87,9 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
         <span
           style={{
             marginLeft: "auto",
-            fontSize: 14,
+            fontSize: 15,
             fontWeight: 700,
-            padding: "4px 12px",
+            padding: "5px 12px",
             borderRadius: 8,
             color: counts.review_needed ? color.warning : color.muted,
             background: counts.review_needed ? "#fdf6ec" : "#f6f8fb",

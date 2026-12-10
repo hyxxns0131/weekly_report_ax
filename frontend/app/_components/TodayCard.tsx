@@ -54,7 +54,7 @@ export function TodayCard({ status, onChanged }: { status: RunStatus; onChanged:
           <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: "#0a4179" }}>{TEXT.today}</p>
           {mail ? (
             <>
-              <h2 style={{ margin: "2px 0 6px", fontSize: 20 }}>{TEXT.mailTitle}</h2>
+              <h2 style={{ margin: "4px 0 6px", fontSize: 22 }}>{TEXT.mailTitle}</h2>
               {total === 0 ? (
                 <p style={{ margin: 0, color: color.muted, fontSize: 14 }}>{TEXT.noDraft}</p>
               ) : (
@@ -70,7 +70,7 @@ export function TodayCard({ status, onChanged }: { status: RunStatus; onChanged:
             </>
           ) : (
             <>
-              <h2 style={{ margin: "2px 0 6px", fontSize: 20 }}>
+              <h2 style={{ margin: "4px 0 6px", fontSize: 22 }}>
                 {c.review_needed > 0 ? TEXT.reviewLeft(c.review_needed) : TEXT.reviewNone}
               </h2>
               <p style={{ margin: 0, color: color.muted, fontSize: 14 }}>{TEXT.reviewHelp}</p>
