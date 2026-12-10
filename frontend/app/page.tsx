@@ -3,6 +3,7 @@
 // 11/28 디자인: 위쪽 파란 그라데이션 띠(layout.tsx .home) 위에 흰 카드. 내용·버튼은 그대로.
 // 버튼은 [주간 실행 만들기](실행이 없을 때만)와 [이어서 하기]·[결과 보기]뿐이다.
 // 12/6: 맨 위에 "이번 주 한눈에" 숫자 칸, 할 일에는 메일 이름표(고객사 표시 이름은 b1 설정 API에서).
+// 12/10 홈 UI(LSY 임시): 오늘 할 일 카드(마감일 한 줄) → 왼쪽 자료 선별 숫자, 오른쪽 이번 주 알림. 진행 칸·할 일 목록은 뺌.
 // 12/7: 주차 마감 카드. 마감하는 날(그 주 마지막 평일)이 되면 위로 올리고, 평소에는 맨 아래에 둔다.
 
 import { useEffect, useState } from "react";
@@ -13,9 +14,9 @@ import { useRunStatus } from "../components/ui/RunStatusContext";
 import { WeekBanner } from "../components/ui/WeekBanner";
 import { getCustomers } from "../lib/api/b1/settings";
 import { createRun } from "../lib/api/core";
-import { CloseWeekCard, isMailDue } from "./_components/CloseWeekCard";
-import { LaneCard } from "./_components/LaneCard";
-import { TodoList } from "./_components/TodoList";
+import { CloseWeekCard } from "./_components/CloseWeekCard";
+import { NewsCard } from "./_components/NewsCard";
+import { isMailTime, TodayCard } from "./_components/TodayCard";
 import { WeekSummary } from "./_components/WeekSummary";
 
 const TEXT = {
@@ -51,7 +52,7 @@ export default function HomePage() {
   }
 
   // 마감 전인데 마감하는 날(그 주 마지막 평일)이 됐으면 마감 카드를 맨 위로 (마감을 잊지 않게)
-  const closeOnTop = state.kind === "ok" && !state.status.run.closed_at && isMailDue(state.status.run);
+  const closeOnTop = state.kind === "ok" && !state.status.run.closed_at && isMailTime(state.status);
 
   return (
     <>
@@ -74,13 +75,12 @@ export default function HomePage() {
       {state.kind === "ok" && (
         <>
           <WeekBanner />
+          <TodayCard status={state.status} onChanged={reload} />
           {closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
-          <WeekSummary counts={state.status.counts} run={state.status.run} />
-          <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
-            <LaneCard group="b1" status={state.status} />
-            <LaneCard group="b2" status={state.status} />
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "stretch" }}>
+            <WeekSummary counts={state.status.counts} run={state.status.run} />
+            <NewsCard runId={state.status.run.id} />
           </div>
-          <TodoList todos={state.status.todos} names={names} />
           {!closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
         </>
       )}
