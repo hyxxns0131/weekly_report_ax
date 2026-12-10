@@ -371,7 +371,7 @@ export default function CollectPage() {
         </p>
       )}
       <Suspense fallback={null}>
-        <CustomerPopupGate onChanged={() => void customersChanged()} />
+        <CustomerPopupGate customers={customers} onChanged={() => void customersChanged()} />
       </Suspense>
       <RunBar run={run} view={view} onRun={onRun} progress={progress} />
 

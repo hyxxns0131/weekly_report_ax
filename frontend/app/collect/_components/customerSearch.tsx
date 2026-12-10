@@ -17,7 +17,7 @@ const TEXT = {
   next: "다음 쪽",
 };
 
-// 분야 이름 (ManualCustomers DOMAINS와 같은 글자). "식품"·"용기"로 찾을 수 있게 검색에 넣는다
+// 분야 이름 (예전 등록 화면의 분야와 같은 글자). "식품"·"용기"로 찾을 수 있게 검색에 넣는다
 const DOMAIN_WORDS: Record<CustomerDomain, string> = {
   food: "식품(가공식품)",
   agri: "농·임·수·축산물 식품",
