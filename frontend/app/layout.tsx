@@ -34,8 +34,10 @@ const TEXT = {
   closed: "마감됨",
 };
 
-const MENU: { href: string; label: string; owner: string; group: StepGroup | "home" }[] = [
+// group "page": 단계 바·배지 없이 주소로만 켜지는 탭 (12/10 KHS "보고서 자동 생성")
+const MENU: { href: string; label: string; owner: string; group: StepGroup | "home" | "page" }[] = [
   { href: "/", label: "이번 주 현황", owner: "KHS", group: "home" },
+  { href: "/auto-report/", label: "보고서 자동 생성", owner: "KHS", group: "page" },
   { href: "/collect/", label: "자료 선별·고객사 매칭", owner: "LSH", group: "b1" },
   { href: "/drafts/", label: "보고서·메일", owner: "KHW", group: "b2" },
 ];
@@ -85,8 +87,13 @@ function Sidebar({ pathname, user, onLogout, onCollapse }: { pathname: string; u
         <span>{TEXT.company}</span>
       </div>
       {MENU.map((m) => {
-        const active = m.group === "home" ? pathname === "/" : activeGroup === m.group;
-        const badge = m.group === "home" ? null : badges[m.group];
+        const active =
+          m.group === "home"
+            ? pathname === "/"
+            : m.group === "page"
+              ? normalize(pathname) === m.href
+              : activeGroup === m.group;
+        const badge = m.group === "home" || m.group === "page" ? null : badges[m.group];
         return (
           <Link key={m.href} href={m.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
             <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 6px" }}>
@@ -145,6 +152,7 @@ function TopBar({ refreshKey }: { refreshKey: string }) {
 /** 접힌 사이드바 아이콘 (선 아이콘, 글자색을 따른다) */
 const ICON_PATHS: Record<string, string[]> = {
   "/": ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M9.5 21v-6h5v6"],
+  "/auto-report/": ["M6 3h9l4 4v14H6z", "M14 3v5h5", "M9 13h7", "M9 17h5"],
   "/collect/": ["M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z", "m21 21-5.2-5.2"],
   "/drafts/": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
   "/settings/": ["M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4"],

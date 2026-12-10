@@ -121,7 +121,8 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | `backend/app/core/storage/schema.sql`, `supabase/migrations/` | KHS (DB, PM만) | 변경 요청만 |
 | `backend/app/b1_select/router.py` (하위 라우터 7개) | LSH | 1일차 뒤 고정. 엔드포인트는 기능 폴더 `router.py`에 |
 | `backend/app/b2_mail/router.py` (하위 라우터 5개) | KHW | 1일차 뒤 고정. 엔드포인트는 기능 폴더 `router.py`에 |
-| `frontend/app/layout.tsx` (사이드바 3개 + 설정, 맨 위 줄, 알림 종) | KHS | 변경 요청만 |
+| `frontend/app/layout.tsx` (사이드바 4개 + 설정, 맨 위 줄, 알림 종) | KHS | 변경 요청만 |
+| `frontend/app/auto-report/` (보고서 자동 생성, 12/10 추가) | KHS | 변경 요청만 |
 
 **백엔드 기능 폴더**
 
