@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AutoGmailOut, AutoJob, AutoStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -83,3 +83,9 @@ export const testAi = () => apiFetch<AiTest>("/core/ai/test", { method: "POST" }
 export const getConnections = () => apiFetch<ConnStatus[]>("/core/connections");
 export const testConnection = (id: ConnId) =>
   apiFetch<ConnStatus>(`/core/connections/${id}/test`, { method: "POST" });
+
+// 보고서 자동 생성 (12/10): [메일 한 번에 만들기]는 뒤에서 돌고, 진행은 상태를 몇 초마다 읽는다
+export const getAutoReport = () => apiFetch<AutoStatus>("/core/auto-report/status");
+export const runAutoReport = () => apiFetch<AutoJob>("/core/auto-report/run", { method: "POST" });
+export const autoReportToGmail = (runId: number) =>
+  apiFetch<AutoGmailOut>(`/core/auto-report/${runId}/to-gmail`, { method: "POST" });
