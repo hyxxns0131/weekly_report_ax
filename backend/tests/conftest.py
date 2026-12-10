@@ -17,6 +17,8 @@ def no_holiday_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(holidays, "_memory", {})
     monkeypatch.setattr(holidays, "fetch_year", lambda year: None)
     monkeypatch.setattr(holidays, "_cache_path", lambda: tmp_path / "holidays.json")
+    monkeypatch.setattr(holidays, "_manual_path", lambda: tmp_path / "holidays_manual.json")
+    monkeypatch.setattr(holidays, "_manual", None)
 
 
 TEST_PASSWORD = "test-password-123"
