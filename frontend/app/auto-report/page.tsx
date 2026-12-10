@@ -1,18 +1,212 @@
 "use client";
-// 보고서 자동 생성 (KHS, 12/10 추가). 화면 내용은 아직 없다. 기능을 정하면 여기에 붙인다.
+// 보고서 자동 생성 (KHS, 12/10). 버튼 하나로 자료 수집 → 선별·고객사 매칭 → 법령 → 보고서 → 메일 초안,
+// 다른 버튼 하나로 Gmail 임시보관함까지. 발송은 하지 않는다 (AGENTS.md 0-7).
+// 처리는 모두 백엔드(core/auto_report). 수집한 원문·선별 표는 이 화면에 보이지 않는다.
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "../../components/ui/Badge";
+import { ErrorState } from "../../components/ui/ErrorState";
+import { Loading } from "../../components/ui/Loading";
 import { color } from "../../components/ui/tokens";
+import { ApiError } from "../../lib/api/client";
+import { autoReportToGmail, getAutoReport, runAutoReport } from "../../lib/api/core";
+import type { AutoGmailOut, AutoStatus } from "../../lib/types/core";
+import { GmailResult } from "./_components/GmailResult";
+import { MailResults } from "./_components/MailResults";
+import { SectionPanel } from "./_components/SectionPanel";
+import { SourcePanel } from "./_components/SourcePanel";
+import { StepPills } from "./_components/StepPills";
 
 const TEXT = {
   title: "보고서 자동 생성",
-  empty: "준비 중인 화면입니다.",
+  lead: "버튼 하나로 자료 수집부터 메일 초안까지 만들어요. 꼼꼼히 확인하려면 자료 선별·고객사 매칭 / 보고서·메일 탭을 쓰세요.",
+  run: "⚡ 메일 한 번에 만들기",
+  running: "만드는 중…",
+  flow: "자료 수집 → 선별·고객사 매칭 → 법령 → 재안내·오늘의 팁 → 보고서 조립 → 메일 초안 (몇 분 걸려요)",
+  hidden: "담당자가 이미 고친 값(관련/무관, 메일 본문, 저장한 재안내·팁)은 그대로 둬요. 고치려면 자료 선별·고객사 매칭 / 보고서·메일 탭에서.",
+  cutoff: (d: string) => `마감일 ${d} 17시 전이에요. 지금 만들면 그 뒤에 올라오는 글은 빠져요.`,
+  closed: "마감한 주차라 다시 만들 수 없어요.",
+  reviewTitle: "검토 필요 항목이 남아 멈췄어요",
+  reviewGo: "자료 선별·고객사 매칭 탭에서 관련/무관을 정한 뒤 다시 눌러 주세요.",
+  reviewLink: "자료 선별·고객사 매칭으로 가기",
+  failed: "만들다 멈췄어요",
+  gmail: "✉ Gmail 임시보관함에 넣기",
+  gmailBusy: "넣는 중…",
+  confirm: (n: number) =>
+    `경고 없는 메일 ${n}통을 승인하고 Gmail 임시보관함에 넣습니다.\n발송은 하지 않습니다. 승인자는 로그인한 사용자로 남아요.\n계속할까요?`,
+  gmailNote: "경고가 있는 메일은 넣지 않고 건너뛰어요(보고서·메일 탭에서 확인 후 승인). 발송은 Gmail에서 직접 해요.",
 };
 
+const card = {
+  background: color.card,
+  borderRadius: 16,
+  boxShadow: color.shadow,
+  padding: 20,
+  marginBottom: 16,
+} as const;
+
 export default function AutoReportPage() {
+  const [st, setSt] = useState<AutoStatus | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [gmail, setGmail] = useState<AutoGmailOut | null>(null);
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [mailCount, setMailCount] = useState(0);
+  const [reload, setReload] = useState(0);
+  const timer = useRef<number | null>(null);
+
+  const load = useCallback(() => {
+    getAutoReport()
+      .then((s) => {
+        setSt(s);
+        setErr(null);
+      })
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
+  }, []);
+
+  useEffect(() => load(), [load]);
+
+  const running = st?.job.state === "running";
+  useEffect(() => {
+    if (!running) return;
+    timer.current = window.setInterval(load, 2000);
+    return () => {
+      if (timer.current) window.clearInterval(timer.current);
+    };
+  }, [running, load]);
+
+  // 다 만들면 메일 목록을 다시 읽는다
+  const doneAt = st?.job.state === "done" ? st.job.finished_at : null;
+  useEffect(() => {
+    if (doneAt) setReload((n) => n + 1);
+  }, [doneAt]);
+
+  const start = async () => {
+    setStarting(true);
+    setGmail(null);
+    try {
+      await runAutoReport();
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof ApiError || e instanceof Error ? e.message : String(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const toGmail = async () => {
+    const runId = st?.job.run_id ?? st?.run_id;
+    if (!runId) return;
+    if (!window.confirm(TEXT.confirm(mailCount))) return;
+    setGmailBusy(true);
+    try {
+      setGmail(await autoReportToGmail(runId));
+      setReload((n) => n + 1);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGmailBusy(false);
+    }
+  };
+
+  if (!st && !err) return <Loading />;
+  const job = st?.job;
+  const runId = job?.run_id ?? st?.run_id ?? null;
+  const locked = !st || st.closed || running || starting;
+
   return (
     <>
-      <h1 style={{ fontSize: 22 }}>{TEXT.title}</h1>
-      <p style={{ color: color.muted }}>{TEXT.empty}</p>
+      <h1 style={{ fontSize: 22, marginBottom: 4 }}>{TEXT.title}</h1>
+      <p style={{ color: color.muted, marginTop: 0 }}>{TEXT.lead}</p>
+      {err && <ErrorState message={err} onRetry={load} />}
+
+      <section style={card}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={start}
+            disabled={locked}
+            style={{
+              background: locked ? color.muted : color.primary,
+              color: "#fff",
+              border: "none",
+              borderRadius: 10,
+              padding: "12px 22px",
+              fontSize: 16,
+              fontWeight: 700,
+              cursor: locked ? "not-allowed" : "pointer",
+            }}
+          >
+            {running || starting ? TEXT.running : TEXT.run}
+          </button>
+          <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.flow}</span>
+        </div>
+        {st?.closed && <p style={{ color: color.danger, fontSize: 13 }}>{TEXT.closed}</p>}
+        {st && !st.closed && st.before_cutoff && (
+          <p style={{ color: color.warning, fontSize: 13 }}>{TEXT.cutoff(st.deadline)}</p>
+        )}
+        {job && job.steps.length > 0 && <StepPills steps={job.steps} />}
+        {job?.state === "needs_review" && (
+          <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: "#fff4e5", fontSize: 14 }}>
+            <b style={{ color: color.warning }}>{TEXT.reviewTitle}</b>
+            <div style={{ marginTop: 4 }}>{job.message}</div>
+            <div style={{ marginTop: 4 }}>
+              {TEXT.reviewGo} <a href="/collect/">{TEXT.reviewLink}</a>
+            </div>
+          </div>
+        )}
+        {job?.state === "failed" && (
+          <div style={{ marginTop: 12, color: color.danger, fontSize: 14 }}>
+            <b>{TEXT.failed}</b>: {job.message}
+          </div>
+        )}
+        {runId !== null && job && job.state !== "idle" && job.state !== "running" && (
+          <SourcePanel runId={runId} reload={reload} />
+        )}
+        <p style={{ color: color.muted, fontSize: 12, marginBottom: 0 }}>{TEXT.hidden}</p>
+      </section>
+
+      {runId !== null && (
+        <section style={card}>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+            <button
+              type="button"
+              onClick={toGmail}
+              disabled={gmailBusy || running || mailCount === 0 || !!st?.closed}
+              style={{
+                background: "#0b3d91",
+                color: "#fff",
+                border: "none",
+                borderRadius: 10,
+                padding: "10px 18px",
+                fontSize: 15,
+                fontWeight: 700,
+                cursor: gmailBusy || running || mailCount === 0 ? "not-allowed" : "pointer",
+                opacity: gmailBusy || running || mailCount === 0 ? 0.6 : 1,
+              }}
+            >
+              {gmailBusy ? TEXT.gmailBusy : TEXT.gmail}
+            </button>
+          </div>
+          <SectionPanel runId={runId} reload={reload} />
+          <MailResults
+            runId={runId}
+            reload={reload}
+            job={job ?? null}
+            onCount={setMailCount}
+          />
+          {gmail && <GmailResult out={gmail} />}
+          <p style={{ marginTop: 12, padding: 10, borderRadius: 10, background: "#fff8e1", fontSize: 13 }}>
+            {TEXT.gmailNote}
+          </p>
+        </section>
+      )}
+      {job?.reannounce_auto && (
+        <p style={{ fontSize: 12, color: color.muted }}>
+          <Badge tone="info">{job.reannounce_by_ai ? "AI가 고른 재안내" : "규칙으로 고른 재안내"}</Badge>{" "}
+          {job.reannounce_reason}
+        </p>
+      )}
     </>
   );
 }

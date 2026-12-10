@@ -11,6 +11,12 @@
   "section1_period": " (부적합일자 : {start}~{end})",
   "check_section_labels": ["부적합·검사지시", "법령 개정", "검역 정보 안내"],
   "empty_section1": "이번 주 해당 없음.",
+  "_empty_sections_note": "보고서 자동 생성 탭(KHS, 12/10)이 켠 주에만 쓴다: 내용이 없는 섹션도 빼지 않고 이 문장으로 남긴다.",
+  "empty_sections": {
+    "inspection": "이번 주 새로 안내드릴 통관단계 검사지시는 없습니다.",
+    "law": "이번 주 관련 법령의 개정 사항은 없습니다.",
+    "tip": "이번 주 검역 정보 안내는 없습니다."
+  },
   "empty_section1_customer": "이번 주 귀사 품목 관련 부적합·검사지시는 해당 없습니다.",
   "empty_section1_customer_unfit": "이번 주 귀사 품목 관련 부적합은 해당 없습니다.",
   "section1": {
