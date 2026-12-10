@@ -52,6 +52,8 @@ def manual_days() -> list[Holiday]:
 
 
 def of_run(run: local_db.RunRow) -> Deadline:
+    # 달력을 새로 받았으면 저장된 수집 기간도 맞춘다 (마감 전 주만, b1 수집이 읽는 값)
+    local_db.refresh_open_periods()
     friday = friday_of(date.fromisoformat(run.period_end[:10]))
     days = _weekdays(friday)
     state, year = _calendar(days)
