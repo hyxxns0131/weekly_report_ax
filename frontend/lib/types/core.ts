@@ -321,7 +321,7 @@ export interface AiStatus {
 }
 
 // 연결 설정 (C-01). 키·토큰 값은 오지 않는다.
-export type ConnId = "ai" | "supabase_read" | "supabase_write" | "google_drive" | "gmail" | "law_api";
+export type ConnId = "ai" | "supabase_read" | "supabase_write" | "google_drive" | "gmail" | "law_api" | "data_go_kr";
 export type ConnState = "off" | "no_key" | "ready" | "ok" | "error";
 
 export interface ConnTest {
