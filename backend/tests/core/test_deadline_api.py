@@ -1,7 +1,9 @@
 """이번 주 현황 마감 칸: 마감일·공휴일 달력 상태·공휴일 직접 넣기 API (C-06, 12/10 KHW)."""
 
+from datetime import date
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 H = dict[str, str]
@@ -62,3 +64,21 @@ def test_weekend_and_unknown_day(client: TestClient, auth_headers: H) -> None:
 
 def test_holiday_api_needs_login(client: TestClient) -> None:
     assert client.post("/api/core/holidays", json={"date": "2026-12-24"}).status_code == 401
+
+
+def test_late_calendar_fixes_open_week(
+    client: TestClient, auth_headers: H, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """달력을 못 받은 채 만든 주(금요일 끝)도 나중에 달력을 받으면 수집 기간이 목요일로 맞춰진다."""
+    from app.core import holidays
+    from app.core.storage import local_db
+
+    run = _run(client, auth_headers, "2026-12-22")
+    assert run["period_end"] == "2026-12-25"  # conftest: 달력 못 받음 → 금요일
+    holidays._memory.clear()
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: {date(2026, 12, 25): "기독탄신일"})
+    monkeypatch.setattr(holidays, "_write_cache", lambda year, d: None)
+    d = client.get(f"/api/core/runs/{run['id']}/deadline", headers=auth_headers).json()
+    assert d["calendar"] == "ok" and d["shown_end"] == "2026-12-24"
+    fixed = local_db.get_run(run["id"])
+    assert fixed is not None and fixed.period_end == "2026-12-24"
