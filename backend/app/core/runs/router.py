@@ -4,10 +4,11 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.auth.deps import require_login
-from app.core.runs import close, notices
+from app.core.period import FRIDAY
+from app.core.runs import close, deadline, notices
 from app.core.runs.service import RunStatus, run_status
 from app.core.storage import local_db
 
@@ -100,3 +101,36 @@ def patch_notice(
 ) -> local_db.NoticeState:
     """읽음·지움. 기록자는 로그인한 사용자 (DESIGN.md 3-2)."""
     return notices.mark(notice_id, body.run_id, body.action, user)
+
+
+# ── 마감일과 공휴일 (12/10 KHW) ─────────────────────────
+class HolidayIn(BaseModel):
+    date: date
+    name: str = Field(default="", max_length=30)
+
+
+@router.get("/runs/{run_id}/deadline", response_model=deadline.Deadline)
+def run_deadline(run_id: int) -> deadline.Deadline:
+    """그 주 마감일·부적합일자와 공휴일 달력 상태 (이번 주 현황 마감 칸)."""
+    return deadline.of_run(_run_or_404(run_id))
+
+
+@router.post("/holidays", response_model=list[deadline.Holiday])
+def add_holiday(body: HolidayIn) -> list[deadline.Holiday]:
+    """공휴일 직접 넣기 (임시공휴일, 달력을 못 받았을 때).
+
+    마감 전 주의 기간을 바로 다시 계산한다.
+    """
+    if body.date.weekday() > FRIDAY:
+        raise HTTPException(
+            status_code=400, detail="토·일요일은 넣지 않아도 돼요. 평일만 넣어 주세요."
+        )
+    return deadline.add(body.date, body.name)
+
+
+@router.delete("/holidays/{day}", response_model=list[deadline.Holiday])
+def remove_holiday(day: date) -> list[deadline.Holiday]:
+    """직접 넣은 공휴일 지우기. 달력에서 받은 공휴일은 지울 수 없다."""
+    if not deadline.remove(day):
+        raise HTTPException(status_code=404, detail="직접 넣은 공휴일이 아니에요.")
+    return deadline.manual_days()

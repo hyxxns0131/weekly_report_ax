@@ -68,7 +68,9 @@ def test_old_mon_to_sun_run_keeps_its_week() -> None:
 def _holidays(monkeypatch: pytest.MonkeyPatch, *days: date) -> None:
     from app.core import holidays
 
-    monkeypatch.setattr(holidays, "fetch_year", lambda year: {d for d in days if d.year == year})
+    monkeypatch.setattr(
+        holidays, "fetch_year", lambda year: {d: "공휴일" for d in days if d.year == year}
+    )
     monkeypatch.setattr(holidays, "_write_cache", lambda year, d: None)
 
 
@@ -130,8 +132,8 @@ def test_holiday_cache_only_when_found(monkeypatch: pytest.MonkeyPatch) -> None:
     """받은 해만 캐시, 0건(자료 아직 없음)·실패는 캐시하지 않는다 (캐시는 conftest의 임시 폴더)."""
     from app.core import holidays
 
-    found = {date(2026, 12, 25)}
-    monkeypatch.setattr(holidays, "fetch_year", lambda year: found if year == 2026 else set())
+    found = {date(2026, 12, 25): "기독탄신일"}
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: found if year == 2026 else {})
     assert holidays.is_holiday(date(2026, 12, 25))
     assert not holidays.is_holiday(date(2027, 1, 1))
     cache = holidays._cache_path().read_text(encoding="utf-8")
@@ -139,3 +141,77 @@ def test_holiday_cache_only_when_found(monkeypatch: pytest.MonkeyPatch) -> None:
     holidays._memory.clear()  # 다음 실행: API 없이 캐시에서 읽는다
     monkeypatch.setattr(holidays, "fetch_year", lambda year: None)
     assert holidays.is_holiday(date(2026, 12, 25))
+
+
+# ── 12/10 KHW: 부적합일자 첫 평일, 공휴일 이름·상태·직접 넣기·하루 한 번 다시 받기 ──
+
+
+def test_past_mail_weeks_skip_monday_and_friday_holidays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """과거 메일 2번 8/18~8/21(8/17 월 대체공휴일), 6번 10/6~10/8(10/5 월 + 10/9 금)."""
+    _holidays(monkeypatch, date(2026, 8, 17), date(2026, 10, 5), date(2026, 10, 9))
+    two = period.report_period(date(2026, 8, 19))
+    assert (two.shown_start, two.shown_end) == (date(2026, 8, 18), date(2026, 8, 21))
+    six = period.report_period(date(2026, 10, 7))
+    assert (six.shown_start, six.shown_end) == (date(2026, 10, 6), date(2026, 10, 8))
+    assert six.week_label == "2026년 10월 2주차"  # 주차는 그대로 (발송 월요일 10/12)
+    # 수집 기간은 월요일 공휴일과 상관없이 지난 마감 다음 날부터 (빠지는 자료 없음)
+    assert six.period_start == date(2026, 10, 3)
+
+
+def test_calendar_status_ok_failed_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core import holidays
+
+    assert holidays.status(2026) == "failed"  # conftest: API 못 부름
+    holidays._memory.clear()
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: {} if year == 2027 else None)
+    assert holidays.status(2027) == "empty"  # 응답은 왔는데 0건 = 아직 안 올라온 해
+    _holidays(monkeypatch, date(2026, 12, 25))
+    holidays._memory.clear()
+    assert holidays.status(2026) == "ok"
+    assert holidays.names(2026)[date(2026, 12, 25)] == ("공휴일", False)
+
+
+def test_calendar_refetched_once_a_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """임시공휴일이 늦게 정해질 수 있어 하루에 한 번 다시 받는다. 실패하면 전에 받은 목록."""
+    from app.core import holidays
+
+    calls: list[int] = []
+    today = [date(2026, 12, 10)]
+    monkeypatch.setattr(holidays, "_today", lambda: today[0])
+
+    def first(year: int) -> dict[date, str]:
+        calls.append(year)
+        return {date(2026, 12, 25): "기독탄신일"}
+
+    monkeypatch.setattr(holidays, "fetch_year", first)
+    assert holidays.is_holiday(date(2026, 12, 25)) and holidays.is_holiday(date(2026, 12, 25))
+    assert calls == [2026]  # 같은 날은 한 번만
+
+    def later(year: int) -> dict[date, str]:
+        calls.append(year)
+        return {date(2026, 12, 25): "기독탄신일", date(2026, 12, 24): "임시공휴일"}
+
+    today[0] = date(2026, 12, 11)
+    monkeypatch.setattr(holidays, "fetch_year", later)
+    assert holidays.is_holiday(date(2026, 12, 24))  # 다음 날 다시 받아 임시공휴일 반영
+    today[0] = date(2026, 12, 12)
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: None)  # 다시 받기 실패
+    assert holidays.status(2026) == "ok" and holidays.is_holiday(date(2026, 12, 24))
+
+
+def test_manual_holiday_moves_deadline_and_shown_start() -> None:
+    """달력을 못 받아도 직접 넣은 날로 마감일·부적합일자가 바뀐다. 지우면 돌아온다."""
+    from app.core import holidays
+
+    holidays.add_manual(date(2026, 12, 25), "성탄절")
+    holidays.add_manual(date(2026, 12, 21), "")
+    p = period.report_period(date(2026, 12, 22))
+    assert (p.shown_start, p.shown_end, p.period_end) == (
+        date(2026, 12, 22),
+        date(2026, 12, 24),
+        date(2026, 12, 24),
+    )
+    assert holidays.names(2026)[date(2026, 12, 21)] == ("공휴일", True)
+    assert holidays.remove_manual(date(2026, 12, 25)) is True
+    assert holidays.remove_manual(date(2026, 12, 25)) is False
+    assert period.report_period(date(2026, 12, 22)).period_end == date(2026, 12, 25)
