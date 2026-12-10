@@ -142,6 +142,25 @@ function TopBar({ refreshKey }: { refreshKey: string }) {
   );
 }
 
+/** 접힌 사이드바 아이콘 (선 아이콘, 글자색을 따른다) */
+const ICON_PATHS: Record<string, string[]> = {
+  "/": ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M9.5 21v-6h5v6"],
+  "/collect/": ["M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z", "m21 21-5.2-5.2"],
+  "/drafts/": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
+  "/settings/": ["M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4"],
+  "/connections/": ["M9 15 15 9", "M10.5 6.5 12 5a4.2 4.2 0 0 1 6 6l-1.5 1.5", "M13.5 17.5 12 19a4.2 4.2 0 0 1-6-6l1.5-1.5"],
+};
+
+function NavIcon({ href }: { href: string }) {
+  return (
+    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      {(ICON_PATHS[href] ?? []).map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
 /** "2026-12-11" → "12/11(금)" */
 function md(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
@@ -266,6 +285,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
                     ☰
                   </button>
+                  {/* 접힌 상태에서도 아이콘으로 각 화면에 바로 간다. 이름은 마우스를 올리면 보인다 */}
+                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m) => {
+                    const active = normalize(m.href) === pathname;
+                    return (
+                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
+                        <NavIcon href={m.href} />
+                      </Link>
+                    );
+                  })}
                 </nav>
               )}
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>
