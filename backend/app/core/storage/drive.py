@@ -184,16 +184,61 @@ def ensure_folder(parent_id: str, name: str) -> str:
     return str(made["id"])
 
 
+def _restrict(svc: Any, file_id: str, reason: str | None) -> None:
+    """드라이브 잠금(읽기 전용) 걸기(reason 있음)·풀기(None)."""
+    rule: dict[str, Any] = {"readOnly": True, "reason": reason} if reason else {"readOnly": False}
+    svc.files().update(
+        fileId=file_id, body={"contentRestrictions": [rule]}, supportsAllDrives=True
+    ).execute()
+
+
+LOCK_WAIT_SEC = (1.0, 2.0, 4.0)  # 잠금을 푼 직후 드라이브가 늦게 반영할 때 다시 시도할 간격
+
+
+def _update_media(svc: Any, file_id: str, data: bytes, mime_type: str, retry: bool) -> Any:
+    """파일 내용 바꾸기. retry=True면 403(잠금 풀림이 아직 반영 안 됨)일 때 잠깐 기다려 다시 한다.
+
+    12/10 실제 드라이브에서 잠금을 푼 바로 뒤 올리기가 403으로 한 번 실패했다(다음엔 바로 됨).
+    """
+    import time
+
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaIoBaseUpload
+
+    waits = LOCK_WAIT_SEC if retry else ()
+    for i in range(len(waits) + 1):
+        media = MediaIoBaseUpload(io.BytesIO(data), mimetype=mime_type, resumable=False)
+        try:
+            return (
+                svc.files()
+                .update(
+                    fileId=file_id, media_body=media, fields=FILE_FIELDS, supportsAllDrives=True
+                )
+                .execute()
+            )
+        except HttpError as e:
+            if e.status_code != 403 or i == len(waits):
+                raise
+            time.sleep(waits[i])
+    raise AssertionError("unreachable")
+
+
 def upload_file(
     folder_id: str,
     name: str,
     content: bytes | str,
     mime_type: str = "text/plain",
     replace: bool = False,
+    as_doc: bool = False,
+    lock: str | None = None,
 ) -> DriveFile:
     """folder_id 폴더에 파일을 올린다. str은 UTF-8로 올린다.
 
     replace=True면 같은 이름 파일(이 프로그램이 올린 것)을 새 내용으로 바꾸고, 없으면 새로 만든다.
+    as_doc=True면 드라이브가 구글 문서로 바꿔 저장한다(HTML을 올리면 표·링크·굵은 글씨가 그대로).
+    lock(이유 글)을 주면 올린 파일에 드라이브 '잠금(읽기 전용)'을 건다.
+    바꿀 때는 잠깐 풀고 다시 건다.
+    실수로 고치는 것을 막는 용도라 주인은 드라이브에서 직접 풀 수 있다(고친 흔적은 버전 기록에).
     """
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaIoBaseUpload
@@ -206,24 +251,23 @@ def upload_file(
     try:
         old = _find(svc, folder_id, name, folder=False) if replace else None
         if old:
-            f = (
-                svc.files()
-                .update(
-                    fileId=old["id"], media_body=media, fields=FILE_FIELDS, supportsAllDrives=True
-                )
-                .execute()
-            )
+            if lock:
+                _restrict(svc, old["id"], None)
+            f = _update_media(svc, old["id"], data, mime_type, retry=bool(lock))
         else:
             f = (
                 svc.files()
                 .create(
-                    body={"name": name, "parents": [folder_id]},
+                    body={"name": name, "parents": [folder_id]}
+                    | ({"mimeType": DOC} if as_doc else {}),
                     media_body=media,
                     fields=FILE_FIELDS,
                     supportsAllDrives=True,
                 )
                 .execute()
             )
+        if lock:
+            _restrict(svc, f["id"], lock)
     except HttpError as e:
         raise DriveError(f"드라이브 올리기 실패({e.status_code}): {name}. {UPLOAD_HINT}") from e
     return DriveFile(

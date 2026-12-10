@@ -29,9 +29,9 @@
     "approval_revoked": "초안 내용이 바뀌어 승인이 풀렸습니다. 새 본문을 확인하고 다시 승인해 주세요"
   },
   "archive": {
-    "_note": "B2-08 드라이브 보관 (DRIVE_REPORTS_FOLDER_ID 아래, 12/10 SAMC 7번 답·KHW A안). 주차 마감 때 그 주 담당자용 요약 메일 1통만 주 폴더에 자동 저장한다(고객사 메일·보고서 파일은 안 올림). 주 폴더 이름은 LSH 수집 원문(b1_select/collect/drive_raw.py WEEK_FOLDER)과 같아야 한다: {start}(2026-12-07) {end}(12-11) = 표기 기간 월~마감일. 파일 이름 칸: {week_label}(2026년 12월 2주차). 같은 이름이면 새 내용으로 바꾼다(드라이브가 옛 버전을 남김)",
+    "_note": "B2-08 드라이브 보관 (DRIVE_REPORTS_FOLDER_ID 아래, 12/10 SAMC 7번 답·KHW A안). 주차 마감 때 그 주 담당자용 요약 메일 1통만 주 폴더에 자동 저장한다(고객사 메일·보고서 파일은 안 올림). 주 폴더 이름은 LSH 수집 원문(b1_select/collect/drive_raw.py WEEK_FOLDER)과 같아야 한다: {start}(2026-12-07) {end}(12-11) = 표기 기간 월~마감일. 파일 이름 칸: {week_label}(2026년 12월 2주차). 구글 문서로 저장(표·링크가 메일처럼 보임, 12/10 KHW). 같은 이름이면 새 내용으로 바꾼다(드라이브가 옛 버전을 남김)",
     "folder_name": "{start}~{end} 주간 검역 보고",
-    "staff_file": "{week_label} 담당자용 요약 메일.txt"
+    "staff_file": "{week_label} 담당자용 요약 메일"
   },
   "staff_warnings": {
     "_note": "메일 본문에는 넣지 않고 담당자용 초안 경고(warnings)로만 보여 준다. 0건이면 넣지 않는다.",

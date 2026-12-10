@@ -138,17 +138,22 @@ def test_only_staff_summary_saved_in_week_folder(
     assert fake_drive.folders[name].startswith(FAKE_ROOT + "/")
     assert name.endswith("주간 검역 보고") and "~" in name
     week = _week_label(drafts)
-    assert [u[1] for u in fake_drive.uploads] == [f"{week} 담당자용 요약 메일.txt"]
+    assert [u[1] for u in fake_drive.uploads] == [f"{week} 담당자용 요약 메일"]
     assert all(u[2] for u in fake_drive.uploads)  # 같은 이름이면 바꾸기
 
-    text = fake_drive.text(f"{week} 담당자용 요약 메일.txt")
-    assert text.startswith("﻿제목: ")
-    assert f"주차: {week}" in text and "상태: 승인함" in text and "마감: 마감 전" in text
-    assert "@" not in text.split("-" * 40)[0]  # 머리에 메일 주소를 쓰지 않는다
+    text = fake_drive.text(f"{week} 담당자용 요약 메일")
+    assert fake_drive.docs[f"{week} 담당자용 요약 메일"] is True  # 구글 문서로 바꿔 저장
+    assert "고치지" in (fake_drive.locks[f"{week} 담당자용 요약 메일"] or "")  # 잠금(읽기 전용)
+    assert text.startswith("<!DOCTYPE html>")
+    head, body = text.split("<hr>", 1)
+    assert f">{week}<" in head and ">승인함<" in head and ">마감 전<" in head
+    assert "@" not in head  # 머리에 메일 주소를 쓰지 않는다
+    assert "<table" in body and "| 중국 |" not in body  # 표는 진짜 표로 (기호 아님)
+    assert "**" not in body
 
     st = _state(client, auth_headers, drafts)
     assert st["folder_set"] is True
-    assert st["file_name"] == f"{week} 담당자용 요약 메일.txt"
+    assert st["file_name"] == f"{week} 담당자용 요약 메일"
     assert st["staff"]["error"] is None
 
 
@@ -162,8 +167,8 @@ def test_closed_and_sent_shown_in_file(
     client.post(f"/api/b2/drafts/{did}/mark-sent", headers=auth_headers)
     local_db.close_run(_run_id(drafts), "admin")
     assert _archive(client, auth_headers, drafts).status_code == 200
-    text = fake_drive.text(f"{_week_label(drafts)} 담당자용 요약 메일.txt")
-    assert "상태: 보냄" in text and "마감: admin · " in text
+    text = fake_drive.text(f"{_week_label(drafts)} 담당자용 요약 메일")
+    assert ">보냄 (주차 마감 체크)<" in text and ">admin · " in text
 
 
 def test_save_again_replaces_same_file(
@@ -185,7 +190,7 @@ def test_failure_then_success_clears_error(
     fake_drive.fail = None
     assert _archive(client, auth_headers, drafts).status_code == 200
     rec = _state(client, auth_headers, drafts)["staff"]
-    assert rec["error"] is None and rec["name"].endswith("담당자용 요약 메일.txt")
+    assert rec["error"] is None and rec["name"].endswith("담당자용 요약 메일")
 
 
 def test_rebuild_report_keeps_record(

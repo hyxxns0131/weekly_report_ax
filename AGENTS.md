@@ -646,7 +646,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | POST | /api/b2/drafts/{draft_id}/approve | 담당자 승인 | B2-05 |
 | POST | /api/b2/drafts/{draft_id}/gmail-draft | Gmail 초안함에 저장 (승인 없으면 409) | B2-05 |
 | POST | /api/b2/drafts/{draft_id}/send | 발송 (승인 없으면 409). 드라이브 저장은 하지 않음 | B2-05 |
-| POST | /api/b2/runs/{run_id}/archive | 그 주 담당자용 요약 메일 1통을 드라이브 주 폴더('월~마감일 주간 검역 보고')에 '{주차} 담당자용 요약 메일.txt'로 저장(같은 이름은 바꿈). 주차 마감 직후 화면이 자동으로 부르고, 실패하면 마감 칸 [다시 저장]. 승인 전 409, 폴더·구글 권한 없음 503, 드라이브 오류 502 (12/10 SAMC 7번) | B2-08 |
+| POST | /api/b2/runs/{run_id}/archive | 그 주 담당자용 요약 메일 1통을 드라이브 주 폴더('월~마감일 주간 검역 보고')에 '{주차} 담당자용 요약 메일' 구글 문서로 저장(잠금·읽기 전용)(같은 이름은 바꿈). 주차 마감 직후 화면이 자동으로 부르고, 실패하면 마감 칸 [다시 저장]. 승인 전 409, 폴더·구글 권한 없음 503, 드라이브 오류 502 (12/10 SAMC 7번) | B2-08 |
 | GET | /api/b2/runs/{run_id}/archive | 그 주 저장 기록(폴더·파일 이름, 성공·실패) | B2-08 |
 | GET | /api/b2/archive/history | 지난 담당자용 요약 메일 이력(주마다 한 줄, 최신이 먼저) | B2-08 |
 | POST | /api/b2/drafts/{draft_id}/mark-sent · unmark-sent | 직접 보낸 메일 "보냄" 표시·되돌리기 (승인 없으면 409, Gmail로 보낸 메일은 되돌리기 409) | B2-05 |

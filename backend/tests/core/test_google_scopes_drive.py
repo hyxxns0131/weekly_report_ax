@@ -96,6 +96,7 @@ class _Files:
         self.existing = existing
         self.created: list[dict[str, Any]] = []
         self.updated: list[str] = []
+        self.restrictions: list[tuple[str, bool]] = []  # (파일 ID, 잠금 여부) 순서대로
 
     def list(self, **kw: Any) -> _Call:
         q = kw["q"]
@@ -114,6 +115,10 @@ class _Files:
         )
 
     def update(self, fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        rules = (kw.get("body") or {}).get("contentRestrictions")
+        if rules:
+            self.restrictions.append((fileId, rules[0]["readOnly"]))
+            return _Call({})
         self.updated.append(fileId)
         return _Call(
             {"id": fileId, "name": "보고서.md", "mimeType": "text/plain", "modifiedTime": "t"}
@@ -211,3 +216,63 @@ def test_refresh_requests_all_granted_scopes(
     monkeypatch.setattr(gmail_client.Credentials, "refresh", fake_refresh)
     gmail_client.get_credentials([gmail_client.DRIVE_READ])
     assert asked == [gmail_client.SCOPES]
+
+
+def test_upload_lock_sets_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """lock을 주면 새 파일에 잠금(읽기 전용)을 걸고, 바꿀 때는 풀고 → 올리고 → 다시 건다."""
+    files = _fake(monkeypatch, [])
+    drive.upload_file(
+        "folder", "요약", "<p>가상</p>", "text/html", as_doc=True, lock="고치지 마세요"
+    )
+    assert files.created[0]["mimeType"] == drive.DOC
+    assert files.restrictions == [("new1", True)]
+
+    files2 = _fake(monkeypatch, [{"id": "d7", "name": "요약"}])
+    drive.upload_file(
+        "folder", "요약", "<p>새</p>", "text/html", replace=True, lock="고치지 마세요"
+    )
+    assert files2.restrictions == [("d7", False), ("d7", True)] and files2.updated == ["d7"]
+
+
+def test_upload_without_lock_leaves_file_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    files = _fake(monkeypatch, [{"id": "f9", "name": "보고서.md"}])
+    drive.upload_file("folder", "보고서.md", b"bytes", replace=True)
+    assert files.restrictions == []
+
+
+def test_locked_replace_retries_when_unlock_is_slow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """잠금을 푼 직후 드라이브가 늦게 반영해 403이 나면 잠깐 뒤 다시 올린다."""
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    files = _fake(monkeypatch, [{"id": "d7", "name": "요약"}])
+    monkeypatch.setattr(drive, "LOCK_WAIT_SEC", (0.0, 0.0, 0.0))
+    real_update = files.update
+    fails = [1]
+
+    def slow_update(fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        if "media_body" in kw and fails:
+            fails.pop()
+            raise HttpError(httplib2.Response({"status": 403}), b"insufficientFilePermissions")
+        return real_update(fileId, **kw)
+
+    monkeypatch.setattr(files, "update", slow_update)
+    drive.upload_file(
+        "folder", "요약", "<p>새</p>", "text/html", replace=True, lock="고치지 마세요"
+    )
+    assert files.updated == ["d7"]
+    assert files.restrictions == [("d7", False), ("d7", True)]
+
+
+def test_replace_without_lock_does_not_retry_403(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    files = _fake(monkeypatch, [{"id": "f9", "name": "보고서.md"}])
+
+    def denied(fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        raise HttpError(httplib2.Response({"status": 403}), b"denied")
+
+    monkeypatch.setattr(files, "update", denied)
+    with pytest.raises(drive.DriveError, match="403"):
+        drive.upload_file("folder", "보고서.md", b"bytes", replace=True)
