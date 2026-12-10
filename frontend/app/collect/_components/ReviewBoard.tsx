@@ -27,7 +27,6 @@ const TEXT = {
   chipHint: "누르면 아래 목록을 이 종류만 보여 줍니다. 다시 누르면 전체",
   filtering: (name: string) => `${name}만 보는 중`,
   clearFilter: "전체 보기",
-  pending: (n: number) => `△ ${n}건 남음`,
   goDrafts: "보고서·메일 →",
   left: (n: number, laws = 0) => [n ? `확인할 항목 ${n}건` : "", laws ? `법령 ${laws}건 고객사 확인 전` : ""].filter(Boolean).join(" · ") + " 남음",
   blocked: (n: number, laws = 0) =>
@@ -61,8 +60,7 @@ const TEXT = {
   laws: "📜 최신 법령",
   lawWaitCount: (n: number) => `(△ ${n}건 확인 전)`,
   reannounce: "재안내",
-  lawHint: "이번 주 법령 = 보고 기간에 공포·고시된 개정. 부적합처럼 고객사로 정합니다: ✔ 관련 고객사가 있으면 그 고객사 메일과 담당자용 요약으로 가고, 없으면 담당자용 요약에만 들어갑니다(고객사 메일에는 안 감). 순서: ① 이번 주 공포·고시(최신순) ② 곧 시행(시행일 가까운 순) ③ 같은 날짜끼리는 영향이 큰(식품 전반·고객사 많은) 개정 먼저",
-  reannounceHint: "재안내 a/b = 시행일이 14일 안으로 다가온 지난 개정 b건 중 [재안내]를 켠 수. 켜고 ✔ 관련 고객사가 있어야 메일로 갑니다",
+  lawHint: "이번 주에 공포·고시된 법령이에요. ✔ 관련 고객사가 있으면 그 고객사 메일로 가고, 없으면 담당자용 요약에만 들어가요.",
   lawIn: "✔ 메일로",
   lawWait: "△ 고객사 확인",
   lawWaitTarget: "△ 대상 제품 확인",
@@ -79,7 +77,7 @@ const TEXT = {
   allowOn: "재안내 ✔",
   allowOff: "누르면 재안내 허용을 취소합니다",
   allowHint: "곧 시행되는 지난 개정(시행 14일 안). [재안내]를 켜면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
-  lawNone: "이번 주 공포·고시된 법령과 곧 시행되는 법령이 없습니다",
+  lawNone: "이번 주 공포·고시된 법령이 없습니다",
   effective: "시행",
   promulgated: "공포·고시",
   edit: "✏️ 수정",
@@ -354,6 +352,27 @@ function Laws({
   // 접기·펴기 (12-08). 이번 주 법령에 △ 고객사 확인 전이 있으면 펼친 채로 시작한다 (놓치지 않게).
   const [opened, setOpen] = useState(n.wait > 0);
   const open = opened || forceOpen;
+  // 12-10: 여기서는 이번 주 공포·고시 법령만 보인다. 재안내(지난 개정 다시 알리기)는 메일 탭에서 정한다
+  const inside = sortLaws(data.laws, run, data).filter((l) => lawInPeriod(l, run));
+  const card = (l: LawChange) => (
+    <LawCard
+      key={l.id}
+      law={l}
+      run={run}
+      customers={data.customers}
+      summary={summaries[l.id]}
+      summarizing={summarizing}
+      onChanged={onChanged}
+      matches={lawRows(data, l.id)}
+      target={data.lawTargets[l.id]}
+      impact={lawImpact(data, l.id)}
+      allowed={allowedIds.includes(l.id)}
+      onAllowed={(ids) => {
+        setAllowedIds(ids); // 보드의 메일로 [법령 n] 칩도 같이 바뀐다
+        void onChanged(); // 바깥 카드의 "법령(메일로) n/전체" 숫자도 다시 센다
+      }}
+    />
+  );
   return (
     <section style={{ marginTop: space.lg }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
@@ -364,32 +383,14 @@ function Laws({
           style={{ all: "unset", cursor: "pointer", fontSize: 17, fontWeight: 700 }}
         >
           {open ? "▾" : "▸"} {TEXT.laws} {n.inside}건{" "}
-          {n.wait > 0 && <span style={{ color: color.warning }}>{TEXT.lawWaitCount(n.wait)} </span>}· {TEXT.reannounce} {n.allowed}/{n.out}
+          {n.wait > 0 && <span style={{ color: color.warning }}>{TEXT.lawWaitCount(n.wait)} </span>}
         </button>
-        <HelpTip lines={[TEXT.lawHint, TEXT.reannounceHint]} />
+        <HelpTip lines={[TEXT.lawHint]} />
       </div>
       {open && (
         <div style={{ display: "grid", gap: space.sm, marginTop: space.sm }}>
-          {data.laws.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
-          {sortLaws(data.laws, run, data).map((l) => (
-            <LawCard
-              key={l.id}
-              law={l}
-              run={run}
-              customers={data.customers}
-              summary={summaries[l.id]}
-              summarizing={summarizing}
-              onChanged={onChanged}
-              matches={lawRows(data, l.id)}
-              target={data.lawTargets[l.id]}
-              impact={lawImpact(data, l.id)}
-              allowed={allowedIds.includes(l.id)}
-              onAllowed={(ids) => {
-                setAllowedIds(ids); // 보드의 메일로 [법령 n] 칩도 같이 바뀐다
-                void onChanged(); // 바깥 카드의 "법령(메일로) n/전체" 숫자도 다시 센다
-              }}
-            />
-          ))}
+          {inside.length === 0 && <small style={{ color: color.muted }}>{TEXT.lawNone}</small>}
+          {inside.map(card)}
         </div>
       )}
     </section>
@@ -715,10 +716,7 @@ export function ReviewBoard({
           );
         })}
         <HelpTip lines={[TEXT.desc, ...(pending > 0 ? [TEXT.blocked(left, lawsWait)] : [])]} />
-        {/* 다 정했으면 상태 글자 없이 버튼만. 남았을 때만 잠긴 버튼 바로 옆에 이유를 보인다 (12-08) */}
-        {pending > 0 && (
-          <small style={{ marginLeft: "auto", fontWeight: 700, color: color.warning }}>{TEXT.pending(pending)}</small>
-        )}
+        {/* 12-10: "△ n건 남음" 글자는 뺐다. 남은 이유는 ? 도움말과 잠긴 버튼에 마우스를 올리면 보인다 */}
         <GoDrafts left={left} laws={lawsWait} />
       </div>
       {kind !== null && (
