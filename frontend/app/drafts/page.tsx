@@ -15,12 +15,12 @@ import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
 import { buildReport, getReportReady, getSectionCounts, getSectionOrder } from "../../lib/api/b2/report";
-import { getArchive } from "../../lib/api/b2/send";
-import type { ArchiveState, ReportOut, SectionId } from "../../lib/types/b2";
+import type { ReportOut, SectionId } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
 import { HistoryPanel } from "./_components/HistoryPanel";
+import { StaffMailHistory } from "./_components/StaffMailHistory";
 import { ReannouncePanel } from "./_components/ReannouncePanel";
 import { ReportPreview } from "./_components/ReportPreview";
 import { SectionOrderPanel } from "./_components/SectionOrderPanel";
@@ -42,8 +42,6 @@ const TEXT = {
   currentMail: "📧 지금 보는 메일:",
   unsaved: "본문에 저장하지 않은 수정이 있습니다. 넘어가면 그 수정은 사라집니다. 계속할까요?",
   unsavedRegen: "⚠ 저장하지 않은 수정이 있어요!\n\n초안을 다시 만들면 이 수정은 사라져요(저장하지 않아 수정 이력에도 없어요).\n[취소]를 누르고 먼저 [저장]해 주세요. 그래도 다시 만들까요?",
-  confirmed: "보고서 확정 (드라이브 보관함)",
-  reportLink: "보관한 보고서 열기",
   // b1 결과가 409일 때 (자료 선별에 '검토 필요'가 남음, b1 #86). 문구 본문은 b1이 준 그대로 띄운다.
   blockedTitle: "아직 보고서를 만들 수 없어요",
   blockedLink: "① 자료 선별 화면으로 가기 →",
@@ -103,7 +101,6 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   // 현황 화면 할 일의 메일 이름표로 오면(?draft=id) 그 메일을 골라 둔다 (12/6)
   const [selected, setSelected] = useState<number | null>(initialDraft);
-  const [archive, setArchive] = useState<ArchiveState | null>(null); // B2-08 드라이브 보관 기록
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // B2-04: 본문에 저장하지 않은 수정이 있는지 (DraftEditor가 알려 준다).
@@ -163,8 +160,6 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
       const d = await getDrafts(run.id);
       setDrafts(d);
       setSelected((s) => (s !== null && d.some((x) => x.id === s) ? s : d[0]?.id ?? null));
-      // 보관 기록을 못 읽어도 초안 목록은 보이게 따로 받는다
-      getArchive(run.id).then(setArchive).catch(() => setArchive(null));
     } catch (e) {
       setError(e instanceof Error ? e.message : "불러오지 못했습니다");
     }
@@ -260,8 +255,6 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
         )}
         <span style={{ marginLeft: "auto", color: color.muted }}>
           상태: 초안 {counts.draft} · 승인 {counts.approved} · 발송 {counts.sent}
-          {archive?.report_confirmed && <> · {TEXT.confirmed}</>}
-          {archive?.report?.link && <> · <a href={archive.report.link} target="_blank" rel="noreferrer">{TEXT.reportLink}</a></>}
         </span>
       </div>
       {blocked !== null && (
@@ -304,14 +297,14 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
               {current && (
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <CurrentMail name={draftName(current, names)} />
-                  <DraftEditor key={current.id} draft={current} onSaved={load} onDirtyChange={setDirty}
-                    archive={archive?.drafts[String(current.id)] ?? null} folderSet={archive?.folder_set ?? null} />
-                  <SendPanel draft={current} archive={archive?.drafts[String(current.id)] ?? null} />
+                  <DraftEditor key={current.id} draft={current} onSaved={load} onDirtyChange={setDirty} />
+                  <SendPanel draft={current} />
                   <HistoryPanel draft={current} dirty={dirty} onRestored={load} />
                 </div>
               )}
             </div>
           )}
+          <StaffMailHistory />
         </>
       )}
 

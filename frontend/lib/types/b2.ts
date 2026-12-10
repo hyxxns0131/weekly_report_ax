@@ -87,7 +87,7 @@ export interface SendInfo {
   body_format: string; // "html" | "text"
 }
 
-// B2-08 드라이브 보관 기록 (backend b2_mail/send/archive.py와 같게)
+// B2-08 담당자용 요약 메일 드라이브 저장 기록 (backend b2_mail/send/archive.py와 같게, 12/10 SAMC)
 export interface ArchiveRecord {
   name: string | null;
   link: string | null;
@@ -98,10 +98,23 @@ export interface ArchiveRecord {
 
 export interface ArchiveState {
   folder_set: boolean; // 보관 폴더 ID가 있는지 (값은 화면에 오지 않는다)
-  folder_name: string | null;
-  report_confirmed: boolean;
-  report: ArchiveRecord | null;
-  drafts: Record<string, ArchiveRecord>; // 초안 ID → 기록
+  folder_name: string | null; // 이 주 폴더 이름 ('월~마감일 주간 검역 보고')
+  file_name: string | null; // '2026년 12월 2주차 담당자용 요약 메일.txt'
+  staff: ArchiveRecord | null;
+}
+
+// 프로그램 안 이력 한 줄: 주마다 담당자용 요약 메일 하나
+export interface ArchiveHistoryItem {
+  run_id: number;
+  week_label: string;
+  shown_start: string;
+  shown_end: string;
+  closed_at: string | null;
+  closed_by: string | null;
+  draft_id: number | null;
+  subject: string | null;
+  status: string | null; // draft | approved | sent
+  archive: ArchiveRecord | null;
 }
 
 // 재안내 칸 고르기 목록 한 줄 (b1 #96 재안내 허용 법령 → b2 메일 양식 글)
