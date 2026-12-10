@@ -295,6 +295,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                       </Link>
                     );
                   })}
+                  {/* 접어도 로그인 사용자와 로그아웃이 보이게 (#159 리뷰 3) */}
+                  <span className="nav-user-dot" title={user} aria-label={user}>
+                    {user.slice(0, 1).toUpperCase()}
+                  </span>
+                  <button type="button" className="nav-icon nav-logout" onClick={onLogout} title={TEXT.logout} aria-label={TEXT.logout}>
+                    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                      <path d="m16 17 5-5-5-5" />
+                      <path d="M21 12H9" />
+                    </svg>
+                  </button>
                 </nav>
               )}
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>

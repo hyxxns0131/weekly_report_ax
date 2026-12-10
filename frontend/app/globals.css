@@ -183,6 +183,9 @@ pre { font-family: inherit; line-height: 1.7; }
 .app-nav .nav-icon:hover { background: #f3f7fc; color: #0a4179; }
 .app-nav .nav-icon.active { background: #f1f5fa; color: #0a4179; }
 .app-nav .nav-icon.nav-icon-bottom-first { margin-top: auto; }
+.app-nav .nav-user-dot { margin-top: 10px; padding-top: 0; width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; background: #e6f1fc; color: #0a4179; font-size: 14px; font-weight: 800; }
+.app-nav button.nav-logout { border: none; background: transparent; box-shadow: none; }
+.app-nav button.nav-logout:hover:not(:disabled) { background: #f3f7fc; color: #0a4179; }
 .nav-open { width: 40px; height: 40px; padding: 0; border-radius: 12px; font-size: 18px; color: #0a4179; background: #fff; border-color: var(--border); box-shadow: none; }
 .app-nav a.active { background: #f1f5fa; color: #0a4179; }
 .today-card { padding: 24px 30px; }
