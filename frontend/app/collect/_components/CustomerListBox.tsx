@@ -15,7 +15,7 @@ import { KeywordTableEdit } from "./KeywordTableEdit";
 import { Modal } from "./Modal";
 
 const TEXT = {
-  title: (n: number) => `고객사 ${n}`,
+  title: (n: number) => `고객사 ${n}곳`,
   help: [
     "매칭에 쓰는 고객사와 키워드입니다. 이름을 누르면 이번 주 그 고객사 소식이 열립니다.",
     "키워드를 고치거나 고객사를 더하면 이번 주 판단에 바로 반영됩니다.",
@@ -41,7 +41,7 @@ const TEXT = {
   saving: "등록하는 중…",
   exists: "이미 있는 고객사예요. 목록에서 그 고객사의 [수정]을 눌러 주세요.",
   saved: (name: string) => `✔ ${name} 등록`,
-  edit: "수정",
+  edit: "키워드",
   editTitle: (name: string) => `✏️ ${name} 키워드`,
   kind: { contract: "계약", manual: "직접", virtual: "가상" },
   manualNote: "직접 등록한 고객사 · 이 PC와 드라이브 고객사 폴더에 저장",
