@@ -1,18 +1,17 @@
 "use client";
-// 수집·선별 (B1-01~11, LSH). 위에서 아래로 일하는 순서대로 둔다 (12-03 PR D):
-//   ① 수집·분석: 출처 수집 → 수입식품 선별 → 고객사 찾기를 한 번에
-//   ② 확인·수정: 항목 카드에서 판정(관련·검토 필요·무관)과 고객사(추가·제외)를 고친다 (ReviewBoard)
-//   ③ 보고서·메일(/drafts)로: ✔ 관련 항목과 기간 안 법령만 넘어간다
-//   고객사별 요약 카드(보기 전용) · 담당자용 도구(업로드·출처 상태·분류 표)는 그 아래.
+// 수집·선별 (B1-01~11, LSH). 12-10 A안 배치:
+//   맨 위 얇은 줄: 주차·기간 · 상태 · [자동 수집·분석] (출처 수집 → 선별·고객사 찾기 → 법령)
+//   왼쪽 크게: 이번 주 항목(ReviewBoard) — 판정·고객사를 바로 고친다. ✔ 관련만 메일 탭으로
+//   오른쪽: 우리 고객사(목록·이번 주 건수·추가·수정). 이름을 누르면 그 고객사 소식 팝업
+//   맨 아래 접기: 담당자용 도구(자료 올리기)
 
-import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
 import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
-import { buildSummaries, fetchLaw, getLaw, getLawMatches, getLawTargets, getReannounceAllowed, getSummaries } from "../../lib/api/b1/law";
+import { buildSummaries, fetchLaw, getLaw, getLawMatches, getLawTargets, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
 import { createRun, getLatestRun } from "../../lib/api/core";
@@ -20,15 +19,14 @@ import { useCurrentRun } from "../../lib/hooks/useCurrentRun";
 import { useRunStatus } from "../../components/ui/RunStatusContext";
 import type { AiSummary, CustomerSetting, OneClickData } from "../../lib/types/b1";
 import type { Run } from "../../lib/types/core";
-import { BoardCard, CARD_HEIGHT, CARD_WIDTH, InnerBox } from "./_components/BoardCard";
-import { CUSTOMER_PARAM, CustomerPopupGate } from "./_components/CustomerPopup";
+import { CustomerListBox, type WeekCounts } from "./_components/CustomerListBox";
+import { CustomerPopupGate } from "./_components/CustomerPopup";
 import { countByCustomer, CustomerSummary } from "./_components/CustomerSummary";
-import { customerLabel } from "./_components/customerLabel";
 import { Modal } from "./_components/Modal";
 import { HelpTip } from "./_components/HelpTip";
 import { buildLines } from "./_components/OneClickResult";
 import { LockedContext } from "./_components/locked";
-import { GoDrafts, lawCounts, ReviewBoard, reviewCounts } from "./_components/ReviewBoard";
+import { ReviewBoard } from "./_components/ReviewBoard";
 import { SourceStatus } from "./_components/SourceStatus";
 import { UploadPanel } from "./_components/UploadPanel";
 import { showToast } from "./_components/Toast";
@@ -37,50 +35,34 @@ const TEXT = {
   rejudged: (n: number) => `✔ 고객사 설정을 이번 주 판단에 반영했습니다${n ? ` (판단이 바뀐 항목 ${n}건)` : " (바뀐 항목 없음)"}`,
   rejudgeFailed: "✖ 고객사 설정은 저장했지만 이번 주 판단을 다시 하지 못했습니다. 화면을 새로 고쳐 주세요.",
   title: "수집·선별",
-  customerKeywords: "🏢 고객사 관리",
-  selectTag: "① 수집·분석",
-  selectTitle: "이번 주 자료 모으기",
-  selectDesc: "출처에서 이번 주 소식을 모으고, 수입식품 관련만 고른 뒤, 규칙대로 관련 고객사를 찾습니다.",
   selectHelp: [
-    "① 출처 수집: 공식 Open API, API가 없는 정보마루·식약처·경인청 게시판은 화면 읽기. 못 받은 출처는 수동 업로드",
+    "[자동 수집·분석] 한 번으로 아래를 차례로 합니다.",
+    "① 출처 수집: 공식 Open API, API가 없는 정보마루·식약처·경인청 게시판은 화면 읽기. 못 받은 출처는 맨 아래 [자료 올리기]",
     "② 선별: 순서형 규칙 Q1~Q4로 관련·무관·검토 필요. 이어서",
     "  고객사 찾기: 같은 제조사 → HS 코드 → 원산지+식품유형 → 식품유형만",
     "③ 법령 확인: 법제처에서 이번 보고 기간 전후로 시행된 개정을 가져옵니다",
   ],
-  // 실제로 서버를 부르는 순서 그대로 (12-08 진행 막대). 선별과 고객사 찾기는 한 번의 요청(analyze)이다.
-  steps: ["① 출처 수집", "② 선별·고객사 찾기", "③ 법령 확인"],
+  period: (r: Run) => `${r.shown_start} ~ ${r.shown_end} (수집 ${r.period_start} ~ ${r.period_end})`,
   stepNow: ["출처 수집 중", "선별·고객사 찾는 중", "법령 확인 중", "결과 정리 중"],
   source: (name: string, i: number, n: number) => ` · ${name} (${i}/${n})`,
   failedSoFar: (n: number) => `⚠ ${n}곳 실패`,
-  runAll: "이번 주 자동 수집·분석",
+  doneLine: (failed: number) => (failed ? `수집·분석 완료 · ⚠ 실패 ${failed}곳` : "✔ 수집·분석 완료"),
+  sourcesOpen: "출처 ▾",
+  sourcesClose: "출처 ▴",
+  runAll: "자동 수집·분석",
   rerun: "다시 수집·분석",
   // 마감한 주는 보낸 메일 내용이 바뀌지 않게 수집하지 않는다 (12/7 주차 마감)
   closed: "🔒 마감한 주차예요. 보기만 할 수 있어요. 고치려면 이번 주 현황에서 [마감 풀기]를 해 주세요.",
   aiNote: "AI 결과 · 담당자 확인 전",
   notRun: "아직 실행 전",
-  failedSources: "수집 실패 출처",
+  failedSources: "수집 실패 → 맨 아래 [자료 올리기]로 넣어 주세요",
   details: "담당자용 도구 (자료 올리기)",
   analyzing: "분석하는 중…",
   analyzed: (t: number, r: number, v: number, i: number) => `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}`,
   lawSource: "법제처",
-  open: "확인하기",
-  custTag: "고객사별 요약",
-  custCard: "고객사별 요약",
-  custTitle: "👥 고객사별 요약",
-  custDesc: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용`,
-  custLine: (name: string, sure: number, maybe: number) => `${name} — 관련 ${sure} · 검토 필요 ${maybe}`,
-  custMore: (n: number) => `외 ${n}곳`,
-  custNone: "이번 주 연결된 고객사가 없습니다.",
-  reviewTag: "② 확인·수정",
-  reviewCard: "이번 주 항목 확인하기",
-  reviewTitle: "📝 이번 주 항목 확인하기",
-  reviewDesc: "관련·검토 필요·무관을 확인하고 고칩니다. ✔ 관련만 메일 탭으로 넘어갑니다.",
-  count: { relevant: "✔ 관련", review: "△ 검토 필요", irrelevant: "✖ 무관", laws: "📜 법령(메일로)" },
-  left: (n: number, laws: number) =>
-    [n ? `검토 필요 ${n}건을 관련/무관으로` : "", laws ? `법령 ${laws}건 확인 전 → [확인]` : ""].filter(Boolean).join(" · ") +
-    " 정해야 메일 탭으로 넘어갑니다",
-  allDone: "✔ 확인할 항목 없음 · 메일 탭으로 넘어갈 수 있습니다",
-  needRun: "① 수집·분석을 실행하면 여기에 정리됩니다.",
+  custTitle: "👥 고객사별 이번 주 소식",
+  reviewTitle: "📝 이번 주 항목",
+  needRun: "위 [▶ 자동 수집·분석]을 누르면 이번 주 항목이 여기에 나와요.",
   unknownError: "처리 중 오류가 났습니다",
 };
 
@@ -107,27 +89,13 @@ function UploadTool({ run, onChanged }: { run: Run; onChanged: () => void }) {
   );
 }
 
-const GRID = {
-  display: "grid",
-  // 화면이 넓으면 카드가 넓어지고, 좁으면 한 줄에 하나 (글자가 잘리지 않게)
-  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_WIDTH}px), 1fr))`,
-  columnGap: 32,
-  rowGap: 32,
-  padding: space.lg,
-  background: color.background,
-  border: `1px solid ${color.border}`,
-  borderRadius: 16,
-  width: "100%",
-  boxSizing: "border-box",
-} as const;
-
 type View =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ok"; data: OneClickData };
 
-/** 수집·분석 진행 (12-08). step 0~2 = TEXT.steps, 3 = 결과 정리. pct = 막대 0~100 */
+/** 수집·분석 진행 (12-08). step 0~3 = TEXT.stepNow. pct = 막대 0~100 */
 type Progress = { step: number; pct: number; note: string; failed: number };
 // 막대 비율: 출처 수집이 가장 오래 걸려서 넓게 잡는다 (대략값)
 const SPAN = { collect: [0, 60], analyze: [60, 85], law: [85, 97], read: [97, 100] } as const;
@@ -202,181 +170,75 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : TEXT.unknownError;
 }
 
-const TOP_CUSTOMERS = 4; // 카드에 미리 보이는 고객사 수
-
-function CustomerCard({ data, customers, onOpen }: { data: OneClickData | null; customers: CustomerSetting[]; onOpen: () => void }) {
-  const counted = data ? countByCustomer(customers, buildLines(data).lines).filter((x) => x.rows.length > 0) : [];
+/** 맨 위 얇은 수집 줄 (12-10 A안): 주차·기간 · 상태 · [자동 수집·분석]. 진행 중에만 막대가 보인다. */
+function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; onRun: () => void; progress: Progress | null }) {
+  const [showSources, setShowSources] = useState(false);
+  const done = view.kind === "ok";
+  const failed = done ? view.data.failed : [];
+  const sources = done ? view.data.sources : [];
   return (
-    <BoardCard tag={TEXT.custTag} icon="👥" title={TEXT.custCard} style={{ minHeight: CARD_HEIGHT }}>
-      {!data ? (
-        <small style={{ color: color.muted }}>{TEXT.needRun}</small>
-      ) : (
-        <>
-          <small style={{ color: color.muted }}>{TEXT.custDesc(counted.length)}</small>
-          <InnerBox style={{ display: "grid", gap: 2 }}>
-            {counted.length === 0 && <small style={{ color: color.muted }}>{TEXT.custNone}</small>}
-            {counted.slice(0, TOP_CUSTOMERS).map(({ c, sure, maybe }) => (
-              <small key={c.customer_id} style={{ color: sure > 0 ? color.success : color.warning, fontWeight: 700 }}>
-                {TEXT.custLine(customerLabel(c), sure, maybe)}
-              </small>
-            ))}
-            {counted.length > TOP_CUSTOMERS && <small style={{ color: color.muted }}>{TEXT.custMore(counted.length - TOP_CUSTOMERS)}</small>}
-          </InnerBox>
-        </>
-      )}
-      <button type="button" className="primary" disabled={!data} onClick={onOpen} style={{ marginTop: "auto" }}>
-        {TEXT.open}
-      </button>
-    </BoardCard>
-  );
-}
-
-function Chip({ text, n, fg }: { text: string; n: number | string; fg: string }) {
-  return (
-    <span style={{ padding: "2px 10px", borderRadius: 8, border: `1px solid ${fg}55`, background: `${fg}12`, color: fg, fontWeight: 700 }}>
-      <small>
-        {text} {n}
-      </small>
-    </span>
-  );
-}
-
-function ReviewCard({ data, run, onOpen }: { data: OneClickData | null; run: Run | null; onOpen: () => void }) {
-  const counts = data && run ? reviewCounts(data, run) : null;
-  const left = counts ? counts.by.review_needed.length : 0;
-  const lawsWait = counts ? counts.lawsWait : 0;
-  // 법령(메일로) 메일로 가는 수/전체 (12-08): 기간 밖 [재안내 허용]도 메일로 가므로 허용 목록을 읽는다
-  const [allowedIds, setAllowedIds] = useState<string[]>([]);
-  useEffect(() => {
-    if (!run) return;
-    let alive = true;
-    getReannounceAllowed(run.id)
-      .then((r) => alive && setAllowedIds(r.allowed_ids))
-      .catch(() => undefined); // 못 읽으면 기간 안 법령만 센다
-    return () => {
-      alive = false;
-    };
-  }, [run, data]);
-  const laws = data && run ? lawCounts(data, run, allowedIds) : null;
-  return (
-    <BoardCard tag={TEXT.reviewTag} icon="📝" title={TEXT.reviewCard} style={{ minHeight: CARD_HEIGHT }}>
-      {!counts ? (
-        <small style={{ color: color.muted }}>{TEXT.needRun}</small>
-      ) : (
-        <>
-          <small style={{ color: color.muted }}>{TEXT.reviewDesc}</small>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: space.xs }}>
-            <Chip text={TEXT.count.relevant} n={counts.by.relevant.length} fg={color.success} />
-            <Chip text={TEXT.count.review} n={left} fg={color.warning} />
-            <Chip text={TEXT.count.irrelevant} n={counts.by.irrelevant.length} fg={color.muted} />
-            <Chip text={TEXT.count.laws} n={laws ? `${laws.mail}/${laws.total}건` : counts.lawsIn} fg={color.info} />
-          </div>
-          <small style={{ fontWeight: 700, color: left + lawsWait > 0 ? color.warning : color.success }}>
-            {left + lawsWait > 0 ? `△ ${TEXT.left(left, lawsWait)}` : TEXT.allDone}
-          </small>
-        </>
-      )}
-      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", marginTop: "auto" }}>
-        <button type="button" className="primary" disabled={!counts} onClick={onOpen} style={{ flex: 1, minWidth: 160 }}>
-          {TEXT.open}
+    <section
+      style={{
+        display: "grid",
+        gap: space.xs,
+        padding: `${space.sm}px ${space.md}px`,
+        background: color.card,
+        border: `1px solid ${color.border}`,
+        borderRadius: 12,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        <strong>🔎 {run ? run.week_label : TEXT.notRun}</strong>
+        {/* 표기는 월~금(서버 shown_*), 실제 수집은 지난 마감 다음 날~마감일 (core/period.py) */}
+        {run && <small style={{ color: color.muted }}>{TEXT.period(run)}</small>}
+        <HelpTip lines={TEXT.selectHelp} />
+        <small style={{ marginLeft: "auto", fontWeight: 700, color: failed.length ? color.warning : progress ? color.primary : color.success }}>
+          {progress
+            ? `${Math.round(progress.pct)}% · ${TEXT.stepNow[progress.step]}${progress.note}`
+            : done
+              ? TEXT.doneLine(failed.length)
+              : ""}
+          {progress && progress.failed > 0 && <span style={{ color: color.warning }}> · {TEXT.failedSoFar(progress.failed)}</span>}
+        </small>
+        {sources.length > 0 && (
+          <button type="button" aria-expanded={showSources} onClick={() => setShowSources((v) => !v)} style={{ fontSize: 12, padding: "2px 8px" }}>
+            {showSources ? TEXT.sourcesClose : TEXT.sourcesOpen}
+          </button>
+        )}
+        <button type="button" className="primary" disabled={view.kind === "loading" || !!run?.closed_at} onClick={onRun}>
+          ▶ {done ? TEXT.rerun : TEXT.runAll}
         </button>
-        {counts && <GoDrafts left={left} laws={lawsWait} />}
-      </div>
-    </BoardCard>
-  );
-}
-
-// 맨 위 넓은 상자: 두 칸을 가로로 다 쓰고, 높이는 고객사 카드의 1.5배.
-/** 단계 줄 + 진행 막대 (12-08). 누르는 동안 끝난 단계는 ✔, 지금 단계는 ●, 남은 단계는 흐리게. */
-function ProgressSteps({ progress, done }: { progress: Progress | null; done: boolean }) {
-  const at = progress?.step ?? (done ? TEXT.steps.length : -1);
-  return (
-    <InnerBox style={{ display: "grid", gap: space.xs }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: space.sm, alignItems: "center" }}>
-        {TEXT.steps.map((step, i) => {
-          const fin = i < at;
-          const now = i === at;
-          return (
-            <span key={step} style={{ display: "inline-flex", alignItems: "center", gap: space.xs }}>
-              {i > 0 && <span style={{ color: fin || now ? color.primary : color.muted }}>→</span>}
-              <span
-                style={{
-                  padding: "1px 8px",
-                  borderRadius: 6,
-                  background: now ? color.primarySoft : color.surface,
-                  border: `1px solid ${now ? color.primary : color.border}`,
-                  color: fin ? color.success : now ? color.primary : progress ? color.muted : color.text,
-                  fontWeight: now ? 700 : 400,
-                }}
-              >
-                <small>{fin ? `✔ ${step}` : now ? `● ${step}` : step}</small>
-              </span>
-            </span>
-          );
-        })}
       </div>
       {progress && (
-        <>
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(progress.pct)}
-            style={{ height: 8, borderRadius: 4, background: color.border, overflow: "hidden" }}
-          >
-            <div style={{ width: `${progress.pct}%`, height: "100%", background: color.primary, transition: "width .4s ease" }} />
-          </div>
-          <small style={{ color: color.muted }}>
-            {Math.round(progress.pct)}% · {TEXT.stepNow[progress.step]}
-            {progress.note}
-            {progress.failed > 0 && <span style={{ color: color.warning }}> · {TEXT.failedSoFar(progress.failed)}</span>}
-          </small>
-        </>
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress.pct)}
+          style={{ height: 6, borderRadius: 3, background: color.border, overflow: "hidden" }}
+        >
+          <div style={{ width: `${progress.pct}%`, height: "100%", background: color.primary, transition: "width .4s ease" }} />
+        </div>
       )}
-    </InnerBox>
+      {failed.length > 0 && (
+        <small style={{ color: color.warning }}>
+          ⚠ {TEXT.failedSources}: {failed.join(", ")}
+        </small>
+      )}
+      {showSources && <SourceStatus rows={sources} compact />}
+      {view.kind === "loading" && !progress && <Loading />}
+      {view.kind === "error" && <ErrorState message={view.message} onRetry={onRun} />}
+      {run?.closed_at && <small style={{ color: color.muted }}>{TEXT.closed}</small>}
+    </section>
   );
 }
 
-function SelectBox({ run, view, onRun, progress }: { run: Run | null; view: View; onRun: () => void; progress: Progress | null }) {
-  const done = view.kind === "ok";
-  // 표기는 월~금(서버 shown_*), 실제 수집은 토~금 (12/7 KHW 금요일 마감, core/period.py)
-  const footer = [
-    run ? `${run.week_label} (${run.shown_start} ~ ${run.shown_end} · 수집 ${run.period_start} ~ ${run.period_end})` : TEXT.notRun,
-    done ? TEXT.aiNote : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <BoardCard
-      tag={TEXT.selectTag}
-      icon="🔎"
-      title={TEXT.selectTitle}
-      help={<HelpTip lines={TEXT.selectHelp} />}
-      footer={footer}
-      style={{ gridColumn: "1 / -1", minHeight: CARD_HEIGHT * 1.5 }}
-    >
-      <p style={{ margin: 0, color: color.muted }}>{TEXT.selectDesc}</p>
-      <ProgressSteps progress={progress} done={done} />
-      {view.kind === "ok" && view.data.sources.length > 0 && <SourceStatus rows={view.data.sources} compact />}
-      {/* 수집·분석 중에는 진행 막대가 대신한다. 저장된 결과를 읽을 때만 기본 로딩 */}
-      {view.kind === "loading" && !progress && <Loading />}
-      {view.kind === "error" && <ErrorState message={view.message} onRetry={onRun} />}
-      {view.kind === "ok" && view.data.failed.length > 0 && (
-        <ErrorState message={`${TEXT.failedSources}: ${view.data.failed.join(", ")}`} />
-      )}
-      {run?.closed_at && <small style={{ color: color.muted }}>{TEXT.closed}</small>}
-      <button
-        type="button"
-        className="primary"
-        disabled={view.kind === "loading" || !!run?.closed_at}
-        onClick={onRun}
-        style={{ width: "100%", marginTop: "auto" }}
-      >
-        {done ? TEXT.rerun : TEXT.runAll}
-      </button>
-    </BoardCard>
-  );
-}
+const PANEL = {
+  padding: space.md,
+  background: color.card,
+  border: `1px solid ${color.border}`,
+  borderRadius: 12,
+} as const;
 
 export default function CollectPage() {
   // 맨 위 줄 드롭다운에서 고른 주차 (기본은 최신 주차, 12/7 KHW RunStatusContext). 다른 탭과 같은 주차를 본다.
@@ -394,9 +256,9 @@ export default function CollectPage() {
   const [detailsKey, setDetailsKey] = useState(0);
   const [summaries, setSummaries] = useState<Record<string, AiSummary>>({});
   const [summarizing, setSummarizing] = useState(false);
-  const [popup, setPopup] = useState<"customers" | "review" | null>(null);
+  const [pickCustomer, setPickCustomer] = useState(""); // 고객사 이름을 눌러 연 고객사별 요약 팝업
   const [judgeErr, setJudgeErr] = useState(""); // 고객사 목록을 못 읽어 다시 판단을 멈춤 (12-09)
-  const closePopup = useCallback(() => setPopup(null), []);
+  const closePopup = useCallback(() => setPickCustomer(""), []);
 
   // 법령·공문 AI 요약: 저장된 것 먼저 보이고, 없는 것만 뒤에서 만든다(시간 걸림)
   const loadSummaries = useCallback(async (runId: number) => {
@@ -493,21 +355,16 @@ export default function CollectPage() {
 
   const ready = view.kind === "ok";
   const data = view.kind === "ok" ? view.data : null;
-  const lines = view.kind === "ok" ? buildLines(view.data).lines : [];
-  const board = run && view.kind === "ok" && (
-    <ReviewBoard data={view.data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} bare />
-  );
+  const lines = data ? buildLines(data).lines : [];
+  // 우리 고객사 칸의 이번 주 건수 (12-10 A안: 고객사별 요약 상자를 목록 안 숫자로 합침)
+  const counts: WeekCounts = data
+    ? Object.fromEntries(countByCustomer(customers, lines).map((x) => [x.c.customer_id, { sure: x.sure, maybe: x.maybe }]))
+    : null;
 
   const locked = !!run?.closed_at; // 마감한 주차: 고치는 버튼 잠금 (12-10, _components/locked.ts)
   return (
     <LockedContext.Provider value={locked}>
-      <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap", margin: `0 0 ${space.md}px` }}>
-        <h1 style={{ margin: 0, fontSize: 22, flex: 1 }}>{TEXT.title}</h1>
-        {/* 사이드바 "고객사 키워드 등록" 메뉴(KHS 요청)가 생기기 전까지 쓰는 버튼 */}
-        <Link href={`/collect/?${CUSTOMER_PARAM}=1`} scroll={false} className="button-link">
-          {TEXT.customerKeywords}
-        </Link>
-      </div>
+      <h1 style={{ margin: `0 0 ${space.md}px`, fontSize: 22 }}>{TEXT.title}</h1>
       {judgeErr && (
         <p role="alert" style={{ color: color.danger, border: `1px solid ${color.danger}`, borderRadius: 8, padding: space.sm, margin: `0 0 ${space.md}px`, fontWeight: 700 }}>
           ✖ {judgeErr}
@@ -516,21 +373,30 @@ export default function CollectPage() {
       <Suspense fallback={null}>
         <CustomerPopupGate onChanged={() => void customersChanged()} />
       </Suspense>
-      <div style={GRID}>
-        <SelectBox run={run} view={view} onRun={onRun} progress={progress} />
-        <CustomerCard data={data} customers={customers} onOpen={() => setPopup("customers")} />
-        <ReviewCard data={data} run={run} onOpen={() => setPopup("review")} />
+      <RunBar run={run} view={view} onRun={onRun} progress={progress} />
+
+      {/* 넓으면 왼쪽 이번 주 항목(크게) | 오른쪽 고객사, 좁으면 위아래로 */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg, alignItems: "flex-start", marginTop: space.md }}>
+        <section style={{ ...PANEL, flex: "999 1 560px", minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: space.sm, marginBottom: space.sm }}>
+            <strong style={{ fontSize: 16 }}>{TEXT.reviewTitle}</strong>
+            {ready && <small style={{ color: color.muted }}>{TEXT.aiNote}</small>}
+          </div>
+          {locked && ready && <p style={{ margin: `0 0 ${space.sm}px`, color: color.muted, fontWeight: 700 }}>{TEXT.closed}</p>}
+          {run && data ? (
+            <ReviewBoard data={data} run={run} onChanged={refreshBoard} summaries={summaries} summarizing={summarizing} bare />
+          ) : (
+            <p style={{ margin: 0, padding: `${space.lg}px 0`, color: color.muted, textAlign: "center" }}>{TEXT.needRun}</p>
+          )}
+        </section>
+        <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+          <CustomerListBox customers={customers} counts={counts} onChanged={() => void customersChanged()} onPick={setPickCustomer} />
+        </div>
       </div>
 
-      {popup === "customers" && (
+      {pickCustomer && (
         <Modal title={TEXT.custTitle} onClose={closePopup}>
-          <CustomerSummary customers={customers} lines={lines} ready={ready} bare />
-        </Modal>
-      )}
-      {popup === "review" && board && (
-        <Modal title={TEXT.reviewTitle} onClose={closePopup}>
-          {locked && <p style={{ margin: `0 0 ${space.sm}px`, color: color.muted, fontWeight: 700 }}>{TEXT.closed}</p>}
-          {board}
+          <CustomerSummary customers={customers} lines={lines} ready={ready} initial={pickCustomer} bare />
         </Modal>
       )}
 
