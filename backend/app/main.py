@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.b1_select.collect import auto as b1_auto
 from app.b1_select.router import router as b1_router
 from app.b2_mail.router import router as b2_router
 from app.core.ai.router import router as ai_router
@@ -29,7 +30,14 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()  # 로컬 DB 테이블이 없으면 만든다 (schema.sql, KHS)
-    yield
+    # b1 자동 수집·분석 일꾼 (LSH #154): 수집일 오전 9시에 하루 한 번.
+    # 테스트 중이거나 .env의 B1_AUTO_COLLECT=off면 띄우지 않는다(None). 서버가 꺼질 때 멈춘다.
+    stop = b1_auto.start()
+    try:
+        yield
+    finally:
+        if stop is not None:
+            stop.set()
 
 
 app = FastAPI(title="수입식품 주간 검역 보고서", version="0.1.0", lifespan=lifespan)
