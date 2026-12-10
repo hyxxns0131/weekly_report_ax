@@ -23,7 +23,7 @@ def subject(out: ReportOut, template: str) -> str:
     r = out.report
     # 실제 메일 제목은 연도 없이 "11월 4주차" (12/5 KHW 확인)
     month_week = re.sub(r"^\d{4}년\s*", "", r.week_label)
-    start, end = shown_period(r.period_end)  # 표기 기간 월~금 (core/period.py)
+    start, end = shown_period(r.period_end)  # 표기 기간 첫 평일~마지막 평일 (core/period.py)
     return template.format(
         week_label=r.week_label,
         month_week=month_week,
