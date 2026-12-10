@@ -160,6 +160,9 @@ pre { font-family: inherit; line-height: 1.7; }
 .home-band .app-top .top-now { display: none; }
 .home-band .app-top .top-rule { color: #fff; background: rgba(255, 255, 255, 0.16); }
 .home-band .app-top [role="dialog"] { color: var(--text); }
+.home-band .bell-btn { color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: none; }
+.home-band .bell-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); border-color: rgba(255, 255, 255, 0.6); }
+.bell-btn { color: #0a4179; }
 .home-band .band-meta { padding: 16px 30px 0; }
 .home-band .band-line { display: flex; gap: 24px; flex-wrap: wrap; font-size: 15px; }
 .home-band .band-line b { font-weight: 700; }
