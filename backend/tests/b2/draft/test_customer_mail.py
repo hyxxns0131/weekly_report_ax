@@ -120,7 +120,9 @@ def test_body_wording_from_config(
     # 주차는 샘플(demo_week.json, LSH 파일)에 적힌 값을 그대로 쓴다. 샘플 주차가 새 규칙으로
     # 바뀌어도(#106: 11월 3주차 → 4주차) 이 테스트를 같이 고치지 않아도 되게 샘플에서 읽는다.
     week = json.loads(DEMO.read_text(encoding="utf-8"))["week_label"]
-    assert d["subject"] == f"[SAMC] {week} 귀사 수입 품목 관련 검역 정보 안내"
+    # 제목은 SAMC 답(12/10) 그대로: 연도 없이 "[관세법인SAMC] 11월 4주차 검역 소식 안내"
+    month_week = week.split("년 ", 1)[-1]
+    assert d["subject"] == f"[관세법인SAMC] {month_week} 검역 소식 안내"
 
 
 def test_pending_candidates_stay_out_of_body(
