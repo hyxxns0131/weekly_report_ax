@@ -371,8 +371,9 @@ weekly_report/
 ├─ frontend/                                   Next.js, 정적 export
 │  ├─ package.json  package-lock.json  next.config.ts                   KHS
 │  ├─ app/
-│  │  ├─ layout.tsx                            KHS  사이드바 3개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
+│  │  ├─ layout.tsx                            KHS  사이드바 4개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
+│  │  ├─ auto-report/  page.tsx                KHS  보고서 자동 생성 (12/10 추가, 내용 준비 중)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
 │  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
