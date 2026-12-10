@@ -102,8 +102,23 @@ def test_other_account_is_refused_and_token_untouched(
 def test_cancel_and_unknown_state(client: TestClient, g: Path) -> None:
     q = _callback(client, _start(client), error="access_denied")
     assert q == {"google_error": ["denied"]}
-    res = client.get("/api/core/auth/google/callback", params={"state": "nope", "code": "x"})
-    assert res.status_code == 400 and "시간이 지났어요" in res.json()["detail"]
+    # 기다리던 기록이 없으면(서버 재시작·10분 지남) 오류 글 대신 로그인 화면으로 돌려보낸다
+    assert _callback(client, "nope", code="x") == {"google_error": ["expired"]}
+
+
+def test_google_failure_logs_kind_only(
+    client: TestClient, g: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """구글 통신 오류: 화면엔 failed, 로그엔 오류 종류만(오류 글에 섞인 값은 남기지 않음)."""
+
+    def boom(code: str, entry: Any) -> tuple[str, dict[str, Any]]:
+        raise RuntimeError("secret-value-in-message")
+
+    monkeypatch.setattr(google, "exchange", boom)
+    with caplog.at_level("WARNING", logger=google.__name__):
+        q = _callback(client, _start(client), code="google-code")
+    assert q == {"google_error": ["failed"]}
+    assert "RuntimeError" in caplog.text and "secret-value-in-message" not in caplog.text
 
 
 def test_missing_scopes_notice_and_keep_refresh(

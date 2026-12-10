@@ -19,6 +19,7 @@
 
 import base64
 import json
+import logging
 import os
 import secrets
 import time
@@ -32,6 +33,8 @@ from app.core.config import get_settings
 
 # 사람이 일부 권한을 끄고 동의해도 오류 대신 받은 권한만 저장한다
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+
+log = logging.getLogger(__name__)
 
 EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 LOGIN_SCOPES: list[str] = ["openid", EMAIL_SCOPE, *gmail_client.SCOPES]
@@ -195,8 +198,21 @@ def callback(state: str, code: str | None, error: str | None) -> str:
         return f"{entry.return_to}{sep}{urlencode({'google_code': one_time})}"
     except GoogleLoginError as e:
         return f"{entry.return_to}{sep}{urlencode({'google_error': e.key})}"
-    except Exception:  # 구글 통신 오류 등: 화면에 이유 키만 넘긴다 (토큰 값은 남기지 않음)
+    except Exception as e:  # 구글 통신 오류 등: 화면에 이유 키만 넘긴다
+        # 원인을 찾을 수 있게 오류 종류만 로그에 남긴다.
+        # 오류 글에는 토큰·code가 섞일 수 있어 글은 남기지 않는다.
+        log.warning("구글 로그인 실패: %s", type(e).__name__)
         return f"{entry.return_to}{sep}{urlencode({'google_error': 'failed'})}"
+
+
+def fallback_return(api_origin: str) -> str:
+    """기다리던 로그인 기록이 없을 때(서버를 다시 켰거나 10분이 지남) 돌아갈 로그인 화면 주소.
+
+    화면 주소(CORS_ORIGINS 첫 번째)가 있으면 그쪽, 없으면 서버와 같은 주소(exe)의 /login/.
+    """
+    origins = get_settings().cors_origins
+    base = origins[0] if origins else api_origin
+    return f"{base.rstrip('/')}/login/"
 
 
 def finish(one_time: str) -> _Done:

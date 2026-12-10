@@ -18,6 +18,7 @@ const TEXT = {
   googleHelp: "프로그램에 등록한 구글 계정으로 로그인해요. 처음엔 드라이브 읽기·저장, Gmail 임시보관함 저장을 허용해 주세요.",
   finishing: "로그인하는 중…",
   googleOff: "구글 로그인이 아직 설정되지 않았어요 (.env의 GOOGLE_LOGIN_EMAILS). 아래 관리자 로그인을 써 주세요.",
+  noLogin: "로그인 방법이 아직 설정되지 않았어요. .env에 GOOGLE_LOGIN_EMAILS(구글 로그인) 또는 ADMIN_USERNAME·ADMIN_PASSWORD(관리자 로그인)를 넣고 백엔드를 다시 켜 주세요.",
   adminToggle: "관리자 로그인 (구글을 쓸 수 없을 때)",
   username: "아이디",
   password: "비밀번호",
@@ -127,7 +128,8 @@ export default function LoginPage() {
                 <p style={{ margin: "8px 0 0", fontSize: 12, color: color.muted }}>{TEXT.googleHelp}</p>
               </>
             ) : (
-              options !== null && <p style={{ fontSize: 13, color: color.muted }}>{TEXT.googleOff}</p>
+              // 구글도 관리자도 설정이 없으면 "아래 관리자 로그인"이라고 하지 않는다 (관리자 칸이 안 보임)
+              options !== null && <p style={{ fontSize: 13, color: color.muted }}>{options.admin ? TEXT.googleOff : TEXT.noLogin}</p>
             )}
 
             {googleOn && options?.admin && (

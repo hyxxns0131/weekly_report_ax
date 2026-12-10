@@ -10,6 +10,7 @@ import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMe
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
 import { approve, toGmailDraft } from "../../../lib/api/b2/send";
+import { getMe } from "../../../lib/api/core";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
@@ -154,6 +155,14 @@ const BOX: CSSProperties = {
 };
 
 // 12/10 SAMC: 메일마다 있던 [드라이브에 보관]은 뺐다. 드라이브 저장은 주차 마감 때 담당자용 요약 1통만 자동 (B2-08).
+// Gmail 임시보관함 주소. 구글 로그인이면 그 계정으로 연다(브라우저에 구글 계정이 여럿이어도 맞는 계정).
+// 관리자 로그인(아이디가 메일 주소가 아님)이면 브라우저의 첫 번째 계정(u/0)으로 연다.
+function gmailDraftsUrl(user: string | null): string {
+  return user?.includes("@")
+    ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(user)}#drafts`
+    : "https://mail.google.com/mail/u/0/#drafts";
+}
+
 export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   draft: MailDraft;
   onSaved: () => void; // 저장·승인 뒤 목록을 다시 읽는다
@@ -163,6 +172,7 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   const [ack, setAck] = useState(false);
   const [menu, setMenu] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
   const [body, setBody] = useState("");
   const [side, setSide] = useState(true); // 'AI 초안과 비교'라서 처음부터 나란히
   const [msg, setMsg] = useState<string | null>(null);
@@ -199,6 +209,10 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
   useEffect(() => {
     setBody(draft.final_body ?? draft.ai_body);
   }, [draft]);
+  // [Gmail 임시보관함 열기]를 로그인한 구글 계정으로 열려고 읽는다. 못 읽으면 첫 번째 계정(u/0)으로 연다
+  useEffect(() => {
+    getMe().then((m) => setMe(m.username), () => setMe(null));
+  }, []);
   // 저장 뒤 다시 불러와도 "저장했습니다" 안내는 남기고, 다른 초안으로 바꿀 때만 지운다.
   useEffect(() => {
     setMsg(null);
@@ -294,7 +308,7 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
           <span style={{ color: color.muted }}>
             {msg}
             {msg === TEXT.gmailOk && (
-              <> · <a href="https://mail.google.com/mail/u/0/#drafts" target="_blank" rel="noreferrer">{TEXT.gmailOpen}</a></>
+              <> · <a href={gmailDraftsUrl(me)} target="_blank" rel="noreferrer">{TEXT.gmailOpen}</a></>
             )}
           </span>
         )

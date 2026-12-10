@@ -6,6 +6,7 @@ google/start·google/callback·google/finish.
 """
 
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -107,13 +108,15 @@ def google_start(return_to: str, request: Request) -> GoogleStart:
 
 @router.get("/google/callback", name="google_callback", include_in_schema=False)
 def google_callback(
-    state: str = "", code: str | None = None, error: str | None = None
+    request: Request, state: str = "", code: str | None = None, error: str | None = None
 ) -> RedirectResponse:
     """구글이 돌려보내는 곳. 로그인 화면으로 다시 보낸다(일회용 번호 또는 오류 키)."""
     try:
         target = google.callback(state, code, error)
     except google.GoogleLoginError as e:
-        raise HTTPException(status_code=400, detail=google.ERRORS[e.key]) from e
+        # 기다리던 기록이 없음(서버 재시작·10분 지남): 오류 글 대신 로그인 화면으로 돌려보낸다
+        base = google.fallback_return(str(request.base_url))
+        target = f"{base}?{urlencode({'google_error': e.key})}"
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
