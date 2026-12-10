@@ -192,6 +192,18 @@ def _restrict(svc: Any, file_id: str, reason: str | None) -> None:
     ).execute()
 
 
+def _relock_quietly(svc: Any, file_id: str, reason: str) -> None:
+    """내용 바꾸기가 끝내 실패했을 때 옛 내용 그대로 다시 잠근다 (#151 리뷰).
+
+    다시 잠그기까지 실패하면 원래 오류(올리기 실패)를 그대로 알리는 게 중요해서 여기서는 삼킨다.
+    그때도 [다시 저장]이 성공하면 다시 잠긴다.
+    """
+    try:
+        _restrict(svc, file_id, reason)
+    except Exception:  # noqa: BLE001 (원래 오류를 가리지 않게)
+        pass
+
+
 LOCK_WAIT_SEC = (1.0, 2.0, 4.0)  # 잠금을 푼 직후 드라이브가 늦게 반영할 때 다시 시도할 간격
 
 
@@ -253,7 +265,13 @@ def upload_file(
         if old:
             if lock:
                 _restrict(svc, old["id"], None)
-            f = _update_media(svc, old["id"], data, mime_type, retry=bool(lock))
+                try:
+                    f = _update_media(svc, old["id"], data, mime_type, retry=True)
+                except Exception:
+                    _relock_quietly(svc, old["id"], lock)
+                    raise
+            else:
+                f = _update_media(svc, old["id"], data, mime_type, retry=False)
         else:
             f = (
                 svc.files()

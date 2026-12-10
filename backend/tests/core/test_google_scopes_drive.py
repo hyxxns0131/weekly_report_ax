@@ -276,3 +276,23 @@ def test_replace_without_lock_does_not_retry_403(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(files, "update", denied)
     with pytest.raises(drive.DriveError, match="403"):
         drive.upload_file("folder", "보고서.md", b"bytes", replace=True)
+
+
+def test_locked_replace_relocks_when_upload_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """다시 저장이 끝내 실패해도 옛 문서를 잠긴 채로 둔다 (#151 리뷰)."""
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    files = _fake(monkeypatch, [{"id": "d7", "name": "요약"}])
+    monkeypatch.setattr(drive, "LOCK_WAIT_SEC", (0.0,))
+    real_update = files.update
+
+    def broken(fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        if "media_body" in kw:
+            raise HttpError(httplib2.Response({"status": 403}), b"denied")
+        return real_update(fileId, **kw)
+
+    monkeypatch.setattr(files, "update", broken)
+    with pytest.raises(drive.DriveError, match="403"):
+        drive.upload_file("folder", "요약", "<p>새</p>", "text/html", replace=True, lock="잠금")
+    assert files.restrictions == [("d7", False), ("d7", True)]
