@@ -176,6 +176,9 @@ pre { font-family: inherit; line-height: 1.7; }
 .news-title { font-size: 17px; }
 @media (max-height: 780px) { .news-title { font-size: 15.5px; } .news-row { padding: 9px 0 !important; } }
 .today-dline { padding-bottom: 12px; margin-bottom: 12px; }
+/* 마감일 줄(KHW DeadlineLine)을 홈에서만 시안처럼: 회색 박스 없이 점선 위 한 줄, 버튼은 글자 바로 옆. 부품 파일은 고치지 않는다 */
+.today-dline > div { background: transparent !important; padding: 0 !important; margin: 0 !important; border-radius: 0 !important; font-size: 13px !important; color: #3d4b5e; }
+.today-dline > div > div:first-child > button { margin-left: 8px !important; height: 26px; padding: 0 10px; font-size: 12px; font-weight: 700; border-radius: 7px; color: #0a4179; border-color: var(--border); }
 @media (max-height: 780px) {
   .today-card { padding: 12px 26px 14px; margin-bottom: 12px !important; }
   .today-dline { padding-bottom: 6px; margin-bottom: 8px; }
