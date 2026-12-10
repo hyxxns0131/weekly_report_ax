@@ -23,7 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.core.auto_report import reannounce_pick, tip_pick
+from app.core.auto_report import ai_polish, ai_review, reannounce_pick, tip_pick
 from app.core.config import get_settings
 from app.core.period import report_period
 from app.core.schema import LawChange
@@ -36,11 +36,13 @@ CUTOFF = time(17, 0)  # 마감일 17시 기준 자료로 보고서를 쓴다
 StepState = Literal["wait", "running", "done", "skipped", "failed"]
 STEPS: list[tuple[str, str]] = [
     ("collect", "자료 수집·선별·고객사 매칭·법령"),
+    ("ai_review", "AI가 검토 필요 정하기"),
     ("review", "검토 필요 확인"),
     ("reannounce", "법령 재안내"),
     ("tip", "오늘의 팁"),
     ("report", "보고서 조립"),
     ("drafts", "메일 초안"),
+    ("polish", "AI가 경고 정리하기"),
 ]
 
 
@@ -82,6 +84,7 @@ class GmailResult(BaseModel):
     subject: str
     result: Literal["saved", "skipped", "failed"]
     message: str = ""
+    warnings: list[str] = []  # 넣을 때 확인한 것으로 본 경고 (화면에 그대로 보여 준다)
 
 
 class GmailOut(BaseModel):
@@ -225,6 +228,11 @@ def run_steps(job: Job, token: str | None, now: datetime) -> None:
         f"원문 {got.total}건 · 관련 {got.relevant} · 검토 필요 {got.review_needed}{fails}",
     )
 
+    # ①-2 남은 '검토 필요'(△ 고객사 후보 포함)를 사람 대신 AI가 정한다 (ai_* 칸만, 12-10)
+    _set(job, "ai_review", "running")
+    r = ai_review.review(run_id)
+    _set(job, "ai_review", "done" if r.decided or not r.failed else "failed", r.message)
+
     # ② 검토 필요가 남았으면 b1 결과를 읽을 수 없다(409) → 여기서 멈춘다
     _set(job, "review", "running")
     try:
@@ -291,6 +299,13 @@ def run_steps(job: Job, token: str | None, now: datetime) -> None:
     _set(job, "drafts", "running")
     drafts = draft_service.generate(run_id, token)
     _set(job, "drafts", "done", f"{len(drafts)}통")
+    # 12/10 HS: 사람 확인 없이 바로 보낼 수 있게 '확인 필요'·원문에 없는 숫자 경고를 AI가 정리
+    _set(job, "polish", "running")
+    try:
+        pol = ai_polish.polish(run_id, token)
+        _set(job, "polish", "done", pol.message)
+    except Exception as e:  # noqa: BLE001 — 정리만 실패한 것이라 초안은 그대로 쓴다
+        _set(job, "polish", "failed", f"경고 정리 실패: {e}")
     job.state = "done"
     job.message = f"메일 초안 {len(drafts)}통을 만들었어요"
 
@@ -333,7 +348,14 @@ def reannounce_texts(run_id: int, laws: list[LawChange]) -> list[str]:
 
 
 def to_gmail(run_id: int, user: str) -> GmailOut:
-    """경고 없는 초안을 승인하고 Gmail 초안함에 넣는다. 발송하지 않는다."""
+    """초안을 승인하고 Gmail 초안함에 넣는다. 발송하지 않는다.
+
+    12/10 HS: 자동 탭은 사람 확인 없이 임시보관함까지 가야 한다 → '확인 필요'·원문에 없는 숫자 같은
+    경고는 승인 때 확인한 것으로 보고 넣는다.
+    경고는 결과에 그대로 보여 주고, 발송은 Gmail에서 사람이 한다.
+    다른 고객사 이름이 든 고객사 메일은 이름이 새는 일이라 넣지 않는다 (AGENTS.md 0-3).
+    """
+    from app.b2_mail.draft.checks import OTHER_CUSTOMER
     from app.b2_mail.draft.customer import is_dropped
     from app.b2_mail.send import approve, gmail_draft
     from app.core.schema import MailStatus
@@ -351,16 +373,22 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
         r = GmailResult(draft_id=d.id, subject=d.subject, result="skipped")
         if d.status == MailStatus.sent:
             r.message = "이미 보낸 메일"
-        elif d.status == MailStatus.draft and d.warnings:
-            r.message = "경고가 있어 건너뜀 (보고서·메일 탭에서 확인 후 승인)"
+        elif d.status == MailStatus.draft and any(w.startswith(OTHER_CUSTOMER) for w in d.warnings):
+            r.message = "다른 고객사 이름이 들어 있어 넣지 않음 (보고서·메일 탭에서 고친 뒤 승인)"
         else:
+            r.warnings = list(d.warnings) if d.status == MailStatus.draft else []
             try:
                 if d.status == MailStatus.draft:
-                    approve.approve(d, user, acknowledge_warnings=False)
+                    approve.approve(d, user, acknowledge_warnings=True)
                     d = repo.get_draft(d.id) or d
                 gid = gmail_draft.save_to_gmail(d)
                 repo.update_draft(d.id, gmail_draft_id=gid)
-                r.result, r.message = "saved", "임시보관함에 넣음"
+                r.result = "saved"
+                r.message = (
+                    f"임시보관함에 넣음 · 경고 {len(r.warnings)}개 (Gmail에서 확인 후 보내 주세요)"
+                    if r.warnings
+                    else "임시보관함에 넣음"
+                )
             except gmail_draft.GmailNotReady as e:
                 r.result, r.message = "failed", str(e)
                 items.append(r)

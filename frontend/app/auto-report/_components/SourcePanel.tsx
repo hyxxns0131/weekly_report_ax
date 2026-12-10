@@ -1,5 +1,6 @@
 "use client";
 // 어떤 자료를 불러왔는지: 출처별 수집 현황(자료 선별 탭 출처 표와 같은 값) + 가져온 원문 목록.
+// 12/10 HS: 최신 원문·메모 칸은 빼고, 가져온 자료 목록은 접어 둔다(눌러서 펼침) → 칸이 짧아진다.
 // b1 API를 읽기만 한다 (값을 바꾸지 않는다).
 
 import { useEffect, useState } from "react";
@@ -27,7 +28,7 @@ const md = (s: string | null) => (s ? `${Number(s.slice(5, 7))}/${Number(s.slice
 const hm = (s: string | null) => (s ? `${md(s)} ${s.slice(11, 16)}` : "");
 
 const th = { textAlign: "left", padding: "6px 8px", fontSize: 12, color: color.muted, borderBottom: `1px solid ${color.border}` } as const;
-const td = { padding: "6px 8px", fontSize: 13, borderBottom: `1px solid ${color.border}`, verticalAlign: "top" } as const;
+const td = { padding: "4px 8px", fontSize: 13, borderBottom: `1px solid ${color.border}`, verticalAlign: "top" } as const;
 
 export function SourcePanel({ runId, reload }: { runId: number; reload: number }) {
   const [sources, setSources] = useState<SourceStatus[]>([]);
@@ -51,7 +52,7 @@ export function SourcePanel({ runId, reload }: { runId: number; reload: number }
 
   if (err) return <p style={{ color: color.danger, fontSize: 13 }}>불러온 자료를 읽지 못했어요: {err}</p>;
   return (
-    <div style={{ marginTop: 16 }}>
+    <div style={{ marginTop: 12 }}>
       <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>출처별 수집 현황</h3>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
@@ -60,8 +61,6 @@ export function SourcePanel({ runId, reload }: { runId: number; reload: number }
             <th style={th}>상태</th>
             <th style={th}>건수</th>
             <th style={th}>수집 시각</th>
-            <th style={th}>최신 원문</th>
-            <th style={th}>메모</th>
           </tr>
         </thead>
         <tbody>
@@ -71,14 +70,12 @@ export function SourcePanel({ runId, reload }: { runId: number; reload: number }
               <td style={td}><Badge tone={STATUS[s.status].tone}>{STATUS[s.status].word}</Badge></td>
               <td style={td}>{s.count}건</td>
               <td style={td}>{hm(s.at)}</td>
-              <td style={td}>{md(s.latest_posted_at)}</td>
-              <td style={{ ...td, color: color.muted, fontSize: 12 }}>{s.message}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <details open style={{ marginTop: 14 }}>
+      <details style={{ marginTop: 10 }}>
         <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 15 }}>
           가져온 자료 {items.length}건 · 관련 {count("relevant")} · 검토 필요 {count("review_needed")} · 무관 {count("irrelevant")}
         </summary>

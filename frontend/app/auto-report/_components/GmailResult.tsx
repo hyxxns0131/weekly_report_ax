@@ -19,6 +19,11 @@ export function GmailResult({ out }: { out: AutoGmailOut }) {
         {out.items.map((i) => (
           <li key={i.draft_id}>
             <Badge tone={TONE[i.result]}>{WORD[i.result]}</Badge> {i.subject} · {i.message}
+            {i.warnings.length > 0 && (
+              <ul style={{ margin: "2px 0 0", paddingLeft: 18, color: "#9a5b00", fontSize: 12 }}>
+                {i.warnings.map((w) => <li key={w}>{w}</li>)}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
