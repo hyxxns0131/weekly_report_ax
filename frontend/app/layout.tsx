@@ -24,6 +24,8 @@ const TEXT = {
   checking: "로그인 확인 중…",
   today: "오늘",
   company: "관세법인 에스에이엠씨",
+  navOpen: "메뉴 열기",
+  navClose: "메뉴 접기",
   home: "이번 주 현황",
   range: "수집 범위",
   sendAt: "안내 발송 예정",
@@ -42,6 +44,8 @@ const BOTTOM: { href: string; label: string }[] = [
   { href: "/settings/", label: "설정" },
   { href: "/connections/", label: "연결 설정" },
 ];
+
+const NAV_KEY = "weekly.nav";
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -66,12 +70,15 @@ function useBadges(): Record<StepGroup, string | null> {
   };
 }
 
-function Sidebar({ pathname, user, onLogout }: { pathname: string; user: string; onLogout: () => void }) {
+function Sidebar({ pathname, user, onLogout, onCollapse }: { pathname: string; user: string; onLogout: () => void; onCollapse: () => void }) {
   const badges = useBadges();
   const activeGroup = groupOfPath(pathname);
   return (
     <nav className="app-nav" style={{ background: color.sidebar }}>
       {/* 12/10 홈 UI(LSY 임시, 사용자 허락): 회사 로고 */}
+      <button type="button" className="nav-collapse" onClick={onCollapse} aria-label={TEXT.navClose} title={TEXT.navClose}>
+        «
+      </button>
       <div className="nav-logo" role="img" aria-label={TEXT.title}>
         <img src="/samc_mark.png" alt="" />
         {/* 회사 이름은 그림이 아니라 글자로 써서 작게 줄여도 흐리지 않게 */}
@@ -132,6 +139,25 @@ function TopBar({ refreshKey }: { refreshKey: string }) {
         <NoticeBell runId={run?.id ?? null} refreshKey={refreshKey} />
       </div>
     </header>
+  );
+}
+
+/** 접힌 사이드바 아이콘 (선 아이콘, 글자색을 따른다) */
+const ICON_PATHS: Record<string, string[]> = {
+  "/": ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M9.5 21v-6h5v6"],
+  "/collect/": ["M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z", "m21 21-5.2-5.2"],
+  "/drafts/": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
+  "/settings/": ["M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4"],
+  "/connections/": ["M9 15 15 9", "M10.5 6.5 12 5a4.2 4.2 0 0 1 6 6l-1.5 1.5", "M13.5 17.5 12 19a4.2 4.2 0 0 1-6-6l1.5-1.5"],
+};
+
+function NavIcon({ href }: { href: string }) {
+  return (
+    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      {(ICON_PATHS[href] ?? []).map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
   );
 }
 
@@ -198,6 +224,23 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   const isLogin = pathname === "/login/";
   const [user, setUser] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  // 메뉴 접기·펼치기 (12/10 다시 넣음). 마지막 상태를 브라우저에 기억한다 (서버 기능 없음)
+  const [navOpen, setNavOpen] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(NAV_KEY) === "closed") setNavOpen(false);
+    } catch {
+      // 브라우저 저장소를 못 쓰면 늘 펼친 채로 둔다
+    }
+  }, []);
+  function setNav(open: boolean) {
+    setNavOpen(open);
+    try {
+      localStorage.setItem(NAV_KEY, open ? "open" : "closed");
+    } catch {
+      // 기억만 못 할 뿐 화면은 바뀐다
+    }
+  }
   useEffect(() => {
     if (isLogin) return;
     if (!getToken()) {
@@ -234,7 +277,25 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </Suspense>
             <div className="app-frame">
               {/* 12/10 홈 UI: 시안대로 맨 왼쪽 파란 띠는 없애고 메뉴를 늘 연다 (로그인 사용자·로그아웃은 메뉴 아래) */}
-              <Sidebar pathname={pathname} user={user} onLogout={onLogout} />
+              {navOpen ? (
+                <Sidebar pathname={pathname} user={user} onLogout={onLogout} onCollapse={() => setNav(false)} />
+              ) : (
+                // 접어도 흰 사이드바 자리는 남기고 글자만 숨긴다 (12/10)
+                <nav className="app-nav nav-closed" aria-label={TEXT.navOpen}>
+                  <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
+                    ☰
+                  </button>
+                  {/* 접힌 상태에서도 아이콘으로 각 화면에 바로 간다. 이름은 마우스를 올리면 보인다 */}
+                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m) => {
+                    const active = normalize(m.href) === pathname;
+                    return (
+                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
+                        <NavIcon href={m.href} />
+                      </Link>
+                    );
+                  })}
+                </nav>
+              )}
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>
                 {pathname === "/" ? (
                   <div className="home-band">
