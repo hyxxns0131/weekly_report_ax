@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -22,6 +22,19 @@ export async function logout(): Promise<void> {
 }
 
 export const getMe = () => apiFetch<Me>("/core/auth/me");
+
+// 구글 계정으로 로그인 (C-08, 12/10 SAMC 6번). 구글이 서버로 돌려보낸 뒤 로그인 화면에 일회용 번호를 붙여 준다.
+export const getLoginOptions = () => apiFetch<LoginOptions>("/core/auth/options");
+export const googleStart = (returnTo: string) =>
+  apiFetch<{ url: string }>(`/core/auth/google/start?return_to=${encodeURIComponent(returnTo)}`);
+export async function googleFinish(code: string): Promise<LoginResponse> {
+  const res = await apiFetch<LoginResponse>("/core/auth/google/finish", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  setToken(res.token);
+  return res;
+}
 
 export const createRun = (referenceDate?: string) =>
   apiFetch<Run>("/core/runs", {

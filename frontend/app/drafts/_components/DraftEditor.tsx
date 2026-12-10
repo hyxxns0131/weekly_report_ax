@@ -3,11 +3,13 @@
 // 12/8 KHW: ② 메일 초안과 ③ 승인·복사를 '② 메일 확인·승인' 하나로 합쳤다.
 // - 버튼은 본문 위 한 줄에 하는 순서대로: [메일 모양에서 고치기 | AI 초안과 비교] · 저장 → 승인 → 복사 · [⋯](AI 초안 불러오기, 드라이브 보관)
 // - 지금 할 차례 버튼만 파랗게. 저장 안 한 수정이 있으면 승인을 잠근다 (고치기 전 글이 승인되지 않게)
+// - 12/10 SAMC 6번(구글 계정 로그인): [복사] 옆에 [Gmail 임시보관함에 저장]을 다시 넣었다. 승인한 메일만,
+//   로그인한 구글 계정의 임시보관함에 표·링크 그대로 들어간다. 받는 사람 확인·보내기는 Gmail에서 사람이 한다. [복사]도 그대로.
 // - 12/8 미팅(D-16): 기본 화면은 메일 모양 그대로 눌러서 고치기(MailEditView). AI 초안과 비교(12/10, 예전 이름 '글로 고치기')는 AI 초안 나란히 보기·고친 곳 표시가 필요할 때. 본문 글을 직접 고칠 수도 있다
 import { type ClipboardEvent, type CSSProperties, type UIEvent, useEffect, useMemo, useRef, useState } from "react";
 import { color } from "../../../components/ui/tokens";
 import { saveDraft } from "../../../lib/api/b2/drafts";
-import { approve } from "../../../lib/api/b2/send";
+import { approve, toGmailDraft } from "../../../lib/api/b2/send";
 import type { MailDraft } from "../../../lib/types/core";
 import { isDropped } from "./DraftList";
 import { lineDiff } from "./lineDiff";
@@ -53,6 +55,11 @@ const TEXT = {
   save: "💾 저장",
   approve: "✔ 승인",
   copy: "📋 복사",
+  gmail: "📨 Gmail 임시보관함에 저장",
+  gmailTitle: "승인한 메일을 로그인한 구글 계정의 Gmail 임시보관함에 넣어요(표·링크 그대로). 보내기는 Gmail에서 직접 해 주세요. 다시 누르면 같은 임시 메일을 새 내용으로 바꿔요.",
+  gmailNeed: "먼저 [승인]해 주세요. 승인한 메일만 임시보관함에 넣어요.",
+  gmailOk: "Gmail 임시보관함에 넣었어요. Gmail → 임시보관함에서 받는 사람을 확인하고 보내 주세요.",
+  gmailOpen: "Gmail 임시보관함 열기",
   more: "⋯",
   moreTitle: "그 밖의 기능",
   loadAi: "↩ AI 초안 불러오기",
@@ -265,6 +272,9 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
         <span aria-hidden style={{ color: color.muted }}>→</span>
         <button type="button" className={next === "copy" ? "primary" : undefined} disabled={dropped}
           onClick={async () => setMsg(copyResultText(await copyMail(draft.id, body)))}>{TEXT.copy}</button>
+        <button type="button" disabled={busy || dropped || dirty || draft.status !== "approved"}
+          title={draft.status === "draft" ? TEXT.gmailNeed : dirty ? TEXT.needSave : TEXT.gmailTitle}
+          onClick={() => void act(() => toGmailDraft(draft.id), TEXT.gmailOk)}>{TEXT.gmail}</button>
         <span style={{ marginLeft: "auto", position: "relative" }}>
           <button type="button" aria-haspopup="menu" aria-expanded={menu} title={TEXT.moreTitle} onClick={() => setMenu((v) => !v)}>{TEXT.more}</button>
           {menu && (
@@ -280,7 +290,14 @@ export function DraftEditor({ draft, onSaved, onDirtyChange }: {
       </div>
       <p style={{ margin: "6px 2px", minHeight: 20, fontSize: 13 }}>
         {dirty && <span style={{ color: color.warning, marginRight: 8 }}>{TEXT.dirty}</span>}
-        {msg ? <span style={{ color: color.muted }}>{msg}</span>
+        {msg ? (
+          <span style={{ color: color.muted }}>
+            {msg}
+            {msg === TEXT.gmailOk && (
+              <> · <a href="https://mail.google.com/mail/u/0/#drafts" target="_blank" rel="noreferrer">{TEXT.gmailOpen}</a></>
+            )}
+          </span>
+        )
           : dirty ? <span style={{ color: color.muted }}>{TEXT.needSave}</span>
           : draft.status === "draft" && needAck && !dropped ? <span style={{ color: color.muted }}>{TEXT.needAck}</span>
           : sent ? <span style={{ color: color.muted }}>{TEXT.sentLocked}</span> : null}
