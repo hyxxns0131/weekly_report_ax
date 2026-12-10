@@ -12,7 +12,7 @@ import { customerLabel } from "./customerLabel";
 
 const TEXT = {
   title: "👥 고객사별 요약",
-  hint: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용, 고치기는 ② 이번 주 항목 확인하기에서`,
+  hint: (n: number) => `관련 소식이 있는 고객사 ${n}곳 · 보기 전용, 고치기는 이번 주 항목에서`,
   open: "펼치기",
   close: "접기",
   customer: "고객사",
@@ -95,15 +95,17 @@ export function CustomerSummary({
   lines,
   ready,
   bare = false,
+  initial = "",
 }: {
   customers: CustomerSetting[];
   lines: Line[];
   ready: boolean;
   bare?: boolean; // 팝업 안: 접기 머리 없이 바로 보인다
+  initial?: string; // 처음 고를 고객사 ID (12-10: 우리 고객사 목록에서 누른 고객사)
 }) {
   const [opened, setOpen] = useState(false);
   const open = bare || opened;
-  const [pick, setPick] = useState("");
+  const [pick, setPick] = useState(initial);
   const counted = countByCustomer(customers, lines);
   const withNews = counted.filter((x) => x.rows.length > 0).length;
   const current = counted.find((x) => x.c.customer_id === pick) ?? counted[0];
