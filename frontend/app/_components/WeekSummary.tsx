@@ -77,7 +77,7 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
     };
   }, [run]);
   return (
-    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", padding: "18px 24px", minWidth: 0 }}>
+    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", display: "flex", flexDirection: "column", padding: "20px 26px", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
         <h2 style={{ margin: 0, fontSize: 17 }}>
           <Link href="/collect/" style={{ color: color.text, textDecoration: "none" }}>
@@ -90,27 +90,28 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
             fontSize: 14,
             fontWeight: 700,
             padding: "4px 12px",
-            borderRadius: 999,
+            borderRadius: 8,
             color: counts.review_needed ? color.warning : color.muted,
-            background: counts.review_needed ? "#fdf6ec" : color.frame,
+            background: counts.review_needed ? "#fdf6ec" : "#f6f8fb",
           }}
         >
           {counts.review_needed ? TEXT.review(counts.review_needed) : TEXT.reviewNone}
         </span>
       </div>
-      <ul style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, listStyle: "none", margin: 0, padding: 0 }}>
+      <ul style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "minmax(52px, 1fr)", gap: 10, listStyle: "none", margin: 0, padding: 0 }}>
         {tiles(counts, laws).map((t) => (
           <li key={t.key} style={{ display: "flex" }}>
             <Link
               href={t.href}
-              style={{ display: "block", flex: 1, boxSizing: "border-box", padding: "16px 20px", borderRadius: 14, background: "#e6f1fc", border: "1px solid #d3e4f7", color: color.text, textDecoration: "none" }}
+              className="tile"
+              style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, flex: 1, boxSizing: "border-box", padding: "10px 22px", borderRadius: 12, background: "#e6f1fc", border: "1px solid #d3e5f8", color: "#2c4a6e", fontWeight: 600, textDecoration: "none" }}
             >
-              <span style={{ display: "block", fontSize: 14, color: color.text }}>{t.label}</span>
-              <span style={{ fontSize: 30, fontWeight: 800, color: t.value ? "#0a4179" : color.muted }}>
+              <span style={{ fontSize: "clamp(15px, 2.2vh, 19px)" }}>{t.label}</span>
+              <span style={{ fontSize: "clamp(26px, 5vh, 46px)", lineHeight: 1, fontWeight: 800, color: t.value ? "#0a4179" : "#a3adba" }}>
                 {t.value}
-                <span style={{ fontSize: 14, fontWeight: 600, marginLeft: 2 }}>{t.unit}</span>
+                <span style={{ fontSize: "clamp(14px, 2.2vh, 20px)", fontWeight: 600, marginLeft: 2 }}>{t.unit}</span>
               </span>
-              {t.sub && <span style={{ display: "block", fontSize: 12, color: color.muted }}>{t.sub}</span>}
+              {t.sub && <span className="tile-sub" style={{ display: "block", fontSize: 12, color: color.muted }}>{t.sub}</span>}
             </Link>
           </li>
         ))}

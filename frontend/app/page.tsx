@@ -20,7 +20,6 @@ import { isMailTime, TodayCard } from "./_components/TodayCard";
 import { WeekSummary } from "./_components/WeekSummary";
 
 const TEXT = {
-  title: "이번 주 현황",
   empty: "이번 주 실행이 없습니다.",
   create: "주간 실행 만들기",
   createFailed: "주간 실행을 만들지 못했습니다",
@@ -56,7 +55,6 @@ export default function HomePage() {
 
   return (
     <>
-      <h1 style={{ margin: "6px 0 26px", fontSize: 26, color: "#fff" }}>{TEXT.title}</h1>
       {error && <ErrorState message={error} />}
       {state.kind === "loading" && <Loading />}
       {state.kind === "error" && <ErrorState message={state.message} onRetry={reload} />}
@@ -77,11 +75,12 @@ export default function HomePage() {
           <WeekBanner />
           <TodayCard status={state.status} onChanged={reload} />
           {closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "stretch" }}>
+          <div style={{ flex: 1, display: "flex", gap: 16, flexWrap: "wrap", alignItems: "stretch" }}>
             <WeekSummary counts={state.status.counts} run={state.status.run} />
             <NewsCard runId={state.status.run.id} />
           </div>
-          {!closeOnTop && <CloseWeekCard run={state.status.run} names={names} />}
+          {/* 12/10 홈 UI: 마감 칸은 메일 발송 준비 때(위)와 마감한 뒤(아래)에만. 오전 수집 때는 한 화면에 들어가게 숨긴다 */}
+          {!closeOnTop && state.status.run.closed_at && <CloseWeekCard run={state.status.run} names={names} />}
         </>
       )}
     </>

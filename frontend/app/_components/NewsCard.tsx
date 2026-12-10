@@ -62,7 +62,7 @@ export function NewsCard({ runId }: { runId: number }) {
   const hidden = list.length - shown.length;
 
   return (
-    <section className="white-card" aria-label="이번 주 알림" style={{ flex: "1 1 380px", padding: "18px 24px", minWidth: 0 }}>
+    <section className="white-card" aria-label="이번 주 알림" style={{ flex: "1 1 380px", padding: "20px 26px", minWidth: 0 }}>
       <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>{TEXT.title(list.length)}</h2>
       {error && <p style={{ color: color.danger, margin: 0 }}>{TEXT.failed}</p>}
       {items && list.length === 0 && <p style={{ color: color.muted, margin: 0 }}>{TEXT.none}</p>}

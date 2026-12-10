@@ -18,7 +18,6 @@ const TEXT = {
   approved: (a: number, t: number) => `승인 ${a}/${t}`,
   sent: (a: number, t: number) => `예약 확인 ${a}/${t}`,
   warn: (n: number) => `메일 경고 ${n}건`,
-  openCollect: "자료 선별·고객사 매칭 ›",
   openDrafts: "보고서·메일 ›",
 };
 
@@ -44,9 +43,9 @@ export function TodayCard({ status, onChanged }: { status: RunStatus; onChanged:
   const total = c.drafts;
   const ok = c.approved + c.sent;
   return (
-    <section className="white-card" aria-label={TEXT.today} style={{ marginBottom: 16, padding: "16px 24px 18px" }}>
+    <section className="white-card today-card" aria-label={TEXT.today} style={{ marginBottom: 16 }}>
       {!status.run.closed_at && (
-        <div style={{ paddingBottom: 12, marginBottom: 12, borderBottom: `1px dashed ${color.border}` }}>
+        <div className="today-dline" style={{ borderBottom: `1px dashed ${color.border}` }}>
           <DeadlineLine runId={status.run.id} onChanged={onChanged} />
         </div>
       )}
@@ -78,9 +77,12 @@ export function TodayCard({ status, onChanged }: { status: RunStatus; onChanged:
             </>
           )}
         </div>
-        <Link href={mail ? "/drafts/" : "/collect/"} className="button-link" style={{ background: "#0a4179" }}>
-          {mail ? TEXT.openDrafts : TEXT.openCollect}
-        </Link>
+        {/* 12/10: 수집 칸의 [자료 선별·고객사 매칭 열기]는 뺐다. [다시 수집](남색)은 LSH 자동 수집 API가 dev에 들어온 뒤 붙인다 */}
+        {mail && (
+          <Link href="/drafts/" className="button-link" style={{ background: "#0a4179", boxShadow: "none" }}>
+            {TEXT.openDrafts}
+          </Link>
+        )}
       </div>
     </section>
   );

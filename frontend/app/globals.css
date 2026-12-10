@@ -115,7 +115,7 @@ pre { font-family: inherit; line-height: 1.7; }
   top: 14px;
   width: 236px;
   flex-shrink: 0;
-  margin: 14px 0 14px 10px;
+  margin: 14px 0 14px 14px;
   height: calc(100vh - 28px);
   padding: 22px 14px 18px;
   background: var(--surface);
@@ -147,25 +147,41 @@ pre { font-family: inherit; line-height: 1.7; }
 .app-top .top-now { font-weight: 700; padding: 9px 4px; white-space: nowrap; }
 .app-top .top-rule { font-size: 13px; color: var(--info); background: var(--primary-soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
 
-/* 홈만: 위쪽 파란 그라데이션 띠. 맨 위 줄 글자는 흰색, 칸은 반투명 */
-.app-main.home::before {
-  content: "";
-  position: absolute;
-  top: 14px;
-  left: 12px;
-  right: 14px;
-  height: 236px;
-  border-radius: 24px;
-  background: linear-gradient(120deg, #1d5fd1 0%, #2f86ea 55%, #5aa8f5 100%);
-  z-index: 0;
+/* 홈만 (12/10 홈 UI, 시안): 맨 위 줄 + 오늘·수집 범위 + 제목을 남색 띠 하나에 담는다. 카드와 겹치지 않는다 */
+.app-main.home { display: flex; flex-direction: column; min-height: 100vh; }
+.home-band { margin: 14px 14px 0 12px; padding: 4px 0 26px; border-radius: 18px; background: #0a4179; color: #fff; }
+.home-band .app-top { height: auto; padding: 18px 30px 0; color: #fff; }
+.home-band .app-top .top-pill { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25); box-shadow: none; border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+.home-band .app-top .top-muted { color: rgba(255, 255, 255, 0.8); }
+.home-band .app-top .top-now { display: none; }
+.home-band .app-top .top-rule { color: #fff; background: rgba(255, 255, 255, 0.16); }
+.home-band .app-top [role="dialog"] { color: var(--text); }
+.home-band .band-meta { padding: 16px 30px 0; }
+.home-band .band-line { display: flex; gap: 24px; flex-wrap: wrap; font-size: 15px; }
+.home-band .band-line b { font-weight: 700; }
+.home-band h1 { margin: 14px 0 0; font-size: 34px; color: #fff; }
+.app-main.home .app-body { flex: 1; display: flex; flex-direction: column; }
+.app-main.home .body-inner { flex: 1; display: flex; flex-direction: column; padding: 16px 14px 14px 12px; max-width: none; }
+.body-inner { padding: 12px 36px 36px 30px; max-width: 1400px; }
+.app-nav .nav-logo { display: block; width: 100%; max-width: 200px; margin: 2px 8px 26px; }
+.app-nav { overflow-x: hidden; overflow-y: auto; }
+.app-nav a.active { background: #f1f5fa; color: #0a4179; }
+.today-card { padding: 20px 30px 22px; }
+.today-dline { padding-bottom: 12px; margin-bottom: 12px; }
+@media (max-height: 780px) {
+  .today-card { padding: 12px 26px 14px; margin-bottom: 12px !important; }
+  .today-dline { padding-bottom: 6px; margin-bottom: 8px; }
+  .today-card h2 { font-size: 18px !important; }
+  .app-main.home .body-inner { padding-top: 12px; }
+  .home-band { padding-bottom: 16px; }
+  .home-band .app-top { padding-top: 10px; }
+  .home-band .band-line { font-size: 14px; }
+  .tile-sub { display: none !important; }
+  .tile { padding-top: 6px !important; padding-bottom: 6px !important; gap: 2px !important; }
+  .today-dline > * { padding-top: 4px !important; padding-bottom: 4px !important; }
+  .home-band .band-meta { padding-top: 8px; }
+  .home-band h1 { font-size: 26px; margin-top: 4px; }
 }
-.app-main.home .app-top { color: #fff; }
-.app-main.home .app-top .top-pill { background: rgba(255, 255, 255, 0.18); box-shadow: none; }
-.app-main.home .app-top .top-muted { color: rgba(255, 255, 255, 0.8); }
-.app-main.home .app-top .top-rule { color: #fff; background: rgba(255, 255, 255, 0.2); }
-.app-main.home .app-body { position: relative; z-index: 1; }
-/* 알림 창은 흰 바탕이라 글자를 본래 색으로 */
-.app-main.home .app-top [role="dialog"] { color: var(--text); }
 
 /* 흰 카드 (홈) */
 .white-card { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); }
