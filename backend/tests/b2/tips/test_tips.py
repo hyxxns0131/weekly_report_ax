@@ -1,24 +1,16 @@
 """B2-07 오늘의 팁: 주제 후보, 규칙 초안, AI 초안(가짜 응답), 저장·보고서 반영 (가상 데이터만)."""
 
-import json
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.b2_mail.input import SAMPLE
 from app.b2_mail.report import section3_tip as s3
 from app.b2_mail.tips import writer
-from app.b2_mail.tips.topics import fixed_topics, week_topics
+from app.b2_mail.tips.topics import base_topics, fixed_topics
 from app.core import llm
 from app.core.config import get_settings
-from app.core.schema import WeeklySelection
-
-
-def _ws() -> WeeklySelection:
-    return WeeklySelection.model_validate(json.loads(Path(SAMPLE).read_text(encoding="utf-8")))
 
 
 def _run(client: TestClient, h: dict[str, str]) -> int:
@@ -60,7 +52,7 @@ def _fake(monkeypatch: pytest.MonkeyPatch, replies: list[Any]) -> list[str]:
 
 
 def test_fixed_topics_have_basis_and_link() -> None:
-    topics = fixed_topics()
+    topics = base_topics()
     assert [t.id for t in topics] == [
         "same_vessel",
         "japan_radiation",
@@ -79,46 +71,6 @@ def test_fixed_topics_have_basis_and_link() -> None:
         assert "최신본 확인 필요" in joined  # 기억에 의존한 근거 표시 (AGENTS.md 0-6)
 
 
-def test_week_topics_from_sample() -> None:
-    topics = week_topics(_ws())
-    titles = [t.title for t in topics]
-    # 가상 샘플: 부적합 3건(식품유형이 모두 달라 1건씩) → 상위 2개 + 검사지시 1건
-    assert len([t for t in topics if t.id.startswith("week_unfit_")]) == 2
-    assert any(t.startswith("통관단계 검사지시:") for t in titles)
-    first = topics[0]
-    assert first.kind == "week"
-    assert first.basis[0].startswith("출처: 수입식품정보마루")
-    assert any("example.com/sample/unfit" in b for b in first.basis)  # 원문 링크
-    assert "부적합 1건" in first.facts[0]
-
-
-def test_week_topic_links_not_repeated() -> None:
-    """같은 목록 주소가 항목마다 들어와도 근거 링크는 한 번만.
-
-    출처 줄에 이미 있는 주소는 다시 붙이지 않는다.
-    """
-    from app.b2_mail.tips.topics import _unique_links
-
-    src = (
-        "출처: 수입식품정보마루 → 수입식품부적합 목록 https://impfood.mfds.go.kr/CFCEE01F01/getList"
-    )
-    listed = "https://impfood.mfds.go.kr/CFCEE01F01/getList"
-    assert _unique_links([listed] * 5, src) == []
-    assert _unique_links(
-        ["https://a.example/1", "https://a.example/1", None, "https://a.example/2"], src
-    ) == [
-        "https://a.example/1",
-        "https://a.example/2",
-    ]
-
-
-def test_week_topics_never_carry_customer_info() -> None:
-    for t in week_topics(_ws()):
-        text = json.dumps(t.model_dump(), ensure_ascii=False)
-        for word in ("C001", "C002", "A사", "B사"):
-            assert word not in text
-
-
 # ------------------------------------------------------------ 규칙 초안 (AI 꺼짐)
 
 
@@ -133,15 +85,6 @@ def test_rule_draft_when_llm_off(monkeypatch: pytest.MonkeyPatch) -> None:
     assert lines[0] == "Natural·유기농·Gluten Free 표시 조건"
     assert lines[1].startswith("1) (담당자 작성")
     assert writer.has_placeholder(d.text)  # 빈 칸이 남아 있으면 저장을 막는다
-
-
-def test_rule_draft_for_week_topic_uses_facts_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM_ENABLED", "false")
-    topic = week_topics(_ws())[0]
-    d = writer.ai_draft(topic)
-    assert not writer.has_placeholder(d.text)
-    assert "1) 부적합 1건" in d.text
-    assert s3.has_basis(d.text)  # 바로 저장해도 근거 검사를 통과한다
 
 
 # ------------------------------------------------------------ AI 초안 (가짜 응답)
@@ -184,14 +127,6 @@ def test_ai_numbers_not_in_source_are_flagged(
     assert any("20" in w for w in d.warnings)
 
 
-def test_ai_numbers_from_facts_are_kept(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
-    topic = week_topics(_ws())[0]  # 사실: "부적합 1건 ..."
-    _fake(monkeypatch, [{**GOOD_AI, "points": ["이번 주 부적합은 1건입니다."]}])
-    d = writer.ai_draft(topic)
-    assert "(확인 필요)" not in d.text.splitlines()[1]
-    assert d.warnings == []
-
-
 def test_ai_bad_format_retries_once_then_rule(
     monkeypatch: pytest.MonkeyPatch, llm_on: None
 ) -> None:
@@ -217,7 +152,7 @@ def test_ai_error_falls_back_to_rule(monkeypatch: pytest.MonkeyPatch, llm_on: No
 
 def test_ai_input_has_no_customer_info(monkeypatch: pytest.MonkeyPatch, llm_on: None) -> None:
     calls = _fake(monkeypatch, [GOOD_AI])
-    for t in week_topics(_ws()):
+    for t in fixed_topics():
         writer.ai_draft(t)
     for user in calls:
         for word in ("C001", "C002", "A사", "B사"):
@@ -230,21 +165,27 @@ def test_ai_input_has_no_customer_info(monkeypatch: pytest.MonkeyPatch, llm_on: 
 def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str, str]) -> None:
     h = auth_headers
     run_id = _run(client, h)
-    res = client.get(f"/api/b2/runs/{run_id}/tips/topics?source=sample", headers=h).json()
-    assert res["week_error"] is None
+    res = client.get(f"/api/b2/runs/{run_id}/tips/topics", headers=h).json()
     fixed_ids = [t.id for t in fixed_topics()]
     assert res["suggested_id"] in fixed_ids  # 고정 주제 먼저 (12/5)
     ids = [t["id"] for t in res["topics"]]
-    assert ids[: len(fixed_ids)] == fixed_ids and "week_unfit_1" in ids  # 이번 주 주제도 남음
+    assert ids == fixed_ids  # '이번 주 자료에서' 주제는 없음 (12/10 KHW)
+    assert not any(i.startswith("week_") for i in ids)
+    assert res["categories"] == ["신고·서류", "검사", "표시·성분", "영업·기타"]
+    assert {t["category"] for t in res["topics"]} == set(res["categories"])
 
     d = client.post(
-        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
-        json={"topic_id": "week_unfit_1"},
+        f"/api/b2/runs/{run_id}/tips/draft",
+        json={"topic_id": "tar_color"},
         headers=h,
     ).json()
     assert d["by_ai"] is False  # 테스트는 LLM_ENABLED=false
 
-    edited = d["text"].replace("참고 부탁드립니다.", "참고 부탁드립니다. (가상 수정)")
+    edited = (
+        d["text"]
+        .replace("(담당자 작성 · 근거 원문을 확인한 뒤 적어 주세요)", "허용 색소를 확인합니다.")
+        .replace("참고 부탁드립니다.", "참고 부탁드립니다. (가상 수정)")
+    )
     assert (
         client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": edited}, headers=h).status_code == 200
     )
@@ -253,7 +194,7 @@ def test_api_topics_draft_save_report(client: TestClient, auth_headers: dict[str
     rep = client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h).json()
     section3 = rep["text"].split("4. 주간 검역 정보 안내")[-1]  # 부적합·검사지시·법령 다음
     assert "(가상 수정)" in section3
-    assert "출처: 수입식품정보마루" in section3
+    assert "식품첨가물의기준및규격" in section3
 
     drafts = client.post(f"/api/b2/runs/{run_id}/drafts?source=sample", headers=h)
     assert drafts.status_code == 200  # 담당자용·고객사별 초안에도 같은 섹션 3
@@ -264,7 +205,7 @@ def test_api_rejects_placeholder(client: TestClient, auth_headers: dict[str, str
     h = auth_headers
     run_id = _run(client, h)
     d = client.post(
-        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
+        f"/api/b2/runs/{run_id}/tips/draft",
         json={"topic_id": "same_vessel"},
         headers=h,
     ).json()
@@ -282,36 +223,15 @@ def test_api_unknown_topic(client: TestClient, auth_headers: dict[str, str]) -> 
     assert res.status_code == 404
 
 
-def test_api_topics_without_b1_gives_fixed_only(
-    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from app.b2_mail.tips import router as tips_router
-
-    def boom(*_: Any) -> Any:
-        raise tips_router.B1Unavailable("b1 결과를 읽지 못했습니다 (가상)")
-
-    monkeypatch.setattr(tips_router, "load_selection", boom)
-    h = auth_headers
-    run_id = _run(client, h)
-    res = client.get(f"/api/b2/runs/{run_id}/tips/topics", headers=h).json()
-    assert res["week_error"]
-    assert [t["kind"] for t in res["topics"]] == ["fixed"] * 10
-    assert res["suggested_id"] in [t["id"] for t in res["topics"]]
-
-
-def test_suggest_fixed_first_then_week() -> None:
-    """12/5: 과거 메일 팁은 모두 일반 지식 → 부적합이 있는 주에도 고정 주제를 돌아가며 추천."""
+def test_suggest_rotates_fixed_topics() -> None:
+    """12/5: 고정 주제를 주 번호 순서로 돌아가며 추천 (12/10: 이번 주 주제는 없음)."""
     from app.b2_mail.tips.router import suggest
 
-    week, fixed = week_topics(_ws()), fixed_topics()
-    assert week  # 이번 주 부적합 주제가 있어도
-    assert suggest(7, week, fixed) == suggest(7, [], fixed)  # 고정 주제를 고른다
-    # 고정 주제 10개를 주 번호 순서로 돌아가며 (11번째 실행은 다시 처음)
+    fixed = base_topics()
     ids = [t.id for t in fixed]
-    assert [suggest(n, week, fixed) for n in range(1, 12)] == [*ids, ids[0]]
-    assert suggest(5, week, fixed) == "plant_quarantine"
-    assert suggest(1, week, []) == "week_unfit_1"  # 고정 주제가 없을 때만 이번 주 주제
-    assert suggest(1, [], []) is None
+    assert [suggest(n, fixed) for n in range(1, 12)] == [*ids, ids[0]]
+    assert suggest(5, fixed) == "plant_quarantine"
+    assert suggest(1, []) is None
 
 
 def test_suggest_same_week_same_topic(client: TestClient, auth_headers: dict[str, str]) -> None:
@@ -320,7 +240,7 @@ def test_suggest_same_week_same_topic(client: TestClient, auth_headers: dict[str
 
     def suggested(ref: str) -> str:
         rid = client.post("/api/core/runs", json={"reference_date": ref}, headers=h).json()["id"]
-        res = client.get(f"/api/b2/runs/{rid}/tips/topics?source=sample", headers=h).json()
+        res = client.get(f"/api/b2/runs/{rid}/tips/topics", headers=h).json()
         return str(res["suggested_id"])
 
     ids = [t.id for t in fixed_topics()]
@@ -348,8 +268,8 @@ def test_prefill_draft_never_calls_ai(
     h = auth_headers
     run_id = _run(client, h)
     d = client.post(
-        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
-        json={"topic_id": "week_unfit_1", "use_ai": False},
+        f"/api/b2/runs/{run_id}/tips/draft",
+        json={"topic_id": "tar_color", "use_ai": False},
         headers=h,
     ).json()
     assert calls == [] and d["by_ai"] is False and d["warnings"] == []
@@ -360,22 +280,21 @@ def test_saved_tip_remembers_topic(client: TestClient, auth_headers: dict[str, s
     h = auth_headers
     run_id = _run(client, h)
     d = client.post(
-        f"/api/b2/runs/{run_id}/tips/draft?source=sample",
-        json={"topic_id": "week_unfit_1", "use_ai": False},
+        f"/api/b2/runs/{run_id}/tips/draft",
+        json={"topic_id": "tar_color", "use_ai": False},
         headers=h,
     ).json()
+    tip = d["text"].replace("(담당자 작성 · 근거 원문을 확인한 뒤 적어 주세요)", "가상 안내 문장")
     put = client.put(
-        f"/api/b2/runs/{run_id}/tip", json={"tip": d["text"], "topic_id": "week_unfit_1"}, headers=h
+        f"/api/b2/runs/{run_id}/tip", json={"tip": tip, "topic_id": "tar_color"}, headers=h
     )
     assert put.status_code == 200, put.text
-    assert put.json()["topic_id"] == "week_unfit_1"
+    assert put.json()["topic_id"] == "tar_color"
     client.post(f"/api/b2/runs/{run_id}/report?source=sample", headers=h)
     got = client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()
-    assert got["topic_id"] == "week_unfit_1" and got["tip"] == d["text"]
+    assert got["topic_id"] == "tar_color" and got["tip"] == tip
 
-    client.put(
-        f"/api/b2/runs/{run_id}/tip", json={"tip": None, "topic_id": "week_unfit_1"}, headers=h
-    )
+    client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": None, "topic_id": "tar_color"}, headers=h)
     assert client.get(f"/api/b2/runs/{run_id}/tip", headers=h).json()["topic_id"] is None
 
 

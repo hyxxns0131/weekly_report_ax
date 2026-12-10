@@ -1,6 +1,6 @@
 // B2-07 오늘의 팁 API (KHW)
 import { apiFetch } from "../client";
-import type { PastText, TipDraft, TipTopics } from "../../types/b2";
+import type { PastTips, TipDraft, TipTopic, TipTopicInput, TipTopics } from "../../types/b2";
 
 export const getTopics = (runId: number) => apiFetch<TipTopics>(`/b2/runs/${runId}/tips/topics`);
 
@@ -25,8 +25,16 @@ export type SummarizeBody = {
 export const summarizeUpload = (runId: number, body: SummarizeBody) =>
   apiFetch<TipDraft>(`/b2/runs/${runId}/tips/summarize`, { method: "POST", body: JSON.stringify(body) });
 
-// [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글 (지금 주 제외, 최신 주 먼저)
-export const getPastTips = (runId: number) => apiFetch<PastText[]>(`/b2/runs/${runId}/tip/past`);
+// [지난 팁 불러오기]: 예전 주에 저장한 팁 글 + 과거 메일 10통의 팁 글 (분야 → 주제 순, 같은 주제는 최신 글 먼저)
+export const getPastTips = (runId: number) => apiFetch<PastTips>(`/b2/runs/${runId}/tip/past`);
+
+// 주제 추가·고치기·지우기 (12/10 KHW). 이 PC(data/b2_tip_topics.json)에 저장된다.
+export const addTipTopic = (body: TipTopicInput) =>
+  apiFetch<TipTopic>(`/b2/tips/topics`, { method: "POST", body: JSON.stringify(body) });
+export const editTipTopic = (id: string, body: TipTopicInput) =>
+  apiFetch<TipTopic>(`/b2/tips/topics/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteTipTopic = (id: string) =>
+  apiFetch<void>(`/b2/tips/topics/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 // topic_id: 보고서에 들어간 팁을 만든 주제 (주제 목록에 '보고서에 들어감' 표시). 직접 쓴 글이면 null
 type SavedTip = { tip: string | null; topic_id: string | null };
