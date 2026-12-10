@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.b1_select import closed
 from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
+from app.b1_select.collect import auto
 from app.b1_select.extract.service import extract_item
 from app.b1_select.match.customers import load_customers, load_error
 from app.b1_select.match.service import clear_item, match_item
@@ -140,4 +141,5 @@ def analyze_endpoint(run_id: int) -> AnalyzeResult:
     if local_db.get_run(run_id) is None:
         raise HTTPException(status_code=404, detail="주간 실행을 찾을 수 없습니다.")
     closed.stop_if_closed(run_id)
+    auto.stop_if_running()  # 자동 수집이 도는 중이면 409 (12-10)
     return analyze(run_id)
