@@ -23,6 +23,7 @@ const TEXT = {
   logout: "로그아웃",
   checking: "로그인 확인 중…",
   today: "오늘",
+  company: "관세법인 에스에이엠씨",
   home: "이번 주 현황",
   range: "수집 범위",
   sendAt: "안내 발송 예정",
@@ -71,7 +72,11 @@ function Sidebar({ pathname, user, onLogout }: { pathname: string; user: string;
   return (
     <nav className="app-nav" style={{ background: color.sidebar }}>
       {/* 12/10 홈 UI(LSY 임시, 사용자 허락): 회사 로고 */}
-      <img className="nav-logo" src="/samc_logo.png" alt={TEXT.title} />
+      <div className="nav-logo" role="img" aria-label={TEXT.title}>
+        <img src="/samc_mark.png" alt="" />
+        {/* 회사 이름은 그림이 아니라 글자로 써서 작게 줄여도 흐리지 않게 */}
+        <span>{TEXT.company}</span>
+      </div>
       {MENU.map((m) => {
         const active = m.group === "home" ? pathname === "/" : activeGroup === m.group;
         const badge = m.group === "home" ? null : badges[m.group];
