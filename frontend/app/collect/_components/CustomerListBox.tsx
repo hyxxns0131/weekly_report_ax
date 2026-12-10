@@ -20,6 +20,8 @@ const TEXT = {
     "매칭에 쓰는 고객사와 키워드입니다. 이름을 누르면 이번 주 그 고객사 소식이 열립니다.",
     "키워드를 고치거나 고객사를 더하면 이번 주 판단에 바로 반영됩니다.",
     "계약 고객사 원본은 구글 드라이브(5분마다 새로 읽음). [수정]해도 원본 파일은 그대로 두고 더한 것·뺀 것만 기록합니다.",
+    "🆕 = 드라이브 원본에 새 키워드가 생긴 고객사 (판단에는 이미 씀, [수정]에서 확인).",
+    "해외 제조사 고치기·삭제는 아래 [해외 제조사 · 삭제]에서 합니다.",
   ],
   add: "+ 추가",
   newTitle: "➕ 새 고객사",
@@ -44,11 +46,12 @@ const TEXT = {
   kind: { contract: "계약", manual: "직접", virtual: "가상" },
   manualNote: "직접 등록한 고객사 · 이 PC와 드라이브 고객사 폴더에 저장",
   driveNote: "원본은 구글 드라이브 · 고쳐도 원본 파일은 그대로 두고 더한 것·뺀 것만 기록",
-  sure: (n: number) => `✔${n}`,
-  maybe: (n: number) => `△${n}`,
+  sure: (n: number) => `관련 ${n}건`,
+  maybe: (n: number) => `검토 필요 ${n}건`,
   none: "─",
-  countTip: "이번 주 ✔ 관련 · △ 검토 필요 건수",
-  full: "전체 표 · 삭제 ›",
+  countTip: "이번 주 이 고객사와 연결된 항목 수 (관련 · 검토 필요)",
+  full: "해외 제조사 · 삭제 ›",
+  newBase: (n: number) => `구글 드라이브 원본에 새 키워드 ${n}개 · [수정]에서 확인`,
   empty: "고객사가 없습니다. [+ 추가]로 넣거나 구글 드라이브 고객사 폴더를 연결해 주세요.",
 };
 
@@ -153,10 +156,10 @@ function AddForm({ customers, onDone, onCancel }: { customers: CustomerSetting[]
 
 function Count({ n }: { n: { sure: number; maybe: number } | undefined }) {
   if (!n || n.sure + n.maybe === 0) return <small style={{ color: color.muted }}>{TEXT.none}</small>;
+  // 둘 다 있으면 두 줄로 (칸이 좁아 이름이 가려지지 않게)
   return (
-    <small title={TEXT.countTip} style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+    <small title={TEXT.countTip} style={{ display: "grid", justifyItems: "end", lineHeight: 1.25, fontWeight: 700, whiteSpace: "nowrap" }}>
       {n.sure > 0 && <span style={{ color: color.success }}>{TEXT.sure(n.sure)}</span>}
-      {n.sure > 0 && n.maybe > 0 && " "}
       {n.maybe > 0 && <span style={{ color: color.warning }}>{TEXT.maybe(n.maybe)}</span>}
     </small>
   );
@@ -217,13 +220,20 @@ export function CustomerListBox({
                 type="button"
                 onClick={() => onPick(c.customer_id)}
                 disabled={!counts}
-                style={{ all: "unset", cursor: counts ? "pointer" : "default", flex: "1 1 auto", minWidth: 0, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                style={{ all: "unset", cursor: counts ? "pointer" : "default", flex: "0 1 auto", minWidth: 0, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
               >
                 {c.display_name}
               </button>
+              {/* 12-10: 종류 배지는 이름 바로 옆, 이번 주 건수는 [수정] 바로 왼쪽 */}
               <Kind c={c} />
+              {c.new_base?.length ? (
+                <small title={TEXT.newBase(c.new_base.length)} style={{ flex: "0 0 auto" }}>
+                  🆕
+                </small>
+              ) : null}
+              <span style={{ flex: 1 }} />
               {counts && <Count n={counts[c.customer_id]} />}
-              <button type="button" onClick={() => setEditId(c.customer_id)} style={{ fontSize: 12, padding: "2px 8px" }}>
+              <button type="button" onClick={() => setEditId(c.customer_id)} style={{ flex: "0 0 auto", fontSize: 12, padding: "2px 8px" }}>
                 {TEXT.edit}
               </button>
             </div>
