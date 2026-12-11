@@ -789,3 +789,55 @@ def test_assign_all_customers_law_goes_to_staff_only_without_ai(
     got = reannounce_pick.assign(1, rows, "2026-12-11")  # LLM_ENABLED=false
     assert [r["law_id"] for r in got.rows] == ["g"]
     assert got.keep == {"가상고시g": []}  # 모든 고객사에 보내지 않는다
+
+
+def test_law_sent_received_reads_team_records_from_earlier_weeks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """팀이 같이 보는 law_sent 기록에서 '예전에 받은 고객사'를 읽는다 (12/11 HS)."""
+    from app.core.storage import law_sent
+
+    rows = [
+        {
+            "week_label": "2026년 11월 4주차",
+            "law_key": "가상고시",
+            "law_id": "x",
+            "customer_id": "C001",
+        },
+        {
+            "week_label": "2026년 12월 2주차",
+            "law_key": "가상고시",
+            "law_id": "x",
+            "customer_id": "C002",
+        },
+        {
+            "week_label": "2026년 12월 1주차",
+            "law_key": "다른고시",
+            "law_id": "y",
+            "customer_id": "C003",
+        },
+        {
+            "week_label": "2026년 10월 1주차",
+            "law_key": "옛이름",
+            "law_id": "law:9",
+            "customer_id": "C004",
+        },
+    ]
+    law_sent.clear_cache()
+    monkeypatch.setattr(law_sent, "read", lambda law_name=None: rows)
+    # 같은 주(12월 2주차) 기록은 빼고 앞 주만, 법령명(공백 무시) 또는 법령 id로 맞춘다
+    assert law_sent.received("가상 고시", "law:9", "2026년 12월 2주차") == {"C001", "C004"}
+    assert law_sent.received("가상 고시", None, "주차 모름") == set()
+    law_sent.clear_cache()
+
+
+def test_sent_before_adds_team_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.b1_select.law import customers as law_customers
+    from app.core.storage import law_sent
+
+    rid = _run("2026-12-10")
+    monkeypatch.setattr(
+        law_sent, "received", lambda name, lid, week: {"C007"} if name == "가상 고시" else set()
+    )
+    law = LawChange(id="law:1", law_name="가상 고시")
+    assert law_customers.sent_before(rid, law) == {"C007"}

@@ -6,9 +6,13 @@
 - 팀원과 공유한다(12-11 HS): publishable 키로도 읽기·넣기·고치기가 된다(지우기는 막힘).
   secret 키가 있으면 그것을, 없으면 publishable 키를 쓴다.
   키가 없거나 실패해도 메일 작업은 막지 않는다.
+- 읽기(12-11 HS "다른 사람도 같은 정보를 공유"): b1 law/customers.sent_before가 received()로
+  "예전에 받은 고객사"에 더한다. PC가 달라도 같은 기록을 본다. 표 전체를 1분 동안 기억해 둔다.
 - 표 정의: supabase/migrations/202612110000_private_law_sent.sql, 202612110100_share_law_sent.sql
 """
 
+import re
+import time
 from datetime import date
 from typing import Any
 
@@ -107,3 +111,47 @@ def read(law_name: str | None = None) -> list[dict[str, Any]]:
     except Exception:  # noqa: BLE001
         return []
     return data
+
+
+_CACHE_SEC = 60.0
+_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+
+def _all_cached() -> list[dict[str, Any]]:
+    """표 전체(작은 표). 법령마다 부르지 않게 1분 기억한다. 실패도 1분 기억(화면이 안 느려지게)."""
+    global _cache
+    now = time.monotonic()
+    if _cache is not None and now - _cache[0] < _CACHE_SEC:
+        return _cache[1]
+    rows = read()
+    _cache = (now, rows)
+    return rows
+
+
+def clear_cache() -> None:
+    global _cache
+    _cache = None
+
+
+_WEEK = re.compile(r"(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})주차")
+
+
+def _week_order(label: str | None) -> tuple[int, int, int] | None:
+    m = _WEEK.search(label or "")
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def received(law_name: str | None, law_id: str | None, before_week: str) -> set[str]:
+    """이 법령을 before_week(보고 주차)보다 앞 주에 받은 고객사 (가명 ID). 기록이 없으면 빈 집합."""
+    key = law_key(law_name)
+    limit = _week_order(before_week)
+    if limit is None or not (key or law_id):
+        return set()
+    out: set[str] = set()
+    for r in _all_cached():
+        if not ((key and r.get("law_key") == key) or (law_id and r.get("law_id") == law_id)):
+            continue
+        w = _week_order(r.get("week_label"))
+        if w is not None and w < limit and r.get("customer_id"):
+            out.add(str(r["customer_id"]))
+    return out
