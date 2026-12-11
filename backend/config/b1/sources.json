@@ -13,6 +13,10 @@
       "api": {
         "env": "IMPFOOD_UNFIT_API / IMPFOOD_UNFIT_API_KEY (비우면 DATA_GO_KR_SERVICE_KEY)",
         "service": "https://apis.data.go.kr/1471000/IprtFoodReclSaleStopPrdtStusService/getIprtFoodReclSaleStopPrdtStusInq",
+        "enabled": false,
+        "_enabled_note": "12-11 KHW 요청: 회수·판매중지 API 끄기(지우지 않음, 시연 속도). true로 바꾸면 다시 받음. 삭제는 SAMC 답(#73) 뒤",
+        "order": "oldest_first",
+        "_order_note": "2015년부터 오래된 순으로 쌓임(12-11 확인). 끝 쪽부터 받아 수집 기간 7일 전 날짜가 나오면 멈춤. API에 날짜 검색 조건 없음",
         "map": {
           "title": "PRDT_NM",
           "date": "RECL_COMND_DT",

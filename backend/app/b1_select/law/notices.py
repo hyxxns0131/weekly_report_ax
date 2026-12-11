@@ -73,7 +73,7 @@ def merge(laws: list[LawChange], notices: list[RawItem]) -> list[LawChange]:
 
 
 def _fits_rule(run_id: int) -> Callable[[LawChange], bool]:
-    """지금 고르는 기준(새 안내 = 공포일, 곧 시행 = 시행일 14일 안, new_in_force.py)에 맞는가.
+    """지금 고르는 기준(이번 주 공포·고시, new_in_force.py)에 맞는가. 12-11: 곧 시행 없앰.
 
     법령을 다시 가져와도 예전 기준으로 저장된 행은 지워지지 않는다(저장소에 지우기가 없고 DB는
     PM 담당). 그래서 읽을 때 거른다 (12-08: 지난 시행일 법령이 재안내 후보로 보이던 문제).
@@ -82,7 +82,7 @@ def _fits_rule(run_id: int) -> Callable[[LawChange], bool]:
     if run is None:
         return lambda c: True
     start, end = date.fromisoformat(run.period_start[:10]), date.fromisoformat(run.period_end[:10])
-    return lambda c: new_in_force.is_new(c, start, end) or new_in_force.is_upcoming(c, start, end)
+    return lambda c: new_in_force.is_new(c, start, end)
 
 
 def live_laws(run_id: int) -> list[LawChange]:

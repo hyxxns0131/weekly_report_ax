@@ -114,3 +114,67 @@ def test_material_words_found_in_notice_text() -> None:
     )
     m = food_type_only.apply_text("law:1", text, container)
     assert m is not None and "불소수지" in m.reason
+
+
+def test_recall_items_marked_domestic_recall(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-11: 회수·판매중지(API) 항목만 제목·제품명 앞에 [국내 회수]. 정보마루 부적합은 그대로."""
+    from app.b1_select.collect.base import rows_to_result
+    from app.b1_select.extract import service as extract
+    from app.b1_select.extract import table_mapper
+
+    row = {
+        "key": "R1",
+        "title": "가상 과자",
+        "posted_at": "2026-11-25",
+        "url": None,
+        "body": "",
+        "fields": {"제품명": "가상 과자", "식품유형": "과자", "부적합 사유": "이물(금속) 혼입"},
+    }
+    start, end = date(2026, 11, 23), date(2026, 11, 29)
+    api = rows_to_result(U.SOURCE_ID, [row], 1, start, end, label="API")
+    monkeypatch.setattr(impfood_site, "get_html", lambda path, params=None: PAGE)
+    monkeypatch.setattr(api_client, "collect", lambda *a, **k: api)
+    cfg = {"mode": "api", "site": {"enabled": True, "class_codes": ["6"]}}
+
+    r = U.collect(1, start, end, cfg)
+
+    by_title = {i.title: i for i in r.items}
+    assert set(by_title) == {"가상 일회용 젖병", "[국내 회수] 가상 과자"}
+    recall = by_title["[국내 회수] 가상 과자"]
+    assert recall.id == api.items[0].id  # id는 그대로
+    assert "제품명: [국내 회수] 가상 과자" in recall.body
+    pairs = {k.strip(): v for k, v in extract.LINE.findall(recall.body)}
+    fields = table_mapper.map_row(pairs)  # 추출 단계가 본문 줄을 칸으로 옮기는 방식
+    assert fields["product_name_ko"] == "[국내 회수] 가상 과자"  # 카드·메일은 제품명을 먼저 씀
+    assert fields["food_type_raw"] == "과자"
+    assert (
+        U.mark_recall(U.mark_recall(api)).items[0].title == "[국내 회수] 가상 과자"
+    )  # 두 번 안 붙음
+    assert U.RECALL_MARK == table_mapper.KEEP_MARK  # 수집·추출이 같은 표시를 쓴다
+
+
+def test_recall_api_off_skips_api_without_manual_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-11 KHW: api.enabled=false면 회수 API를 부르지 않고 '수동 업로드' 안내도 없다."""
+
+    def no_api(*a: object, **k: object) -> CollectResult:
+        raise AssertionError("꺼진 회수 API를 불렀다")
+
+    monkeypatch.setattr(impfood_site, "get_html", lambda path, params=None: PAGE)
+    monkeypatch.setattr(api_client, "collect", no_api)
+    cfg = {
+        "mode": "api",
+        "site": {"enabled": True, "class_codes": ["6"]},
+        "api": {"enabled": False},
+    }
+    r = U.collect(1, date(2026, 11, 23), date(2026, 11, 29), cfg)
+    assert r.status == "ok" and [i.title for i in r.items] == ["가상 일회용 젖병"]
+    assert "수동 업로드" not in r.message and "API" not in r.message
+    assert not api_client.uses_api(U.SOURCE_ID, cfg)  # Supabase(공식 API 자료만)에도 안 올림
+
+
+def test_recall_api_off_in_config() -> None:
+    """시연 속도 때문에 기본은 꺼 둔다 (12-11 KHW)."""
+    from app.b1_select.collect import service
+
+    cfg = next(s for s in service.source_config() if s["id"] == U.SOURCE_ID)
+    assert api_client.api_enabled(cfg) is False

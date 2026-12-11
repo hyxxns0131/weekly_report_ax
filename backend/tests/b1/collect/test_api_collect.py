@@ -290,5 +290,41 @@ def test_datagokr_reads_all_pages_and_skips_rows_without_date(
 
     r = _collect(client, h, _run(client, h))["impfood_unfit"]
     assert pages == ["1", "2", "3"]
-    assert [i["title"] for i in r["items"]] == ["가상 두리안"]
+    assert [i["title"] for i in r["items"]] == ["[국내 회수] 가상 두리안"]  # 회수 표시 (12-11)
     assert "날짜 없음 1건 제외" in r["message"]
+
+
+def test_oldest_first_api_reads_only_last_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-11: 오래된 순 API(회수·판매중지)는 끝 쪽부터 거꾸로 받다가
+    since보다 오래된 날짜가 나온 쪽에서 멈춘다."""
+    from datetime import date, timedelta
+
+    first = date(2026, 1, 1)
+    data = [
+        {"PRDT_NM": f"가상 제품 {n}", "RECL_COMND_DT": (first + timedelta(days=n)).isoformat()}
+        for n in range(250)  # 3쪽 (100·100·50건), 2026-01-01 ~ 2026-09-07
+    ]
+    pages: list[str] = []
+
+    def fake_get(url: str, params: dict[str, str] | None = None) -> Any:
+        p = params or {}
+        size, page = int(p["numOfRows"]), int(p["pageNo"])
+        pages.append(f"{page}/{size}")
+        part = data[(page - 1) * size : page * size]
+        body = {"totalCount": len(data), "items": {"item": part}}
+        return SimpleNamespace(text=json.dumps({"response": {"body": body}}, ensure_ascii=False))
+
+    monkeypatch.setattr(web, "get", fake_get)
+    cfg = api_client.ApiConfig(
+        source_id="x", value="https://example.com/api", key="k", style="datagokr"
+    )
+    mapping = {"title": "PRDT_NM", "date": "RECL_COMND_DT"}
+
+    rows = api_client.fetch_rows(cfg, mapping, since=date(2026, 8, 1))  # 3쪽 안에서 끝남
+    assert pages == ["1/1", "3/100"]  # 전체 건수 1번 + 마지막 쪽 1번
+    assert len(rows) == 50 and rows[-1]["posted_at"] == "2026-09-07"
+
+    pages.clear()
+    rows = api_client.fetch_rows(cfg, mapping, since=date(2026, 6, 1))  # 2쪽까지 거슬러 감
+    assert pages == ["1/1", "3/100", "2/100"]
+    assert len(rows) == 150 and rows[0]["posted_at"] == "2026-04-11"

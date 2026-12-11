@@ -4,8 +4,9 @@
 → Supabase 공개 DB(pub_law_change).
 법제처는 sources.json law_targets 기준으로 고시 이름 검색 + 식약처 고시 넓게 찾기
 + 법령(법률·시행령·시행규칙) 세 가지를 받는다.
-고르는 기준은 new_in_force.py (12-08 공포·고시일 기준): 이번 주 공포된 새 안내 + 시행일이 다가오는
-재안내 후보. 공포가 오래전인 개정은 law/watch.py 기록에서도 꺼낸다.
+고르는 기준은 new_in_force.py (12-08 공포·고시일 기준): 이번 주 공포된 법령만.
+"곧 시행"(시행일이 다가오는 지난 개정)은 12-11에 없앴다. 고른 법령은 law/watch.py에 기록해
+재안내 후보(law/announced.py)가 쓴다.
 
 - sources.json law_api의 mode="demo"면 samples/b1_input/demo/law_api/*.json
   (저장해 둔 응답)만 읽는다.
@@ -27,6 +28,7 @@ from pydantic import BaseModel, Field
 from app.b1_select.law import (
     crosscheck,
     drive_law,
+    drive_upload,
     law_api,
     new_in_force,
     notices,
@@ -95,7 +97,7 @@ def _key(text: str) -> str:
 
 
 def _in_window(row: dict[str, Any], start: date, end: date) -> bool:
-    """새 안내(발령·공포일이 기간 안) 또는 곧 시행(시행일이 다가옴)인 검색 행인가."""
+    """이번 주 법령(발령·공포일이 기간 안)인 검색 행인가."""
     prom = summarize._date(row.get("발령일자") or row.get("공포일자"))
     eff = summarize._date(row.get("시행일자"))
     return new_in_force.keep_dates(prom, eff, start, end)
@@ -153,15 +155,14 @@ def _admrul_by_org(
 
 
 def _laws(cfg: dict[str, Any], lo: date, hi: date, errors: list[str]) -> list[LawChange]:
-    """법령(법률·시행령·시행규칙): 소관부처 + (공포일이 기간 안 | 시행일이 다가옴)으로 받아
+    """법령(법률·시행령·시행규칙): 소관부처 + 공포일이 기간 안으로 받아
     대상 이름이 든 것만. lo~hi는 보고 기간."""
     org = str(cfg.get("org") or "")
     names = [_key(str(n)) for n in cfg.get("law") or [] if str(n).strip()]
     if not (org and names):
         return []
     try:
-        rows = law_api.search_law_promulgated(org, lo, hi)
-        rows += law_api.search_law_in_force(org, lo, new_in_force.upcoming_end(hi))
+        rows = law_api.search_law_promulgated(org, new_in_force.last_deadline(lo), hi)
     except law_api.LawApiError as e:
         errors.append(f"법제처 법령: {e}")
         return []
@@ -229,6 +230,40 @@ def _from_supabase(errors: list[str]) -> list[LawChange]:
         return []
 
 
+def _known_last_week(run_id: int, start: date) -> set[str]:
+    """지난주(마감일 = 이번 수집 시작 전날) 회차에 이미 저장된 법령 id."""
+    deadline = new_in_force.last_deadline(start).isoformat()
+    return {
+        c.id
+        for r in local_db.list_runs()
+        if r.id != run_id and r.period_end[:10] == deadline
+        for c in repo.list_law(r.id)
+    }
+
+
+def only_after_deadline(
+    run_id: int, laws: list[LawChange], start: date, notes: list[str]
+) -> list[LawChange]:
+    """지난 마감일 법령 중 지난주에 이미 받은 것은 뺀다 (출처 수집 only_after_deadline과 같은 규칙).
+    남은 것 = 지난주 마감 뒤에 법제처에 올라온 법령 → 이번 주 새 법령."""
+    deadline = new_in_force.last_deadline(start)
+    known = _known_last_week(run_id, start)
+    kept: list[LawChange] = []
+    late = dropped = 0
+    for c in laws:
+        on_deadline = (c.promulgated_at or c.effective_at) == deadline
+        if on_deadline and c.id in known:
+            dropped += 1
+            continue
+        late += on_deadline
+        kept.append(c)
+    if late:
+        notes.append(f"지난 마감일({deadline:%m/%d}) 마감 뒤 법령 {late}건")
+    if dropped:
+        notes.append(f"지난주에 넣은 법령 {dropped}건 제외")
+    return kept
+
+
 def fetch(run_id: int) -> LawFetchResult:
     run = local_db.get_run(run_id)
     if run is None:
@@ -238,16 +273,16 @@ def fetch(run_id: int) -> LawFetchResult:
     notes: list[str] = []
     cfg = law_source()
     s = get_settings()
-    if cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id):
+    demo = cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id)
+    if demo:
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
         found = {c.id: c for c in _from_law_api(start, end, errors)}
         for c in _from_drive(errors, notes) + _from_supabase(errors):
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end)
-    # 공포가 오래전(검색 범위 밖)이라 못 찾은 개정도 시행일이 다가오면 기록에서 꺼낸다 (12-08)
-    picked += watch.upcoming(start, end, {c.id for c in picked})
-    watch.remember(picked)
+    picked = only_after_deadline(run_id, picked, start, notes)
+    watch.remember(picked)  # 재안내 후보(law/announced.py)가 쓰는 한 번 본 법령 기록
     picked = crosscheck.crosscheck(picked, notices=[])
     # 식약처 공지를 읽었으면 법제처와 이름으로 대조만 한다 (B1-14). 공지는 항목 카드로 (12-09)
     raws = notices.raw_notices(run_id)
@@ -262,6 +297,10 @@ def fetch(run_id: int) -> LawFetchResult:
             c.final_summary = old.final_summary
             c.related_food_types = old.related_food_types
         repo.save_law(run_id, c)
+    if not demo:  # 법제처에서 받은 이번 주 법령을 드라이브 주 폴더 '법령자료'에도 (12-11)
+        note = drive_upload.save(end, [c for c in picked if not notices.is_notice(c)])
+        if note:
+            notes.append(note)
     lo, hi = new_in_force.window(start, end)
     return LawFetchResult(
         window_start=lo,
