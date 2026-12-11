@@ -42,10 +42,14 @@ def remake(
 
 
 @router.post("/{run_id}/to-gmail", response_model=service.GmailOut)
-def to_gmail(run_id: int, user: Annotated[str, Depends(require_login)]) -> service.GmailOut:
+def to_gmail(
+    run_id: int,
+    user: Annotated[str, Depends(require_login)],
+    token: Annotated[str | None, Depends(current_token)],
+) -> service.GmailOut:
     """[Gmail 임시보관함에 넣기]: 경고 없는 초안 승인 + Gmail 초안함 저장. 발송하지 않는다."""
     try:
-        return service.to_gmail(run_id, user)
+        return service.to_gmail(run_id, user, token)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except service.Closed as e:
