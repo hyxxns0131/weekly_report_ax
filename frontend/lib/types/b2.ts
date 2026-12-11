@@ -164,4 +164,8 @@ export interface ReannounceOption {
   source_url: string | null;
   promulgated_at?: string | null; // 고르기 목록에 붙이는 공포·고시일 (12/10)
   effective_at?: string | null; // 시행일
+  // b1 재안내 후보가 붙여 주는 정보 (#165, 12/11). 화면 표시용, 메일에는 안 들어간다
+  when?: string | null; // "곧 시행" · "이미 시행" · "시행일 확인 필요"
+  last_announced?: string | null; // 마지막으로 안내한 주차
+  how?: string | null; // "새 법령" · "재안내" · "과거 메일"
 }

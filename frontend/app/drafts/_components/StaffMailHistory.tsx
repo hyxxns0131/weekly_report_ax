@@ -1,12 +1,22 @@
 "use client";
 // B2-08 지난 담당자용 요약 메일 이력 (KHW, 12/10 SAMC 7번 답 "프로그램 안에서도 이력 확인").
-// 주마다 한 줄: 주차 · 보고 기간 · 마감 · 드라이브 저장(열기). [본문 보기]는 그 주 초안 목록에서 읽어
-// 드라이브가 안 돼도 볼 수 있다. 드라이브 저장은 이번 주 현황의 [이번 주 마감] 때 자동으로 한다.
+// 주마다 한 줄: 주차 · 보고 기간 · 마감 · 드라이브 저장(열기). [본문 보기]는 그 주 초안을 메일 모양(HTML)으로
+// 바꿔 읽어 드라이브가 안 돼도 볼 수 있다. 드라이브 저장은 이번 주 현황의 [이번 주 마감] 때 자동으로 한다.
 import { useState, type SyntheticEvent } from "react";
 import { color } from "../../../components/ui/tokens";
-import { getDrafts } from "../../../lib/api/b2/drafts";
+import { getDraftHtml } from "../../../lib/api/b2/drafts";
 import { getArchiveHistory } from "../../../lib/api/b2/send";
 import type { ArchiveHistoryItem } from "../../../lib/types/b2";
+
+// 메일 모양 (MailEditView·보고서 자동 생성 MailResults와 같게): 앱 표 꾸밈(globals.css의 th 투명·회색 글자)을
+// 되돌리고 머리줄은 메일과 같은 연두색으로 칠한다.
+const HEAD_BG = "#e2efda"; // 서버 send/mail_html.py HEAD_BG와 같은 값
+const CSS = `
+.smh table,.smh thead,.smh tbody,.smh tr,.smh th,.smh td,.smh a{all:revert}
+.smh tbody tr:hover td{all:revert}
+.smh th{background-color:${HEAD_BG} !important}
+.smh th[bgcolor="#ffff00"]{background-color:#ffff00 !important}
+`;
 
 const TEXT = {
   title: "📚 지난 담당자용 요약 메일",
@@ -37,10 +47,10 @@ function Row({ item }: { item: ArchiveHistoryItem }) {
       return;
     }
     setOpen(true);
-    if (body !== null) return;
+    if (body !== null || item.draft_id === null) return;
     try {
-      const d = (await getDrafts(item.run_id)).find((x) => x.id === item.draft_id);
-      setBody(d ? d.final_body ?? d.ai_body : "");
+      // 메일 미리보기·[복사]와 같은 변환(send/mail_html.py): 표·"출처" 링크가 메일 모양으로 보인다
+      setBody((await getDraftHtml(item.draft_id)).html);
     } catch (e) {
       setError(e instanceof Error ? e.message : TEXT.bodyFailed);
     }
@@ -83,9 +93,9 @@ function Row({ item }: { item: ArchiveHistoryItem }) {
           ) : body === null ? (
             <p style={{ color: color.muted, fontSize: 13 }}>{TEXT.loading}</p>
           ) : (
-            <pre style={{ whiteSpace: "pre-wrap", margin: 0, maxHeight: 360, overflow: "auto", padding: 12, background: color.surface, border: `1px solid ${color.border}`, borderRadius: 10, fontSize: 13, fontFamily: "inherit" }}>
-              {body}
-            </pre>
+            // 서버가 글자를 모두 막아(escape) 만든 메일 HTML (MailEditView 미리보기와 같음)
+            <div className="smh" style={{ maxHeight: 360, overflow: "auto", padding: 12, background: color.surface, border: `1px solid ${color.border}`, borderRadius: 10 }}
+              dangerouslySetInnerHTML={{ __html: body }} />
           )}
         </div>
       )}
@@ -109,6 +119,7 @@ export function StaffMailHistory() {
   return (
     <details className="white-card" onToggle={onToggle} style={{ marginTop: 20, padding: "14px 20px" }}>
       <summary style={{ cursor: "pointer", fontWeight: 700 }}>{TEXT.title}</summary>
+      <style>{CSS}</style>
       <p style={{ margin: "8px 0 12px", fontSize: 13, color: color.muted }}>{TEXT.help}</p>
       {error ? (
         <p style={{ color: color.danger }}>{error}</p>

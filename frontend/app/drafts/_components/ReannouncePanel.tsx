@@ -3,8 +3,10 @@
 // - 새 개정이 없는 주: 법령 섹션에 재안내 글만 들어간다.
 // - 새 개정이 있는 주: 개정 목록 아래에 후순위로 붙는다 ("이전에 안내드린 개정 사항도 다시 안내드립니다").
 // - 저장·빼기는 저장만 한다. 보고서는 화면 아래 [보고서 조립]·[보고서 재조립]으로 조립한다 (12/9 KHW).
-// - [재안내할 법령 고르기]: 수집·선별 '이번 주 항목 확인하기'(LSH)의 기간 밖 법령 카드에서 [재안내 허용하기]를 누른 지난 개정을 고르면
-//   과거 메일 모양 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약)이 글상자에 들어간다 (b1 #96).
+// - [재안내할 법령 고르기]: b1 재안내 후보(#165, 12/11) = 예전에 안내한 법령(마감한 주에 나간 법령 + 과거 메일) 중
+//   시행일이 마감일 기준 앞뒤 6개월 안. 순서는 b1이 정한다(곧 시행 가까운 순 → 이미 시행 최근 순).
+//   목록에는 [곧 시행]·[이미 시행]·[시행일 확인 필요]와 마지막 안내 주차·안내 종류(새 법령·재안내·과거 메일)를 붙인다.
+//   고르면 과거 메일 모양 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약)이 글상자에 들어간다.
 //   원문 링크는 # 제목 글자에 걸린다: "# [「법령명」 …](주소)" (12/8 미팅, 따로 "출처:" 줄 없음).
 //   조문 원문은 [원문 보기]로 화면에서만 보고 메일에는 넣지 않는다 (과거 메일에 원문 없음, 12/4 KHW).
 // - 12/10 KHW (SAMC 답 3번 = 새 법령이 있어도 재안내는 막지 않음, 새 법령이 먼저):
@@ -12,7 +14,7 @@
 //   (12/8엔 새 개정이 없는 주만 펼쳐 뒀었다.)
 import { useEffect, useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
-import { color } from "../../../components/ui/tokens";
+import { color, type Tone } from "../../../components/ui/tokens";
 import { getPastReannounce, getReannounce, getReannounceOptions, setReannounce } from "../../../lib/api/b2/report";
 import type { PastText, ReannounceOption } from "../../../lib/types/b2";
 import { pastLabel } from "./pastLabel";
@@ -38,7 +40,10 @@ const TEXT = {
   savedTag: "저장됨",
   draftTag: "반영 전",
   noOptions:
-    "고를 수 있는 법령이 없어요. 수집·선별 → '이번 주 항목 확인하기'에서 보고 기간 밖 법령 카드의 [재안내 허용하기]를 누르면 여기에 나와요. (이번 주 기간 안의 법령은 새 개정으로 이미 메일에 들어가서 재안내 대상이 아니에요.) 직접 써도 됩니다.",
+    "이번 주에 다시 알릴 법령이 없어요. 예전에 안내한 법령(마감한 주에 메일로 나간 법령, 과거 메일) 중 시행일이 마감일 기준 앞뒤 6개월 안인 법령이 여기에 나와요. (이번 주 새로 공포·고시된 법령은 새 개정으로 메일에 들어가서 재안내 대상이 아니에요.) 직접 써도 됩니다.",
+  // 고르기 목록 한 줄에 붙이는 후보 정보 (b1 #165, 12/11)
+  lastAnnounced: (week: string, how: string | null | undefined) =>
+    ` · 마지막 안내 ${week.replace(/^\d+년\s*/, "")}${how ? ` (${how})` : ""}`,
   optionsFailed: "재안내할 법령 목록을 불러오지 못했어요. 직접 써도 됩니다",
   inText: "이 글에 들어간 법령",
   showArticles: "원문 보기",
@@ -47,8 +52,8 @@ const TEXT = {
   articlesNote: "원문은 화면에서만 보여요. 메일에는 들어가지 않아요.",
   aiUsed: "AI 요약 · 확인 필요",
   aiUsedTitle: "담당자가 확인한 요지가 없어 AI 발췌를 넣었어요. 원문과 맞춰 본 뒤 \"# 요약\"을 고쳐 주세요.",
-  stale: "재안내 허용 목록에 없는 법령 글이 남아 있어요. 허용이 취소됐는지 확인하고, 뺄 법령은 [이 법령 글 빼기]를 눌러 주세요.",
-  staleBadge: (n: number) => `허용 취소된 법령 ${n}건`,
+  stale: "이번 주 재안내 후보에 없는 법령 글이 남아 있어요. 시행일 앞뒤 6개월이 지났거나 시행일이 바뀌었는지 확인하고, 뺄 법령은 [이 법령 글 빼기]를 눌러 주세요.",
+  staleBadge: (n: number) => `후보에 없는 법령 ${n}건`,
   staleNote: "메일 초안을 이미 만들었다면, 빼고 난 뒤 초안을 다시 만들거나 초안에서도 직접 지워 주세요.",
   dropOne: "이 법령 글 빼기",
   dropped: "그 법령 글을 빼고 저장했어요 · 아래 [보고서 조립](또는 [보고서 재조립])을 눌러야 미리보기·메일에 들어가요.",
@@ -222,7 +227,8 @@ export function ReannouncePanel({
           <option value="" disabled>{TEXT.pick}</option>
           {options.map((o) => (
             <option key={o.law_id} value={o.law_id} disabled={inText.includes(o)}>
-              {label(o)}{inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
+              {o.when ? `[${o.when}] ` : ""}{label(o)}{lastLabel(o)}
+              {inText.includes(o) ? ` ${isSaved(o) ? TEXT.pickedSaved : TEXT.pickedDraft}` : ""}
             </option>
           ))}
         </select>
@@ -252,7 +258,9 @@ export function ReannouncePanel({
           <div style={{ color: color.muted, marginBottom: 4 }}>{TEXT.inText}</div>
           {inText.map((o) => (
             <div key={o.law_id} style={{ marginBottom: 4 }}>
-              {label(o)}{" "}
+              {o.when && <><Badge tone={whenTone(o.when)}>{o.when}</Badge>{" "}</>}
+              {label(o)}
+              {lastLabel(o) && <span style={{ color: color.muted }}>{lastLabel(o)}</span>}{" "}
               {isSaved(o) ? <Badge tone="success">{TEXT.savedTag}</Badge> : <Badge tone="warning">{TEXT.draftTag}</Badge>}{" "}
               {o.ai_used && <span title={TEXT.aiUsedTitle}><Badge tone="warning">{TEXT.aiUsed}</Badge></span>}{" "}
               <button type="button" disabled={!o.articles}
@@ -337,3 +345,14 @@ const dates = (o: ReannounceOption): string => TEXT.dates(md(o.promulgated_at), 
 
 /** b1 이름 끝의 "(시행 …)"은 빼고 공포·고시일·시행일을 함께 붙인다 (같은 날짜가 두 번 보이지 않게). */
 const label = (o: ReannounceOption): string => o.title.replace(/\s*\(시행 [^)]*\)\s*$/, "") + dates(o);
+
+/** " · 마지막 안내 11월 4주차 (과거 메일)". b1이 안내 기록을 주지 않으면 빈 글자. */
+const lastLabel = (o: ReannounceOption): string =>
+  o.last_announced ? TEXT.lastAnnounced(o.last_announced, o.how) : "";
+
+/** 시행 상태 배지 색: 곧 시행은 눈에 띄게, 시행일을 모르면 확인 필요 색, 이미 시행은 흐리게. */
+function whenTone(when: string): Tone {
+  if (when === "곧 시행") return "info";
+  if (when === "이미 시행") return "muted";
+  return "warning";
+}
