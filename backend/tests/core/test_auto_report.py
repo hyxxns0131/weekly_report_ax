@@ -160,8 +160,32 @@ def test_assign_without_ai_keeps_b1_recipients(monkeypatch: pytest.MonkeyPatch) 
     _fake_customers_for_reannounce(monkeypatch, {"g": ["C001", "C002"], "n": []}, {})
     got = reannounce_pick.assign(1, rows, "2026-12-11")  # LLM_ENABLED=false
     assert not got.by_ai
-    assert got.keep == {"가상고시g": ["C001", "C002"]}
-    assert [r["law_id"] for r in got.rows] == ["g"]  # 아무도 안 받는 법령은 담당자용에서도 뺀다
+    assert got.keep == {"가상고시g": ["C001", "C002"], "가상고시n": []}
+    # b1이 받는 고객사를 못 정한 법령은 담당자용 요약에만 넣는다 (b1 3단계)
+    assert [r["law_id"] for r in got.rows] == ["g", "n"]
+
+
+def test_assign_keeps_reannounce_when_ai_drops_everything(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """새 개정이 없으면 재안내는 꼭 한다 (12/11 HS): 아무도 안 받으면 후보 전부를 담당자용에."""
+    rows = [_cand("g", SOON, "2026-12-31"), _cand("s", DONE, "2026-11-09")]
+    _fake_customers_for_reannounce(monkeypatch, {"g": ["C001"], "s": ["C002"]}, {})
+    monkeypatch.setattr(reannounce_pick.llm, "call_json", lambda *a, **k: {"picks": []})
+    got = reannounce_pick.assign(1, rows, "2026-12-11")
+    assert [r["law_id"] for r in got.rows] == ["g", "s"]
+    assert got.keep == {"가상고시g": [], "가상고시s": []}  # 고객사 메일에는 넣지 않는다
+
+
+def test_assign_drops_law_ai_removed_from_every_customer(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_cand("g", SOON, "2026-12-31"), _cand("s", DONE, "2026-11-09")]
+    _fake_customers_for_reannounce(monkeypatch, {"g": ["C001"], "s": ["C001"]}, {})
+    monkeypatch.setattr(
+        reannounce_pick.llm, "call_json", lambda *a, **k: {"picks": [{"law_id": "g"}]}
+    )
+    got = reannounce_pick.assign(1, rows, "2026-12-11")
+    assert [r["law_id"] for r in got.rows] == ["g"]
+    assert got.keep == {"가상고시g": ["C001"]}
 
 
 def test_narrow_only_when_text_is_ours() -> None:
@@ -719,3 +743,41 @@ def test_mail_only_skips_collect(monkeypatch: pytest.MonkeyPatch) -> None:
     service.run_steps(job, "tok", NOW, mail_only=True)
     assert job.state == "done" and calls == ["report", "drafts"]
     assert next(s for s in job.steps if s.id == "collect").state == "skipped"
+
+
+def _two_customers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.b1_select.match import customers as match_customers
+
+    cs = [
+        match_customers.Customer(customer_id=c, display_name=n)
+        for c, n in (("C001", "A사"), ("C002", "B사"))
+    ]
+    monkeypatch.setattr(match_customers, "load_customers", lambda: cs)
+
+
+def test_assign_ai_picks_from_all_customers_when_b1_has_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """b1이 받는 고객사를 못 정하면 전체 고객사를 후보로 AI가 화주 키워드로 고른다 (12/11 HS)."""
+    rows = [_cand("g", SOON, "2026-12-31")]
+    _fake_customers_for_reannounce(monkeypatch, {"g": []}, {})
+    _two_customers(monkeypatch)
+
+    def fake(system: str, user: str, version: str, **_: Any) -> dict[str, Any]:
+        return {"picks": [{"law_id": "g"}]} if "C002" in user else {"picks": []}
+
+    monkeypatch.setattr(reannounce_pick.llm, "call_json", fake)
+    got = reannounce_pick.assign(1, rows, "2026-12-11")
+    assert got.by_ai
+    assert got.keep == {"가상고시g": ["C002"]}
+
+
+def test_assign_all_customers_law_goes_to_staff_only_without_ai(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_cand("g", SOON, "2026-12-31")]
+    _fake_customers_for_reannounce(monkeypatch, {"g": []}, {})
+    _two_customers(monkeypatch)
+    got = reannounce_pick.assign(1, rows, "2026-12-11")  # LLM_ENABLED=false
+    assert [r["law_id"] for r in got.rows] == ["g"]
+    assert got.keep == {"가상고시g": []}  # 모든 고객사에 보내지 않는다

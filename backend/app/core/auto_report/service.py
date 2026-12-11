@@ -357,12 +357,7 @@ def make_reannounce(run_id: int, today: str) -> tuple[str, bool | None]:
     if got is None or not got.rows:
         report_service.set_reannounce(run_id, None)
         _save_auto(run_id, None, {})
-        why = (
-            "다시 안내할 법령 후보가 없어요"
-            if not rows
-            else f"후보 {len(rows)}건이 있지만 받을 고객사가 없어요 (받은 곳·관련 고객사 없음)"
-        )
-        return why, None
+        return "다시 안내할 법령 후보가 없어요", None
     text = "\n\n".join(reannounce_texts(run_id, got.rows)) or None
     report_service.set_reannounce(run_id, text)
     _save_auto(run_id, text, got.keep)
@@ -387,7 +382,10 @@ class ReannounceRow(BaseModel):
     effective_at: str | None = None
     when: str  # 곧 시행 · 이미 시행
     last_announced: str  # 마지막으로 안내한 주차
-    customers: list[str]  # AI가 이 법령을 넣은 고객사(가명 ID). 비면 이번 주 재안내에서 빠짐
+    customers: list[str]  # AI가 이 법령을 넣은 고객사(가명 ID)
+    included: (
+        bool  # 재안내 글(담당자용 요약)에 들어감. 고객사가 비어도 담당자용 요약에는 들어갈 수 있다
+    )
 
 
 class ReannounceView(BaseModel):
@@ -426,6 +424,7 @@ def reannounce_view(run_id: int) -> ReannounceView:
             customers=list(keep.get(reannounce_pick.law_key(r.get("law_name")), []))
             if ours
             else [],
+            included=ours and reannounce_pick.law_key(r.get("law_name")) in keep,
         )
         for r in reannounce_pick.candidates(run_id)
     ]

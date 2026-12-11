@@ -432,7 +432,8 @@ export interface ReannounceRow {
   effective_at: string | null;
   when: ReannounceWhen;
   last_announced: string;
-  customers: string[]; // AI가 이 법령을 넣은 고객사(가명 ID). 비면 이번 주 재안내에서 빠짐
+  customers: string[]; // AI가 이 법령을 넣은 고객사(가명 ID)
+  included: boolean; // 재안내 글(담당자용 요약)에 들어감. 고객사가 비어도 들어갈 수 있다
 }
 export interface ReannounceView {
   run_id: number;
