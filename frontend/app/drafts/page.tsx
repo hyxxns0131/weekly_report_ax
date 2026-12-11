@@ -2,6 +2,8 @@
 // 보고서·메일 (B2-01~05·07·08, KHW). DESIGN.md 8장. 자동 발송 없음: 초안 → 승인 → 발송.
 // 단계 바(KHS)의 ?step=report|draft에 따라 그 단계 것만 보여 준다. ?step=이 없으면 서버 상태로 정한다(12/11, StepBody).
 // ?step=draft&draft={id}로 오면 ②에서 그 메일을 골라 둔다(현황 할 일·보고서 자동 생성 탭 [메일 내용 고치기]).
+// 12/11 HS: 보고서 자동 생성 탭과 같은 회차·같은 저장 칸을 쓴다. 메일을 만든 뒤 자료가 바뀌면(freshness)
+// 서버 문구와 [메일 다시 만들기](= 보고서 재조립 → 메일 초안 만들기)를 보여 준다. 저절로 다시 만들지 않는다.
 //   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 메일 확인·승인 (초안 만들기·고치기·메일 모양·승인·복사·보관·이력)
 // 12/8 KHW: 예전 ③ send(승인·복사)는 화면이 ②와 거의 같아 ②로 합쳤다. 예전 주소 ?step=send는 ②로 연다.
 
@@ -15,10 +17,10 @@ import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
-import { getRunStatus } from "../../lib/api/core";
+import { getMailFreshness, getRunStatus } from "../../lib/api/core";
 import { buildReport, getReportReady, getSectionCounts, getSectionOrder } from "../../lib/api/b2/report";
 import type { ReportOut, SectionId } from "../../lib/types/b2";
-import type { MailDraft, Run } from "../../lib/types/core";
+import type { Freshness, MailDraft, Run } from "../../lib/types/core";
 import { DraftEditor } from "./_components/DraftEditor";
 import { DraftList, draftName } from "./_components/DraftList";
 import { HistoryPanel } from "./_components/HistoryPanel";
@@ -51,6 +53,9 @@ const TEXT = {
   blockedHint: "자료 선별에서 모두 정한 뒤 [다시 확인]을 누르면 버튼이 다시 열려요.",
   // ?step= 없이 열었을 때 서버 상태로 시작 단계를 정하는 동안 (12/11 HS)
   pickingStep: "이번 주 진행 상황을 확인하는 중…",
+  // 메일을 만든 뒤 자료가 바뀌었을 때 (12/11 HS, GET /core/auto-report/{run}/freshness). 문구 본문은 서버 message
+  remake: "↻ 메일 다시 만들기",
+  remakeNote: "[보고서 재조립] 뒤 [메일 초안 만들기]를 차례로 해요. 저절로 다시 만들지 않아요. 내용이 바뀐 메일은 본문이 새 초안으로 바뀌고, 전에 고친 본문은 [수정 이력]에 남아요.",
 };
 
 /** 자료 선별에 '검토 필요'가 남아 [보고서 조립]·[메일 초안 만들기]를 잠갔을 때 띄우는 안내 */
@@ -144,10 +149,27 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     getSectionOrder(run.id).then((r) => setDropped(r.dropped ?? [])).catch(() => setDropped([]));
   }, [run.id, step, countsTick]);
 
+  // 메일을 만든 뒤 자료가 바뀌었는지 (12/11 HS): 화면을 열 때·저장할 때·조립·메일 만들기 뒤마다 다시 읽는다.
+  // 보고서 자동 생성 탭과 같은 판단(서버 지문 비교). 못 읽으면 null(안내를 띄우지 않음, 조립·만들기는 막지 않는다).
+  const [fresh, setFresh] = useState<Freshness | null>(null);
+  const [freshTick, setFreshTick] = useState(0);
+  const recheckFresh = () => setFreshTick((n) => n + 1);
+  useEffect(() => {
+    let alive = true;
+    getMailFreshness(run.id)
+      .then((f) => { if (alive) setFresh(f); })
+      .catch(() => { if (alive) setFresh(null); });
+    return () => {
+      alive = false;
+    };
+  }, [run.id, freshTick]);
+  const mailStale = fresh?.stale === true;
+
   // 세 칸 중 하나를 저장했다: 보고서는 다시 조립하지 않고 '바뀐 내용 있음'만 표시한다 (12/9 KHW: 몰래 반영되면 헷갈림)
   function changed() {
     setStale(true);
     setCountsTick((n) => n + 1);
+    recheckFresh();
   }
 
   // 409(검토 필요 남음)면 오류 칸 대신 잠금 안내로 보여 준다. 아니면 오류 문구를 돌려준다.
@@ -160,6 +182,7 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
   }
 
   const load = useCallback(async () => {
+    setFreshTick((n) => n + 1); // 본문 저장·승인·되돌리기 뒤에도 다시 읽는다
     try {
       const d = await getDrafts(run.id);
       setDrafts(d);
@@ -224,12 +247,41 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     setBlocked(null);
     setBuilt(true);
     setStale(false);
+    recheckFresh();
   });
 
   // [메일 초안 만들기] 전: 저장 안 한 수정이 있으면 강하게 경고 (다시 만들면 본문이 새 초안으로 바뀔 수 있음)
   function confirmRegen(): boolean {
     return !dirty || window.confirm(TEXT.unsavedRegen);
   }
+
+  // [메일 초안 만들기]·[메일 다시 만들기] (12/11 HS): 보고서를 다시 조립한 뒤 그 내용으로 메일을 만든다.
+  // 버튼을 눌러야만 한다(저절로 다시 만들지 않음). 다 만든 뒤 freshness를 다시 읽어 안내를 지운다.
+  const remakeMail = () => {
+    if (!confirmRegen()) return;
+    void act(async () => {
+      setReport(await buildReport(run.id));
+      setBlocked(null);
+      setBuilt(true);
+      setStale(false);
+      const d = await makeDrafts(run.id);
+      setDrafts(d);
+      setSelected(d[0]?.id ?? null);
+      recheckFresh();
+    });
+  };
+
+  // 메일을 만든 뒤 자료가 바뀜: 서버 문구 + [메일 다시 만들기] (①·② 어느 단계에서도 보이게)
+  const remakeBox = mailStale && fresh ? (
+    <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 0 12px",
+      padding: "10px 14px", borderRadius: 10, border: `1px solid ${color.warning}`, background: "#fff7ed" }}>
+      <span style={{ color: color.warning, fontWeight: 600, fontSize: 13 }}>⚠ {fresh.message}</span>
+      <button type="button" className="primary" disabled={busy || blocked !== null} onClick={remakeMail}>
+        {TEXT.remake}
+      </button>
+      <span style={{ color: color.muted, fontSize: 12 }}>{TEXT.remakeNote}</span>
+    </div>
+  ) : null;
 
   const names = { ...savedNames, ...(report?.customer_names ?? {}) };
   const counts = { draft: 0, approved: 0, sent: 0 };
@@ -247,15 +299,7 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
     <>
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
         {step === "draft" && (
-          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => confirmRegen() && act(async () => {
-            setReport(await buildReport(run.id));
-            setBlocked(null);
-            setBuilt(true);
-            setStale(false);
-            const d = await makeDrafts(run.id);
-            setDrafts(d);
-            setSelected(d[0]?.id ?? null);
-          })}>{TEXT.drafts}</button>
+          <button type="button" className="primary" disabled={busy || blocked !== null} onClick={remakeMail}>{TEXT.drafts}</button>
         )}
         <span style={{ marginLeft: "auto", color: color.muted }}>
           상태: 초안 {counts.draft} · 승인 {counts.approved} · 발송 {counts.sent}
@@ -278,12 +322,14 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
             <button type="button" className="primary" disabled={busy || blocked !== null} onClick={() => void assemble()}>
               {built || report ? TEXT.rebuild : TEXT.report}
             </button>
-            {stale && (built || report) ? (
+            {/* 메일까지 만든 뒤 자료가 바뀌었으면 '바뀐 내용 있음' 자리에 서버 문구 + [메일 다시 만들기] (12/11 HS) */}
+            {mailStale ? null : stale && (built || report) ? (
               <span style={{ color: color.warning, fontWeight: 600, fontSize: 13 }}>{TEXT.stale}</span>
             ) : (
               <span style={{ color: color.muted, fontSize: 13 }}>{TEXT.buildHint}</span>
             )}
           </div>
+          {remakeBox}
           {report && stale && <p style={{ margin: "0 0 6px", color: color.warning, fontSize: 13 }}>{TEXT.stalePreview}</p>}
           {report ? <ReportPreview report={report} run={run} /> : <p style={{ color: color.muted }}>{TEXT.reportHint}</p>}
           <NextLink href="/drafts/?step=draft" label={TEXT.nextDraft} />
@@ -292,6 +338,7 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
 
       {step === "draft" && (
         <>
+          {remakeBox}
           <p style={{ color: color.muted, marginTop: 0 }}>{TEXT.draftHint}</p>
           {drafts.length === 0 ? (
             <EmptyState message={TEXT.empty} />
