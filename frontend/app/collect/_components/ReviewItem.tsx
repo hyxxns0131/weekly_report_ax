@@ -149,7 +149,9 @@ export function ReviewItem({
   const title = e?.product_name_ko ?? e?.product_name_en ?? row.raw.title;
   const toneOf: Record<Label, string> = { relevant: color.success, review_needed: color.warning, irrelevant: color.border };
   const linked = new Set(matches.map((m) => m.customer_id));
-  const addable = customers.filter((c) => !linked.has(c.customer_id));
+  // 12-12 KHW: 제외(무관)한 고객사도 다시 고를 수 있게 둔다(고르면 [✔ 관련으로]와 같다)
+  const offIds = new Set(matches.filter((m) => stateOf(m) === "off").map((m) => m.customer_id));
+  const addable = customers.filter((c) => !linked.has(c.customer_id) || offIds.has(c.customer_id));
   // [고객사 전체] (12-07): 모든 고객사에 알릴 공지용. 이미 '✔ 관련'인 고객사를 뺀 전부를 '관련'으로 확정한다.
   // 아직 없는 고객사 + 제외해 둔 고객사 + '△ 검토 필요' 고객사(검토 필요는 고객사 메일에서 빠지므로, #110 리뷰).
   // 실제 고객사가 있으면 [가상](시연용) 고객사는 넣지 않는다.
