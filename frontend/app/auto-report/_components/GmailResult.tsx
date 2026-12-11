@@ -27,6 +27,7 @@ export function GmailResult({ out }: { out: AutoGmailOut }) {
           </li>
         ))}
       </ul>
+      {out.law_log && <div style={{ marginTop: 6, color: "#5b6b82", fontSize: 12 }}>{out.law_log}</div>}
     </div>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 // 어떤 자료를 불러왔는지: 출처별 수집 현황(자료 선별 탭 출처 표와 같은 값) + 가져온 원문 목록.
 // 12/10 HS: 최신 원문·메모 칸은 빼고, 가져온 자료 목록은 접어 둔다(눌러서 펼침) → 칸이 짧아진다.
+// 12/11 HS: 진행 단계(steps)는 왼쪽, 출처별 수집 현황은 오른쪽에 나란히. 좁은 화면에서는 위아래로.
 // b1 API를 읽기만 한다 (값을 바꾸지 않는다).
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
 import { getItems, getSourceStatus } from "../../../lib/api/b1/collect";
@@ -30,7 +31,7 @@ const hm = (s: string | null) => (s ? `${md(s)} ${s.slice(11, 16)}` : "");
 const th = { textAlign: "left", padding: "6px 8px", fontSize: 12, color: color.muted, borderBottom: `1px solid ${color.border}` } as const;
 const td = { padding: "4px 8px", fontSize: 13, borderBottom: `1px solid ${color.border}`, verticalAlign: "top" } as const;
 
-export function SourcePanel({ runId, reload }: { runId: number; reload: number }) {
+export function SourcePanel({ runId, reload, steps }: { runId: number; reload: number; steps?: ReactNode }) {
   const [sources, setSources] = useState<SourceStatus[]>([]);
   const [items, setItems] = useState<ItemRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -53,7 +54,10 @@ export function SourcePanel({ runId, reload }: { runId: number; reload: number }
   if (err) return <p style={{ color: color.danger, fontSize: 13 }}>불러온 자료를 읽지 못했어요: {err}</p>;
   return (
     <div style={{ marginTop: 12 }}>
-      <h3 style={{ fontSize: 15, margin: "0 0 6px" }}>출처별 수집 현황</h3>
+      <div style={{ display: "flex", gap: 24, alignItems: "flex-start", flexWrap: "wrap" }}>
+      {steps && <div style={{ flex: "1 1 360px", minWidth: 0 }}>{steps}</div>}
+      <div style={{ flex: "1 1 420px", minWidth: 0 }}>
+      <h3 style={{ fontSize: 15, margin: "14px 0 6px" }}>출처별 수집 현황</h3>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr>
@@ -74,6 +78,8 @@ export function SourcePanel({ runId, reload }: { runId: number; reload: number }
           ))}
         </tbody>
       </table>
+      </div>
+      </div>
 
       <details style={{ marginTop: 10 }}>
         <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 15 }}>

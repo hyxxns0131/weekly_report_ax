@@ -208,4 +208,8 @@ def polish(run_id: int, token: str | None, source_mode: str = "api") -> PolishRe
     if not use_ai:
         parts.append("AI가 꺼져 있어 '확인 필요' 줄은 채우지 못함")
     res.message = " · ".join(parts)
+    # 이 메일을 만든 자료의 지문을 남긴다 → 자료가 바뀌면 화면이 "다시 만들기"를 띄운다 (12/11)
+    from app.core.auto_report import freshness
+
+    freshness.remember(run_id, ws)
     return res
