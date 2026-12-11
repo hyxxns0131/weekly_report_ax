@@ -241,6 +241,22 @@ def only_after_deadline(
     return kept
 
 
+def _log(
+    run_id: int, demo: bool, from_api: list[LawChange], picked: list[LawChange], errors: list[str]
+) -> None:
+    """법제처 결과를 다른 출처처럼 수집 기록(collect_log)에 남긴다 (12-12 KHW).
+
+    화면 출처 줄에 '법제처 법령·고시 개정 ✔ 수집 / ✖ 수집 실패'로 보이고, 새로고침·탭 이동
+    뒤에도 실패 경고가 남는다(전에는 응답에만 있어 화면을 다시 열면 사라졌다).
+    다시 받아 성공하면 바뀐다. 법제처에서 한 건도 못 받고 오류가 있으면 실패(등록 IP·OC 문제 등),
+    일부 본문만 실패면 수집으로 본다.
+    """
+    count = len([c for c in picked if not notices.is_notice(c)])
+    failed = not demo and bool(errors) and not from_api
+    message = " · ".join(errors) if errors else f"법령 {count}건"
+    repo.save_collect_log(run_id, "law_api", "failed" if failed else "ok", count, message)
+
+
 def fetch(run_id: int) -> LawFetchResult:
     run = local_db.get_run(run_id)
     if run is None:
@@ -251,10 +267,12 @@ def fetch(run_id: int) -> LawFetchResult:
     cfg = law_source()
     s = get_settings()
     demo = cfg.get("mode") == "demo" or not s.law_api_oc
+    from_api: list[LawChange] = []
     if demo:
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
-        found = {c.id: c for c in _from_law_api(start, end, errors)}
+        from_api = _from_law_api(start, end, errors)
+        found = {c.id: c for c in from_api}
         for c in _from_supabase(errors):
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end)
@@ -278,6 +296,7 @@ def fetch(run_id: int) -> LawFetchResult:
         note = drive_upload.save(end, [c for c in picked if not notices.is_notice(c)])
         if note:
             notes.append(note)
+    _log(run_id, demo, from_api, picked, errors)
     lo, hi = new_in_force.window(start, end)
     return LawFetchResult(
         window_start=lo,

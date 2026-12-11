@@ -57,10 +57,11 @@ const TEXT = {
   aiNote: "AI 결과 · 담당자 확인 전",
   notRun: "아직 실행 전",
   failedSources: "수집 실패 → 맨 아래 [자료 올리기]로 넣어 주세요",
+  // 법제처는 자료 올리기로 대신할 수 없다: 등록한 인터넷(공인 IP)에서 다시 받아야 한다 (12-12 KHW)
+  failedLaw: "법제처 수집 실패 → 등록 IP·OC를 확인한 뒤 [다시 수집·분석]을 눌러 주세요",
   details: "담당자용 도구 (자료 올리기)",
   analyzing: "분석하는 중…",
   analyzed: (t: number, r: number, v: number, i: number) => `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}`,
-  lawSource: "법제처",
   custTitle: "👥 고객사별 이번 주 소식",
   reviewTitle: "📝 이번 주 항목",
   needRun: "위 [▶ 자동 수집·분석]을 누르면 이번 주 항목이 여기에 나와요.",
@@ -143,12 +144,10 @@ async function runAll(
   const law = await fetchLaw(run.id);
   // 결과 읽기
   onProgress({ step: 3, pct: SPAN.read[0], note: "", failed: failedCount + law.errors.length });
-  const failed = [
-    ...collected
-      .filter((c) => c.status === "failed")
-      .map((c) => `${names.get(c.source) ?? c.source}(${c.message})`),
-    ...law.errors.map((e) => `${TEXT.lawSource}(${e})`),
-  ];
+  // 법제처 실패는 여기 넣지 않는다: 서버가 출처 상태(law_api 줄)에 남기고 RunBar가 따로 안내한다 (12-12)
+  const failed = collected
+    .filter((c) => c.status === "failed")
+    .map((c) => `${names.get(c.source) ?? c.source}(${c.message})`);
   return { run, data: await readResults(run, failed) };
 }
 
@@ -172,7 +171,9 @@ async function readResults(run: Run, failed: string[]): Promise<OneClickData> {
 async function loadSaved(run: Run): Promise<OneClickData | null> {
   const data = await readResults(run, []);
   if (data.items.length === 0 && data.laws.length === 0) return null;
-  const failed = data.sources.filter((s) => s.status === "failed").map((s) => `${s.name}(${s.message})`);
+  const failed = data.sources
+    .filter((s) => s.status === "failed" && s.source !== "law_api") // 법제처는 RunBar가 따로 안내
+    .map((s) => `${s.name}(${s.message})`);
   return { ...data, failed };
 }
 
@@ -199,6 +200,8 @@ function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; o
   const done = view.kind === "ok";
   const failed = done ? view.data.failed : [];
   const sources = done ? view.data.sources : [];
+  const lawFailed = sources.find((s) => s.source === "law_api" && s.status === "failed");
+  const failedCount = failed.length + (lawFailed ? 1 : 0);
   return (
     <section
       style={{
@@ -214,12 +217,12 @@ function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; o
         <strong>🔎 {run ? run.week_label : TEXT.notRun}</strong>
         {/* 표기는 월~금(서버 shown_*), 실제 수집은 지난 마감 다음 날~마감일 (core/period.py) */}
         {run && <small style={{ color: color.muted }}>{TEXT.period(run)}</small>}
-        <HelpTip lines={TEXT.selectHelp} />
-        <small style={{ marginLeft: "auto", fontWeight: 700, color: failed.length ? color.warning : progress ? color.primary : color.success }}>
+        <HelpTip lines={TEXT.selectHelp} width={400} />
+        <small style={{ marginLeft: "auto", fontWeight: 700, color: failedCount ? color.warning : progress ? color.primary : color.success }}>
           {progress
             ? `${Math.round(progress.pct)}% · ${TEXT.stepNow[progress.step]}${progress.note}`
             : done
-              ? TEXT.doneLine(failed.length)
+              ? TEXT.doneLine(failedCount)
               : ""}
           {progress && progress.failed > 0 && <span style={{ color: color.warning }}> · {TEXT.failedSoFar(progress.failed)}</span>}
         </small>
@@ -246,6 +249,11 @@ function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; o
       {failed.length > 0 && (
         <small style={{ color: color.warning }}>
           ⚠ {TEXT.failedSources}: {failed.join(", ")}
+        </small>
+      )}
+      {lawFailed && (
+        <small style={{ color: color.warning }}>
+          ⚠ {TEXT.failedLaw} ({lawFailed.message})
         </small>
       )}
       {showSources && <SourceStatus rows={sources} compact />}

@@ -16,6 +16,9 @@ const TEXT = {
   heading: "자료 선별·고객사 매칭",
   review: (n: number) => `검토 필요 ${n}건`,
   reviewNone: "검토 필요 없음",
+  // 12/12 KHW: 수집 실패(법제처 포함)가 있으면 배지로 알린다. 실패로 0건인 칸이 '이번 주 없음'처럼 보이지 않게
+  failed: (n: number) => `수집 실패 ${n}곳`,
+  failedHint: "어느 출처가 왜 실패했는지 자료 선별 화면 위쪽 경고에서 볼 수 있어요",
   unit: { item: "건", customer: "곳" },
   lawLabel: "법령 개정",
   reannounce: (n: number) => `재안내 후보 ${n}건`,
@@ -88,9 +91,27 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
             {TEXT.heading} ›
           </Link>
         </h2>
+        {counts.collect_failed > 0 && (
+          <Link
+            href="/collect/"
+            title={TEXT.failedHint}
+            style={{
+              marginLeft: "auto",
+              fontSize: 15,
+              fontWeight: 700,
+              padding: "5px 12px",
+              borderRadius: 8,
+              color: color.danger,
+              background: "#fdecec",
+              textDecoration: "none",
+            }}
+          >
+            ✖ {TEXT.failed(counts.collect_failed)}
+          </Link>
+        )}
         <span
           style={{
-            marginLeft: "auto",
+            marginLeft: counts.collect_failed > 0 ? 0 : "auto",
             fontSize: 15,
             fontWeight: 700,
             padding: "5px 12px",
