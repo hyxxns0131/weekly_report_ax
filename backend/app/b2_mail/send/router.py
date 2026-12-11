@@ -8,9 +8,9 @@ from pydantic import BaseModel
 from app.b2_mail.draft.customer import is_dropped
 from app.b2_mail.draft.service import mail_config
 from app.b2_mail.send import approve, archive, gmail_draft, manual_sent, send
-from app.core.auth.deps import require_login
+from app.core.auth.deps import current_token, require_login
 from app.core.config import get_settings
-from app.core.schema import MailDraft, MailStatus
+from app.core.schema import MailDraft, MailKind, MailStatus
 from app.core.storage import repo
 
 router = APIRouter()
@@ -44,7 +44,7 @@ def send_info() -> SendInfo:
 
 
 @router.post("/drafts/{draft_id}/gmail-draft", response_model=MailDraft)
-def to_gmail(draft_id: int) -> MailDraft:
+def to_gmail(draft_id: int, token: Annotated[str | None, Depends(current_token)]) -> MailDraft:
     d = _draft(draft_id)
     if is_dropped(d):
         raise HTTPException(
@@ -57,7 +57,8 @@ def to_gmail(draft_id: int) -> MailDraft:
             status_code=409, detail="먼저 [승인]해 주세요. 승인한 초안만 Gmail 초안함에 저장합니다."
         )
     try:
-        gid = gmail_draft.save_to_gmail(d)
+        names = gmail_draft.customer_names(token) if d.kind == MailKind.customer else None
+        gid = gmail_draft.save_to_gmail(d, names=names)
     except gmail_draft.GmailLocked as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except gmail_draft.GmailNotReady as e:
@@ -80,13 +81,17 @@ def approve_draft(
 
 
 @router.post("/drafts/{draft_id}/send", response_model=MailDraft)
-def send_draft(draft_id: int, user: Annotated[str, Depends(require_login)]) -> MailDraft:
+def send_draft(
+    draft_id: int,
+    user: Annotated[str, Depends(require_login)],
+    token: Annotated[str | None, Depends(current_token)],
+) -> MailDraft:
     """Gmail로 보낸다 (화면 버튼은 12/3에 뺌).
 
     드라이브 저장은 주차 마감 때 담당자용 요약만 따로 한다 (12/10).
     """
     try:
-        send.send(_draft(draft_id))
+        send.send(_draft(draft_id), token)
     except send.SendRejected as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
     return _draft(draft_id)

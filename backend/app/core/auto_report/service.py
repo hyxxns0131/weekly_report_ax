@@ -347,7 +347,7 @@ def reannounce_texts(run_id: int, laws: list[LawChange]) -> list[str]:
     return out
 
 
-def to_gmail(run_id: int, user: str) -> GmailOut:
+def to_gmail(run_id: int, user: str, token: str | None = None) -> GmailOut:
     """초안을 승인하고 Gmail 초안함에 넣는다. 발송하지 않는다.
 
     12/10 HS: 자동 탭은 사람 확인 없이 임시보관함까지 가야 한다 → '확인 필요'·원문에 없는 숫자 같은
@@ -358,7 +358,7 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
     from app.b2_mail.draft.checks import OTHER_CUSTOMER
     from app.b2_mail.draft.customer import is_dropped
     from app.b2_mail.send import approve, gmail_draft
-    from app.core.schema import MailStatus
+    from app.core.schema import MailKind, MailStatus
     from app.core.storage import repo
 
     run = local_db.get_run(run_id)
@@ -367,6 +367,7 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
     if run.closed_at:
         raise Closed("마감한 주차예요")
     items: list[GmailResult] = []
+    names: dict[str, str] | None = None  # 고객사 메일 제목에 붙일 화주 이름 (한 번만 읽음)
     for d in repo.list_drafts(run_id):
         if is_dropped(d):
             continue  # 이번 주 안내 대상에서 빠진 고객사 초안은 목록에도 안 보인다
@@ -381,7 +382,9 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
                 if d.status == MailStatus.draft:
                     approve.approve(d, user, acknowledge_warnings=True)
                     d = repo.get_draft(d.id) or d
-                gid = gmail_draft.save_to_gmail(d)
+                if d.kind == MailKind.customer and names is None:
+                    names = gmail_draft.customer_names(token)
+                gid = gmail_draft.save_to_gmail(d, names=names)
                 repo.update_draft(d.id, gmail_draft_id=gid)
                 r.result = "saved"
                 r.message = (

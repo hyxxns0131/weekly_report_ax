@@ -234,13 +234,20 @@ def test_to_gmail_approves_clean_and_skips_warned(monkeypatch: pytest.MonkeyPatc
     clean = _draft(rid, "C001", [])
     warned = _draft(rid, "C002", [f"{OTHER_CUSTOMER}: B사"])
     saved: list[int] = []
-    monkeypatch.setattr(
-        gmail_draft, "save_to_gmail", lambda d, **_: saved.append(d.id) or f"g{d.id}"
-    )
+    got_names: list[dict[str, str] | None] = []
+
+    def fake_save(d: Any, **kw: Any) -> str:
+        saved.append(d.id)
+        got_names.append(kw.get("names"))
+        return f"g{d.id}"
+
+    monkeypatch.setattr(gmail_draft, "customer_names", lambda token: {"C001": "A사", "C002": "B사"})
+    monkeypatch.setattr(gmail_draft, "save_to_gmail", fake_save)
     monkeypatch.setattr(gmail_draft, "send_gmail_draft", lambda *_: pytest.fail("발송하지 않는다"))
     out = service.to_gmail(rid, "담당자1")
     assert (out.saved, out.skipped, out.failed) == (1, 1, 0)
     assert saved == [clean.id]
+    assert got_names == [{"C001": "A사", "C002": "B사"}]  # 제목에 화주 이름을 붙이게 넘긴다
     got = repo.get_draft(clean.id)
     assert got is not None and got.status == MailStatus.approved
     assert got.approved_by == "담당자1" and got.gmail_draft_id == f"g{clean.id}"
