@@ -1,3 +1,4 @@
+// 12/11 HS 시안: 칸마다 위에 색 띠(0이면 회색)와 어디서 온 숫자인지(출처) 작은 글자.
 // 12/10 홈 UI(LSY 임시): 2×2 숫자 칸 + 제목 옆 '검토 필요 N건' 배지. 메일 숫자는 오늘 할 일 카드로 옮김.
 // 이번 주 한눈에 (C-06, 12/6 KHW): 진행 단계만으로는 이번 주에 무엇이 있는지 안 보여서 숫자 칸을 둔다.
 // 숫자는 현황 API(counts)에서만 읽는다. 누르면 그 내용을 보는 화면으로 간다.
@@ -18,6 +19,7 @@ const TEXT = {
   unit: { item: "건", customer: "곳" },
   lawLabel: "법령 개정",
   reannounce: (n: number) => `재안내 후보 ${n}건`,
+  src: { unfit: "정보마루", inspection: "정보마루", laws: "법제처·식약처", customers: "매칭 결과" },
 };
 
 interface Tile {
@@ -26,6 +28,7 @@ interface Tile {
   value: number;
   unit: string;
   href: string;
+  src: string;
   sub?: string;
 }
 
@@ -45,8 +48,8 @@ function tiles(c: RunCounts, laws: LawTally | null): Tile[] {
   // 서버가 옛 응답(새 숫자 칸 없음)을 주면 0으로 본다
   const n = (v: number | undefined) => v ?? 0;
   return [
-    { key: "unfit", label: "부적합", value: n(c.unfit), unit: TEXT.unit.item, href: "/collect/" },
-    { key: "inspection", label: "통관단계 검사지시", value: n(c.inspection), unit: TEXT.unit.item, href: "/collect/" },
+    { key: "unfit", label: "부적합", value: n(c.unfit), unit: TEXT.unit.item, href: "/collect/", src: TEXT.src.unfit },
+    { key: "inspection", label: "통관단계 검사지시", value: n(c.inspection), unit: TEXT.unit.item, href: "/collect/", src: TEXT.src.inspection },
     {
       // 12/8 KHW: 기간 밖(지난 개정)까지 세면 자료 선별의 '이번 주 0건'과 어긋나 나눠 보인다.
       // 재안내 허용 수는 자료 선별 법령 묶음에서 본다 (여기는 후보 수만)
@@ -55,9 +58,10 @@ function tiles(c: RunCounts, laws: LawTally | null): Tile[] {
       value: laws ? laws.inside : n(c.laws_in ?? c.laws),
       unit: TEXT.unit.item,
       href: "/collect/",
+      src: TEXT.src.laws,
       sub: TEXT.reannounce(laws ? laws.out : n(c.laws_out)),
     },
-    { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/collect/" },
+    { key: "customers", label: "관련 고객사", value: n(c.customers), unit: TEXT.unit.customer, href: "/collect/", src: TEXT.src.customers },
   ];
 }
 
@@ -77,8 +81,8 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
     };
   }, [run]);
   return (
-    <section className="white-card" aria-label={TEXT.title} style={{ flex: "1 1 380px", display: "flex", flexDirection: "column", padding: "24px 30px", minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+    <section aria-label={TEXT.title} className="white-card home-cell" style={{ display: "flex", flexDirection: "column", padding: "16px 20px", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
           <Link href="/collect/" style={{ color: color.text, textDecoration: "none" }}>
             {TEXT.heading} ›
@@ -101,15 +105,14 @@ export function WeekSummary({ counts, run }: { counts: RunCounts; run: Run }) {
       <ul style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "minmax(52px, 1fr)", gap: 10, listStyle: "none", margin: 0, padding: 0 }}>
         {tiles(counts, laws).map((t) => (
           <li key={t.key} style={{ display: "flex" }}>
-            <Link
-              href={t.href}
-              className="tile"
-              style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 6, flex: 1, boxSizing: "border-box", padding: "10px 22px", borderRadius: 12, background: "#e6f1fc", border: "1px solid #d3e5f8", color: "#2c4a6e", fontWeight: 600, textDecoration: "none" }}
-            >
-              <span style={{ fontSize: "clamp(15px, 2.2vh, 19px)" }}>{t.label}</span>
-              <span style={{ fontSize: "clamp(26px, 5vh, 46px)", lineHeight: 1, fontWeight: 800, color: t.value ? "#0a4179" : "#a3adba" }}>
+            <Link href={t.href} className={`tile stat-tile stat-${t.key}${t.value ? "" : " zero"}`}>
+              <span className="stat-head">
+                <span style={{ fontSize: "clamp(14px, 2vh, 17px)" }}>{t.label}</span>
+                <span className="stat-src">{t.src}</span>
+              </span>
+              <span className="stat-num" style={{ fontSize: "clamp(24px, 4vh, 36px)", lineHeight: 1, fontWeight: 800 }}>
                 {t.value}
-                <span style={{ fontSize: "clamp(14px, 2.2vh, 20px)", fontWeight: 600, marginLeft: 2 }}>{t.unit}</span>
+                <span style={{ fontSize: "clamp(13px, 2vh, 17px)", fontWeight: 600, marginLeft: 3 }}>{t.unit}</span>
               </span>
               {t.sub && <span className="tile-sub" style={{ display: "block", fontSize: 12, color: color.muted }}>{t.sub}</span>}
             </Link>
