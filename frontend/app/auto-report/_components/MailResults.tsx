@@ -71,16 +71,20 @@ function dropped(d: MailDraft): boolean {
   return d.warnings.some((w) => w.startsWith(DROPPED));
 }
 
+export type SelectedMail = { label: string; body: string };
+
 export function MailResults({
   runId,
   reload,
   job,
   onCount,
+  onSelect,
 }: {
   runId: number;
   reload: number;
   job: AutoJob | null;
   onCount: (n: number) => void;
+  onSelect?: (mail: SelectedMail | null) => void; // 위 섹션 칸 1~4를 고른 메일 기준으로 (12/11 HS)
 }) {
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
@@ -107,6 +111,17 @@ export function MailResults({
       .then((r) => setHtml(r.html))
       .catch(() => setHtml(""));
   }, [sel, reload]);
+
+  const picked = drafts.find((d) => d.id === sel) ?? null;
+  const pickedLabel = picked
+    ? picked.kind === "staff_summary"
+      ? "담당자용 주간 요약"
+      : `${names[picked.customer_id ?? ""] ?? picked.customer_id ?? "고객사"} 안내 메일`
+    : "";
+  const pickedBody = picked ? (picked.final_body ?? picked.ai_body ?? "") : "";
+  useEffect(() => {
+    onSelect?.(picked ? { label: pickedLabel, body: pickedBody } : null);
+  }, [onSelect, picked?.id, pickedLabel, pickedBody]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (drafts.length === 0) {
     return <p style={{ color: color.muted }}>아직 만든 메일이 없어요. 위의 [메일 한 번에 만들기]를 눌러 주세요.</p>;
