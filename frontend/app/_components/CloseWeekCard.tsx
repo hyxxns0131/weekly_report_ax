@@ -4,6 +4,7 @@
 // 다음 주는 마감과 상관없이 날짜로 열린다(core/period.py). 마감 안 한 주도 목록에 "마감 전"으로 남는다.
 // 체크리스트 = 그 주에 보낼 메일 하나씩(담당자용 + 안내 대상 고객사). 메일 프로그램에서 예약한 뒤 체크한다.
 // 승인은 보내기 전 단계라 따로 줄을 두지 않고, 승인 전 메일은 체크 칸을 잠근다(승인 없이 나간 메일이 없게, AGENTS.md 0-7).
+// 12/11 HS 시안: 홈 4칸 중 왼쪽 아래. 메일 줄마다 봉투 그림, 상태는 도장처럼.
 // 12/10 SAMC 7번 답: 마감하면 곧바로 그 주 담당자용 요약 메일 1통을 드라이브 주 폴더에 저장한다(B2-08).
 //   저장이 실패해도 마감은 그대로이고, 마감된 칸에 실패 이유와 [다시 저장]이 보인다.
 import Link from "next/link";
@@ -23,7 +24,8 @@ const TEXT = {
   staff: "담당자용 요약 메일",
   customer: (name: string) => `${name} 안내 메일`,
   sent: "예약함",
-  approved: "승인됨 · 예약하면 체크",
+  approved: "승인됨",
+  approvedHelp: "승인됨 · 메일 프로그램에서 예약하면 체크해요",
   notApproved: "승인 전",
   goApprove: "승인하러 가기",
   empty: "아직 만든 메일 초안이 없어요.",
@@ -138,7 +140,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
 
   if (run.closed_at) {
     return (
-      <section className="white-card" style={{ marginBottom: 20, padding: "18px 24px" }}>
+      <section className="white-card home-cell close-card" style={{ padding: "16px 22px" }}>
         <h2 style={{ margin: "0 0 6px", fontSize: 18 }}>✔ {TEXT.closedTitle}</h2>
         <p style={{ margin: "0 0 12px", color: color.muted }}>{TEXT.closedBy(run.closed_by ?? "", run.closed_at)}</p>
         {drive && (
@@ -182,9 +184,9 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
 
   const due = isMailDue(run);
   return (
-    <section className="white-card" style={{ marginBottom: 20, padding: "18px 24px" }}>
-      <h2 style={{ margin: "0 0 6px", fontSize: 18 }}>{TEXT.title}</h2>
-      <p style={{ margin: "0 0 14px", color: due ? color.warning : color.muted }}>
+    <section className="white-card home-cell close-card" style={{ padding: "16px 22px" }}>
+      <h2 style={{ margin: "0 0 4px", fontSize: 17 }}>{TEXT.title}</h2>
+      <p style={{ margin: "0 0 10px", fontSize: 13, color: due ? color.warning : color.muted }}>
         {due ? TEXT.due(md(addDays(run.shown_end, 0))) : TEXT.desc}
       </p>
       {error && <ErrorState message={error} />}
@@ -194,7 +196,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
         </p>
       )}
       {check && check.mails.length > 0 && (
-        <ul style={{ listStyle: "none", margin: "0 0 16px", padding: 0, display: "grid", gap: 8 }}>
+        <ul style={{ listStyle: "none", margin: "0 0 14px", padding: 0, display: "grid", gap: 6 }}>
           {check.mails.map((m) => {
             const locked = m.status === "draft";
             return (
@@ -204,9 +206,10 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
-                  padding: "10px 14px",
+                  padding: "6px 14px",
                   borderRadius: 12,
-                  background: color.frame,
+                  background: "#f8fafd",
+                  border: `1px solid ${color.border}`,
                 }}
               >
                 <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: locked ? "default" : "pointer", flex: 1 }}>
@@ -217,22 +220,25 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
                     onChange={() => toggle(m)}
                     style={{ width: 18, height: 18 }}
                   />
+                  <span className="mail-env" aria-hidden />
                   <span style={{ fontWeight: 600, color: locked ? color.muted : color.text }}>{mailName(m, names)}</span>
                 </label>
                 {m.sent ? (
-                  <span style={{ fontSize: 13, color: color.success }}>✔ {TEXT.sent}</span>
+                  <span className="mail-stamp sent">✔ {TEXT.sent}</span>
                 ) : locked ? (
                   <span style={{ fontSize: 13, color: color.muted }}>
                     {TEXT.notApproved} · <Link href={`/drafts/?step=draft&draft=${m.draft_id}`}>{TEXT.goApprove}</Link>
                   </span>
                 ) : (
-                  <span style={{ fontSize: 13, color: color.muted }}>{TEXT.approved}</span>
+                  <span className="mail-stamp ok" title={TEXT.approvedHelp}>{TEXT.approved}</span>
                 )}
               </li>
             );
           })}
         </ul>
       )}
+      <div style={{ marginTop: "auto" }} />
+      <div>
       <button
         type="button"
         className="primary"
@@ -254,6 +260,7 @@ export function CloseWeekCard({ run, names }: { run: Run; names: Record<string, 
       {check && !check.ready && check.mails.length > 0 && (
         <span style={{ marginLeft: 12, fontSize: 13, color: color.muted }}>{check.note}</span>
       )}
+      </div>
     </section>
   );
 }

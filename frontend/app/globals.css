@@ -218,3 +218,103 @@ pre { font-family: inherit; line-height: 1.7; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
 a.button-link { display: inline-block; font-size: 14px; font-weight: 700; color: #fff; background: var(--primary); border: 1px solid var(--primary); border-radius: 10px; padding: 7px 16px; text-decoration: none; box-shadow: 0 4px 12px rgba(38, 114, 222, 0.25); }
 a.button-link:hover { background: var(--primary-dark); }
+
+/* ── 12/11 HS 시안: 이번 주 현황 한 화면 4칸 + 편지·우표 테마 ───────────────────────── */
+/* 홈 남색 띠: 오른쪽에 점 격자·선 지구본·항로(HomeBandFx). 팝업이 잘리지 않게 overflow는 두고 그림만 띠 안에 둔다 */
+.home-band { position: relative; background: radial-gradient(120% 140% at 85% 40%, #1a5fae 0%, #0a4179 55%, #08325f 100%); }
+.home-band::after { content: ""; position: absolute; left: 24px; right: 24px; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, #7fc1ff 60%, transparent); pointer-events: none; }
+.home-band .band-fx { position: absolute; top: 0; right: 110px; width: 70%; height: 100%; pointer-events: none; }
+.home-band .band-meta { position: relative; padding-top: 10px; }
+.home-band { padding-bottom: 18px; }
+.home-band h1 { margin-top: 6px; font-size: 30px; }
+
+/* 사이드바: 로고 아래 항공우편 줄무늬, 메뉴는 우편 경로처럼 점과 점선으로 잇는다 */
+.app-nav .nav-air { height: 6px; margin: -14px 4px 20px; border-radius: 3px; background: repeating-linear-gradient(135deg, #2672de 0 10px, #fff 10px 15px, #7fb6f2 15px 25px, #fff 25px 30px); }
+.app-nav > a { position: relative; margin-left: 20px; }
+.app-nav > a::before { content: ""; position: absolute; left: -17px; top: 50%; width: 10px; height: 10px; margin-top: -7px; border-radius: 50%; background: #fff; border: 2px solid #b9d3f3; }
+.app-nav > a.active::before { background: var(--primary); border-color: var(--primary); }
+.app-nav > a::after { content: ""; position: absolute; left: -11px; top: calc(50% + 7px); height: calc(100% - 8px); border-left: 2px dashed #cfe0f5; }
+.app-nav > a:has(+ .nav-bottom)::after { display: none; }
+
+/* 4칸: 위 줄은 내용만큼, 아래 줄은 화면 끝까지 */
+.home-grid { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+.home-cell { min-width: 0; }
+.close-card { display: flex; flex-direction: column; }
+@media (max-width: 1100px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* 오늘 할 일 = 편지 봉투 앞면 */
+.airmail { padding: 4px; border-radius: 20px; box-shadow: var(--shadow); background: repeating-linear-gradient(135deg, #2672de 0 14px, #fff 14px 22px, #7fb6f2 22px 36px, #fff 36px 44px); }
+.airmail .letter { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 14px 22px 18px; border-radius: 16px; background: #fff; }
+.airmail .letter-dline { margin-bottom: 4px; padding-bottom: 0; }
+.airmail .letter { position: relative; min-height: 172px; }
+.airmail .letter-dline { padding-right: 210px; }
+.airmail .letter-row { flex: 1; display: flex; gap: 16px; align-items: flex-end; }
+.airmail .letter-body { flex: 1; min-width: 0; padding-top: 10px; }
+.airmail .letter-title { margin: 4px 0 10px; font-size: 30px; letter-spacing: -0.02em; }
+.airmail .letter-kicker { margin: 0; font-size: 15px; font-weight: 700; color: var(--muted); }
+.airmail .letter-help { margin: 0; font-size: 16px; color: var(--muted); }
+.airmail .letter-chip { font-size: 17px; font-weight: 700; padding: 7px 16px; border-radius: 999px; }
+.airmail a.letter-btn { font-size: 18px; padding: 12px 26px; border-radius: 12px; }
+.airmail .letter-to { margin: 0; max-width: 560px; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 16px; color: #3d4b5e; }
+.airmail .letter-to span { margin-right: 12px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.airmail .letter-side { display: flex; align-items: flex-end; }
+.airmail .letter-post { position: absolute; top: 10px; right: 16px; width: 196px; height: 142px; }
+.airmail .stamp-edge { position: absolute; right: 4px; top: 0; padding: 6px; background: radial-gradient(circle, transparent 3.2px, #fff 3.8px) -5px -5px / 10px 10px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); transform: rotate(3deg); }
+.airmail .stamp { box-sizing: border-box; width: 110px; height: 122px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 1.5px solid var(--primary); background: var(--primary-soft); }
+.airmail .stamp img { width: 90px; height: auto; }
+.airmail .stamp span { width: 100%; padding-top: 5px; border-top: 1px solid #9fc3ee; text-align: center; font-size: 10px; font-weight: 700; color: var(--primary-dark); white-space: nowrap; }
+.airmail .postmark { position: absolute; left: 0; top: 30px; z-index: 1; width: 90px; height: 90px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; border: 2.5px solid rgba(38, 114, 222, 0.7); color: rgba(38, 114, 222, 0.85); font-size: 10px; font-weight: 700; transform: rotate(-14deg); background: rgba(255, 255, 255, 0.35); }
+.airmail .postmark b { margin: 3px 0; padding: 2px 4px; font-size: 12.5px; border-top: 1.5px solid rgba(38, 114, 222, 0.55); border-bottom: 1.5px solid rgba(38, 114, 222, 0.55); }
+
+/* 자료 선별 숫자 칸: 위 색 띠 + 출처 */
+.stat-tile { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1; box-sizing: border-box; padding: 8px 16px; border-radius: 12px; background: #f8fafd; border: 1px solid var(--border); border-top: 4px solid var(--primary); color: #2c4a6e; font-weight: 600; text-decoration: none; }
+.stat-tile:hover { background: #f1f6fd; }
+.stat-tile.stat-customers { border-top-color: var(--rail); }
+.stat-tile.zero { border-top-color: #c3ccd8; }
+.stat-tile .stat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.stat-tile .stat-src { font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.stat-tile .stat-num { color: var(--text); }
+.stat-tile.zero .stat-num { color: #a3adba; }
+
+/* 예약한 메일 체크: 봉투 그림 + 도장 같은 상태 */
+.mail-env { position: relative; flex-shrink: 0; width: 28px; height: 20px; box-sizing: border-box; border: 1.5px solid var(--primary); border-radius: 3px; overflow: hidden; background: #fff; }
+.mail-env::before { content: ""; position: absolute; left: 0; top: 0; border-left: 12.5px solid transparent; border-right: 12.5px solid transparent; border-top: 9px solid #cfe2fa; }
+.mail-stamp { font-size: 12px; font-weight: 800; padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 4px; transform: rotate(-3deg); white-space: nowrap; }
+.mail-stamp.ok { color: #188038; }
+.mail-stamp.sent { color: var(--primary); }
+
+@media (max-height: 780px) {
+  .airmail .letter-title { font-size: 24px; }
+  .airmail .letter-post { width: 160px; height: 112px; }
+  .airmail .letter { min-height: 140px; }
+  .airmail .letter-dline { padding-right: 170px; }
+  .airmail .stamp { width: 90px; height: 100px; }
+  .airmail .stamp img { width: 72px; }
+  .airmail .postmark { width: 76px; height: 76px; top: 22px; }
+}
+
+/* 마감일·공휴일 바꾸기 팝업 (12/11 HS): 카드 안에서 펼치지 않고 화면 가운데에 */
+.dl-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(15, 30, 55, 0.45); }
+.dl-dialog { box-sizing: border-box; width: min(560px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 22px 26px; border-radius: 18px; background: #fff; box-shadow: 0 18px 48px rgba(10, 40, 90, 0.28); font-size: 14px; color: var(--text); text-align: left; }
+
+/* 홈 띠 움직임 (12/11 HS): 점은 계속 반짝이고, 빛 줄기가 바깥에서 가운데로 흘러 들어오고, 가운데는 퍼지는 고리. 계속 반복 */
+.band-fx .fx-route { animation: fx-flow 1.6s linear infinite; }
+.band-fx .fx-beam { stroke-dasharray: 14 86; stroke-dashoffset: 100; opacity: 0; animation: fx-beam 3.2s ease-in infinite; }
+.band-fx .fx-beam.b2 { animation-delay: 0.8s; }
+.band-fx .fx-beam.b3 { animation-delay: 1.6s; }
+.band-fx .fx-beam.b4 { animation-delay: 2.4s; }
+.band-fx .fx-glow, .band-fx .fx-dot { transform-box: fill-box; transform-origin: center; animation: fx-twinkle 2.4s ease-in-out infinite; }
+.band-fx .d2 { animation-delay: 0.6s; }
+.band-fx .d3 { animation-delay: 1.2s; }
+.band-fx .d4 { animation-delay: 1.8s; }
+.band-fx .fx-glow.hub { animation-duration: 1.6s; }
+.band-fx .fx-ring { transform-box: fill-box; transform-origin: center; animation: fx-ring 3.2s ease-out infinite; }
+.band-fx .fx-ring.r2 { animation-delay: 1.6s; }
+@keyframes fx-flow { to { stroke-dashoffset: -8; } }
+@keyframes fx-beam { 0% { stroke-dashoffset: 100; opacity: 0; } 10% { opacity: 1; } 85% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes fx-twinkle { 0%, 100% { opacity: 0.45; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.35); } }
+@keyframes fx-ring { 0% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(4.5); } }
+@media (prefers-reduced-motion: reduce) {
+  .band-fx * { animation: none !important; }
+  .band-fx .fx-beam { opacity: 0; }
+}

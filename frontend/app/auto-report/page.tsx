@@ -12,7 +12,7 @@ import { ApiError } from "../../lib/api/client";
 import { autoReportToGmail, getAutoReport, getMailFreshness, remakeAutoMail, runAutoReport } from "../../lib/api/core";
 import type { AutoGmailOut, AutoStatus, Freshness } from "../../lib/types/core";
 import { GmailResult } from "./_components/GmailResult";
-import { MailResults } from "./_components/MailResults";
+import { MailResults, type SelectedMail } from "./_components/MailResults";
 import { ReannouncePanel } from "./_components/ReannouncePanel";
 import { SectionPanel } from "./_components/SectionPanel";
 import { SourcePanel } from "./_components/SourcePanel";
@@ -58,6 +58,7 @@ export default function AutoReportPage() {
   const [mailCount, setMailCount] = useState(0);
   const [reload, setReload] = useState(0);
   const [fresh, setFresh] = useState<Freshness | null>(null);
+  const [mailSel, setMailSel] = useState<SelectedMail | null>(null); // 섹션 칸 1~4를 고른 메일 기준으로
   const [freshTick, setFreshTick] = useState(0); // 재안내를 다시 고르면 freshness를 다시 읽는다
   const timer = useRef<number | null>(null);
 
@@ -245,12 +246,13 @@ export default function AutoReportPage() {
 
       {runId !== null && (
         <section style={card}>
-          <SectionPanel runId={runId} reload={reload} />
+          <SectionPanel runId={runId} reload={reload} mail={mailSel} />
           <MailResults
             runId={runId}
             reload={reload}
             job={job ?? null}
             onCount={setMailCount}
+            onSelect={setMailSel}
           />
           <ReannouncePanel runId={runId} reload={reload} locked={locked} onChanged={() => setFreshTick((n) => n + 1)} />
         </section>

@@ -86,6 +86,8 @@ function Sidebar({ pathname, user, onLogout, onCollapse }: { pathname: string; u
         {/* 회사 이름은 그림이 아니라 글자로 써서 작게 줄여도 흐리지 않게 */}
         <span>{TEXT.company}</span>
       </div>
+      {/* 12/11 HS 시안: 로고 아래 항공우편 줄무늬 (꾸밈) */}
+      <div className="nav-air" aria-hidden />
       {MENU.map((m) => {
         const active =
           m.group === "home"
@@ -210,6 +212,70 @@ function HomeBandMeta() {
   );
 }
 
+/** 홈 남색 띠 오른쪽 꾸밈 (12/11 HS 시안): 점 격자 + 선 지구본 + 세계에서 한 곳으로 모이는 항로. 글자를 가리지 않게 오른쪽에만 */
+function HomeBandFx() {
+  return (
+    <svg className="band-fx" viewBox="0 0 1300 150" preserveAspectRatio="xMaxYMid slice" aria-hidden>
+      <defs>
+        <linearGradient id="bandFade" x1="0" x2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset=".55" stopColor="#fff" stopOpacity=".10" />
+          <stop offset="1" stopColor="#fff" stopOpacity=".22" />
+        </linearGradient>
+        <radialGradient id="bandGlow">
+          <stop offset="0" stopColor="#9fd0ff" stopOpacity=".9" />
+          <stop offset="1" stopColor="#9fd0ff" stopOpacity="0" />
+        </radialGradient>
+        <pattern id="bandDots" width="12" height="12" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="1.1" fill="#fff" />
+        </pattern>
+        <filter id="bandBlur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="1.2" />
+        </filter>
+        <mask id="bandMask">
+          <rect width="1300" height="150" fill="url(#bandFade)" />
+        </mask>
+      </defs>
+      <rect width="1300" height="150" fill="url(#bandDots)" mask="url(#bandMask)" />
+      <g fill="none" stroke="#bfe0ff" strokeOpacity=".28" strokeWidth="1">
+        <ellipse cx="1120" cy="75" rx="150" ry="150" />
+        <ellipse cx="1120" cy="75" rx="95" ry="150" />
+        <ellipse cx="1120" cy="75" rx="40" ry="150" />
+        <path d="M970 30 H1270 M970 75 H1270 M970 120 H1270" />
+      </g>
+      {/* 항로 4개는 모두 바깥 → 가운데(한국 쪽 빛나는 점)로 그린다. 그 위로 빛 줄기가 계속 흘러 들어온다 (12/11 HS) */}
+      <g fill="none" stroke="#7fc1ff" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="2 6">
+        <path className="fx-route" d="M640 120 Q 840 -10 1060 62" strokeOpacity=".75" />
+        <path className="fx-route" d="M760 140 Q 930 40 1060 62" strokeOpacity=".6" />
+        <path className="fx-route" d="M1250 40 Q 1150 0 1060 62" strokeOpacity=".6" />
+        <path className="fx-route" d="M1260 110 Q 1170 120 1060 62" strokeOpacity=".5" />
+      </g>
+      <g fill="none" stroke="#e6f4ff" strokeWidth="2.6" strokeLinecap="round" filter="url(#bandBlur)">
+        <path className="fx-beam" pathLength={100} d="M640 120 Q 840 -10 1060 62" />
+        <path className="fx-beam b2" pathLength={100} d="M760 140 Q 930 40 1060 62" />
+        <path className="fx-beam b3" pathLength={100} d="M1250 40 Q 1150 0 1060 62" />
+        <path className="fx-beam b4" pathLength={100} d="M1260 110 Q 1170 120 1060 62" />
+      </g>
+      <circle className="fx-ring" cx="1060" cy="62" r="8" fill="none" stroke="#bfe0ff" strokeWidth="1.5" />
+      <circle className="fx-ring r2" cx="1060" cy="62" r="8" fill="none" stroke="#bfe0ff" strokeWidth="1.5" />
+      <circle className="fx-glow hub" cx="1060" cy="62" r="22" fill="url(#bandGlow)" />
+      <circle cx="1060" cy="62" r="4" fill="#fff" />
+      <g fill="url(#bandGlow)">
+        <circle className="fx-glow" cx="640" cy="120" r="10" />
+        <circle className="fx-glow d2" cx="760" cy="140" r="10" />
+        <circle className="fx-glow d3" cx="1250" cy="40" r="10" />
+        <circle className="fx-glow d4" cx="1260" cy="110" r="10" />
+      </g>
+      <g fill="#cfe7ff">
+        <circle className="fx-dot" cx="640" cy="120" r="3" />
+        <circle className="fx-dot d2" cx="760" cy="140" r="3" />
+        <circle className="fx-dot d3" cx="1250" cy="40" r="3" />
+        <circle className="fx-dot d4" cx="1260" cy="110" r="3" />
+      </g>
+    </svg>
+  );
+}
+
 /** 경로와 ?step=으로 지금 단계를 찾아 단계 바를 띄운다. useSearchParams라서 Suspense 안에 둔다 */
 function PageStepBar({ pathname }: { pathname: string }) {
   const params = useSearchParams();
@@ -319,6 +385,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>
                 {pathname === "/" ? (
                   <div className="home-band">
+                    <HomeBandFx />
                     <TopBar refreshKey={refreshKey} />
                     <HomeBandMeta />
                   </div>
