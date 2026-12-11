@@ -718,6 +718,7 @@ def test_freshness_stale_after_selection_or_report_change(monkeypatch: pytest.Mo
     _draft(rid, "C001", [])
     ws = _ws(rid)
     monkeypatch.setattr(b2_input, "load_selection", lambda r, t, s="api": ws)
+    assert freshness.check(rid, "tok").stale  # 지문 없는 옛 메일은 다시 만들게 한다
     freshness.remember(rid, ws)
     assert not freshness.check(rid, "tok").stale
     saved = repo.get_report(rid) or {}
