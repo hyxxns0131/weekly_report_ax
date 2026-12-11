@@ -1,7 +1,9 @@
 """B1-12~14 법령 개정 수집·요약·대조.
 
-출처(같은 ID면 앞 출처 우선): 법제처 API → 구글 드라이브 법령 폴더(DRIVE_LAW_FOLDER_ID)
-→ Supabase 공개 DB(pub_law_change).
+출처(같은 ID면 앞 출처 우선): 법제처 API → Supabase 공개 DB(pub_law_change).
+12-11 KHW 요청: 구글 드라이브 법령 폴더(DRIVE_LAW_FOLDER_ID, 기업 공유본 '법령자료 (공유본)')는
+출처에서 뺐다. 11/24 공유 뒤 바뀌지 않는 참고 자료라 새 법령이 나올 수 없다(실제 0건).
+고른 법령은 보고서 보관 폴더의 주 폴더 '법령자료'에 저장한다(law/drive_upload.py).
 법제처는 sources.json law_targets 기준으로 고시 이름 검색 + 식약처 고시 넓게 찾기
 + 법령(법률·시행령·시행규칙) 세 가지를 받는다.
 고르는 기준은 new_in_force.py (12-08 공포·고시일 기준): 이번 주 공포된 법령만.
@@ -10,9 +12,9 @@
 
 - sources.json law_api의 mode="demo"면 samples/b1_input/demo/law_api/*.json
   (저장해 둔 응답)만 읽는다.
-  외부 호출(법제처·드라이브·Supabase)을 하지 않으므로 LAW_API_OC가 없어도 돈다.
-- mode="auto"면 위 세 출처(법제처 API → 드라이브 → Supabase)를 읽는다.
-  단, LAW_API_OC와 DRIVE_LAW_FOLDER_ID가 모두 비어 있으면 더미(demo)로 돈다.
+  외부 호출(법제처·Supabase)을 하지 않으므로 LAW_API_OC가 없어도 돈다.
+- mode="auto"면 위 두 출처(법제처 API → Supabase)를 읽는다.
+  단, LAW_API_OC가 비어 있으면 더미(demo)로 돈다.
   .env에 OC를 넣으면 바로 법제처 OPEN API로 바뀐다 (수집 출처들과 같은 규칙).
 한 출처가 실패해도 다른 출처는 계속하고, 실패 이유를 돌려준다.
 담당자가 고친 final_summary·related_food_types는 덮어쓰지 않는다.
@@ -27,7 +29,6 @@ from pydantic import BaseModel, Field
 
 from app.b1_select.law import (
     crosscheck,
-    drive_law,
     drive_upload,
     law_api,
     new_in_force,
@@ -36,9 +37,8 @@ from app.b1_select.law import (
     watch,
 )
 from app.core.config import REPO_ROOT, get_settings
-from app.core.gmail_client import GoogleAuthError
 from app.core.schema import LawChange
-from app.core.storage import drive, local_db, public_db, repo
+from app.core.storage import local_db, public_db, repo
 
 SOURCES_JSON = REPO_ROOT / "backend" / "config" / "b1" / "sources.json"
 
@@ -189,7 +189,7 @@ def _laws(cfg: dict[str, Any], lo: date, hi: date, errors: list[str]) -> list[La
 def _from_law_api(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
     """법제처: 고시 이름 검색 → 소관부처 고시 넓게 찾기 → 법령. lo~hi는 보고 기간."""
     if not get_settings().law_api_oc:
-        return []  # 법제처 API를 안 쓰면(OC 비움) 조용히 건너뛴다. 드라이브 폴더가 기본 출처
+        return []  # 법제처 API를 안 쓰면(OC 비움) 조용히 건너뛴다
     cfg = law_targets()
     out = _admrul_by_name(lo, hi, errors)
     if any("검증 실패" in e or "LAW_API_OC" in e for e in errors):
@@ -197,29 +197,6 @@ def _from_law_api(lo: date, hi: date, errors: list[str]) -> list[LawChange]:
     out += _admrul_by_org(cfg, lo, hi, {c.id for c in out}, errors)
     out += _laws(cfg, lo, hi, errors)
     return out
-
-
-def _from_drive(errors: list[str], notes: list[str]) -> list[LawChange]:
-    folder = get_settings().drive_law_folder_id
-    if not folder:
-        return []  # 폴더를 안 쓰면 조용히 건너뛴다
-    try:
-        res = drive_law.fetch(folder, targets())
-    except (GoogleAuthError, drive.DriveError) as e:
-        errors.append(f"구글 드라이브 법령 폴더: {e}")
-        return []
-    except Exception as e:  # noqa: BLE001  네트워크 등 예상 밖 오류에도 다른 출처는 계속
-        errors.append(f"구글 드라이브 법령 폴더 오류: {e}")
-        return []
-    if res.skipped:
-        # 법령이 아닌 안내 문서를 일부러 건너뛴 것이라 실패(errors)가 아니라 안내로 남긴다
-        notes.append(
-            f"구글 드라이브: 법령으로 읽지 않은 파일 {len(res.skipped)}개"
-            "(시트·CSV, 또는 이름에 법령 대상이 든 문서·txt만 읽음): "
-            + ", ".join(res.skipped[:5])
-            + (" …" if len(res.skipped) > 5 else "")
-        )
-    return res.changes
 
 
 def _from_supabase(errors: list[str]) -> list[LawChange]:
@@ -273,12 +250,12 @@ def fetch(run_id: int) -> LawFetchResult:
     notes: list[str] = []
     cfg = law_source()
     s = get_settings()
-    demo = cfg.get("mode") == "demo" or not (s.law_api_oc or s.drive_law_folder_id)
+    demo = cfg.get("mode") == "demo" or not s.law_api_oc
     if demo:
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
         found = {c.id: c for c in _from_law_api(start, end, errors)}
-        for c in _from_drive(errors, notes) + _from_supabase(errors):
+        for c in _from_supabase(errors):
             found.setdefault(c.id, c)
     picked = new_in_force.pick(list(found.values()), start, end)
     picked = only_after_deadline(run_id, picked, start, notes)
