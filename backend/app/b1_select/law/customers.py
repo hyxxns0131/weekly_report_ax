@@ -26,7 +26,7 @@ from pathlib import Path
 from app.b1_select import closed
 from app.b1_select.classify.by_customer import label_from
 from app.b1_select.food_type.hierarchy import DEMO_LEVEL, ancestors
-from app.b1_select.law import notices, reannounce, targets
+from app.b1_select.law import announced, notices, reannounce, targets
 from app.b1_select.match.customers import Customer, live_ids, load_customers
 from app.b1_select.match.service import judge
 from app.b1_select.result import in_period
@@ -229,4 +229,60 @@ def for_mail(run_id: int) -> dict[str, list[str]]:
             if (m.final_matched if m.final_matched is not None else m.ai_matched)
         ]
         out[law.id] = sorted(on)
+    for law in announced.mail_laws(run_id):
+        out[law.id] = reannounce_to(run_id, law, customers)
     return out
+
+
+def _matched(rows: list[CustomerMatch]) -> set[str]:
+    return {
+        m.customer_id
+        for m in rows
+        if (m.final_matched if m.final_matched is not None else m.ai_matched)
+    }
+
+
+def sent_before(run_id: int, law: LawChange) -> set[str]:
+    """이 법령을 예전에 받은 고객사: 이 주보다 앞의 마감한 주에서 메일로 보낸 값 (12-11).
+
+    마감 전 마지막 판단(b1_law_customers_kept.json)에서 같은 법령(같은 id 또는 같은 이름)의
+    관련 고객사를 모은다. 그 주에 메일로 간 법령(기간 안이거나 [재안내 허용]·재안내 글)만 센다.
+    프로그램을 쓰기 전에 안내한 법령은 기록이 없어 빈 집합.
+    """
+    run = local_db.get_run(run_id)
+    if run is None:
+        return set()
+    kept = _kept()
+    key = "".join((law.law_name or "").split())
+    out: set[str] = set()
+    for r in local_db.list_runs():
+        if not r.closed_at or r.period_end[:10] >= run.period_start[:10]:
+            continue
+        sent = {
+            x.id
+            for x in announced.announced_in(r)
+            if x.id == law.id or "".join((x.law_name or "").split()) == key
+        }
+        for law_id in sent:
+            rows = kept.get(str(r.id), {}).get(law_id) or []
+            out |= _matched([CustomerMatch.model_validate(x) for x in rows])
+            out |= {c for c, v in _load().get(str(r.id), {}).get(law_id, {}).items() if v}
+    return out
+
+
+def reannounce_to(run_id: int, law: LawChange, customers: list[Customer]) -> list[str]:
+    """재안내 법령을 받을 고객사 (12-11 사용자 결정).
+
+    1) 예전에 받은 고객사 (sent_before)
+    2) 기록이 없으면 지금 키워드로 판단한 관련 고객사 (담당자가 메일 승인 전에 확인)
+    3) 둘 다 없으면 빈 목록 → 고객사 메일에는 넣지 않고 담당자용 요약에만
+    담당자가 이 주에 [제외]한 고객사는 빼고, 직접 넣은 고객사는 더한다. 지운 고객사는 뺀다.
+    """
+    staff = staff_values(run_id, law.id)
+    ids = sent_before(run_id, law) or _matched(matches(run_id, law, customers))
+    ids |= {c for c, v in staff.items() if v}
+    ids -= {c for c, v in staff.items() if v is False}
+    alive = None if closed.is_closed(run_id) else live_ids(customers)
+    if alive is not None:
+        ids &= alive
+    return sorted(ids)
