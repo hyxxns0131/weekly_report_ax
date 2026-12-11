@@ -6,15 +6,21 @@
 - 담당자가 고르지 않는다 (12/11 HS). 후보 전부(곧 시행 + 이미 시행)를 AI에 넘긴다.
 
 받는 고객사 (b1이 먼저, AI가 그 안에서)
-1. b1 `law/customers.reannounce_to`: 예전에 받은 고객사 → 기록이 없으면 지금 관련 고객사 →
-   둘 다 없으면 없음(담당자용 요약에만).
+1. b1 `law/customers.reannounce_to`: 예전에 받은 고객사 → 기록이 없으면 지금 관련 고객사.
+   둘 다 없으면 전체 고객사를 후보로 AI가 고른다 (12/11 HS).
+   AI가 없으면 그 법령은 담당자용 요약에만.
 2. 그 안에서 AI가 **고객사마다** 고객사 키워드를 읽고 법령별 중요도를 따져 그 고객사 메일에
    넣을 법령을 고른다 (12-11 HS: "모두 같은 법령이 들어가는 게 아니라 화주별로").
    - 보내는 것: 고객사 가명 ID·키워드 + 공개 법령 정보. 고객사 이름은 masking으로 가린다.
    - AI가 꺼졌거나 실패하면 b1이 정한 고객사에 모두 넣는다(누락 방지, 원칙 4).
+     전체 고객사를 후보로 둔 법령은 이때 고객사 메일에 넣지 않는다(모든 고객사에 가지 않게).
    - 담당자가 b1 법령 카드에서 직접 넣은 고객사는 AI가 빼지 않는다.
-3. 재안내 글(= 담당자용 요약)에는 **한 고객사라도 받는 법령만** 모두 넣는다 (12/11 HS:
-   "담당자용은 모든 화주에게 준 재안내 법령이 다 들어가야"). 아무 고객사도 받지 않는 법령은 뺀다.
+3. 재안내 글(= 담당자용 요약)에는 한 고객사라도 받는 법령을 모두 넣는다 (12/11 HS:
+   "담당자용은 모든 화주에게 준 재안내 법령이 다 들어가야"). b1이 받는 고객사를 정하지 못한
+   법령은 AI가 아무 고객사에도 넣지 않아도 담당자용 요약에는 넣는다.
+   AI가 모든 고객사에서 뺀 법령만 빠진다.
+   이번 주 새 개정이 없으면 재안내는 꼭 한다 (12/11 HS): 그래서 넣을 법령이 하나도 안 남으면
+   후보 전부를 담당자용 요약에 넣는다.
 4. 결과는 보고서 저장 칸 `auto_reannounce_keep` {법령명(공백 없앰): [고객사 id]}에 두고,
    b2 보고서 조립이 고객사 메일을 거를 때 `narrow()`로 b1 목록을 그 안으로 줄인다.
    재안내 글이 이 탭이 만든 그대로일 때만 쓴다(담당자가 메일 탭에서 글을 고치면 b1 값 그대로).
@@ -51,7 +57,7 @@ class CustomerPick(BaseModel):
 
 
 class Assign(BaseModel):
-    rows: list[dict[str, Any]]  # 재안내 글에 넣는 법령 = 한 고객사라도 받는 법령 (b1 후보 모양)
+    rows: list[dict[str, Any]]  # 재안내 글(담당자용 요약)에 넣는 법령 (b1 후보 모양)
     keep: dict[str, list[str]]  # {법령명 키: [고객사 id]}
     customers: list[CustomerPick]
     by_ai: bool
@@ -146,13 +152,18 @@ def assign(run_id: int, rows: list[dict[str, Any]], today: str) -> Assign:
 
     customers = load_customers()
     laws = _laws(run_id)
+    alive = sorted(c.customer_id for c in customers)
     who: dict[str, set[str]] = {}
     staff: dict[str, set[str]] = {}
+    wide: set[str] = set()  # b1이 받는 고객사를 못 정해 전체 고객사 중에서 AI가 고르는 법령
     for r in rows:
         lid = str(r["law_id"])
         law = laws.get(lid)
         who[lid] = set(law_customers.reannounce_to(run_id, law, customers)) if law else set()
         staff[lid] = {c for c, v in law_customers.staff_values(run_id, lid).items() if v}
+        if not who[lid]:  # 12/11 HS: 재안내는 AI가 화주 키워드로 고른다 → 전체 고객사가 후보
+            who[lid] = set(alive)
+            wide.add(lid)
     everyone: set[str] = set().union(*who.values()) if who else set()
     profiles = {p["customer_id"]: p for p in _profiles(sorted(everyone))}
     name_map = names()
@@ -169,7 +180,9 @@ def assign(run_id: int, rows: list[dict[str, Any]], today: str) -> Assign:
             reason = " / ".join(f"{p.importance} {p.reason}".strip() for p in got if p.reason)
             by_ai = True
         except llm.AiError as e:
-            chosen, reason, by_ai = ids, f"AI를 쓰지 못해 받을 법령을 모두 넣음({e})", False
+            # AI가 없으면 b1이 정한 고객사에만 넣는다. 전체 후보(wide) 법령은 담당자용 요약에만.
+            chosen = [i for i in ids if i not in wide]
+            reason, by_ai = f"AI를 쓰지 못해 b1이 정한 대로 넣음({e})", False
         chosen += [i for i in ids if cid in staff[i] and i not in chosen]  # 담당자가 넣은 것
         picks.append(
             CustomerPick(
@@ -185,10 +198,16 @@ def assign(run_id: int, rows: list[dict[str, Any]], today: str) -> Assign:
                 keep[law_key(r.get("law_name"))].add(cid)
     n_cust = sum(1 for p in picks if p.law_ids)
     how = "AI가 화주 키워드로 중요도를 보고 넣음" if used_ai else "b1이 정한 대로 넣음(AI 안 씀)"
-    used = [r for r in rows if keep.get(law_key(r.get("law_name")))]
+    # 담당자용 요약에 넣는 법령: 한 고객사라도 받는 법령 + b1이 받는 고객사를 정하지 못한 법령
+    # (b1 3단계 "둘 다 없으면 담당자용 요약에만"). 이번 주 새 개정이 없으면 재안내는 꼭 한다
+    # (12/11 HS): AI가 모든 고객사에서 뺐어도 후보 전부를 담당자용 요약에 넣는다.
+    used = [r for r in rows if keep.get(law_key(r.get("law_name"))) or str(r["law_id"]) in wide]
+    if not used:
+        used = list(rows)
+    keys = {law_key(r.get("law_name")) for r in used}
     return Assign(
         rows=used,
-        keep={k: sorted(v) for k, v in keep.items() if v},
+        keep={k: sorted(keep.get(k, set())) for k in keys},
         customers=picks,
         by_ai=used_ai,
         reason=f"후보 {len(rows)}건 중 {len(used)}건 · 고객사 {n_cust}곳 · {how}",
