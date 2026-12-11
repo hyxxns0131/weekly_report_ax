@@ -10,6 +10,8 @@
 - 담당자가 직접 넣은 공휴일(임시공휴일, 달력을 못 받은 해)은 data/holidays_manual.json에 둔다
   (12/10 KHW). 달력과 합쳐서 마감일·부적합일자에 바로 반영된다.
 - 같은 날 같은 프로그램 안에서는 다시 부르지 않는다 (화면마다 12번씩 부르지 않게).
+- 담당자가 그 주 마감일을 직접 고른 값은 data/deadline_manual.json에 {그 주 금요일: 마감일}로
+  둔다 (12-11 LSH). core/period.deadline이 공휴일 계산보다 먼저 쓴다.
 """
 
 import json
@@ -31,6 +33,7 @@ log = logging.getLogger(__name__)
 Status = Literal["ok", "failed", "empty"]
 _memory: dict[int, "_Year"] = {}  # 이번 실행에서 읽은 해
 _manual: dict[date, str] | None = None  # 직접 넣은 공휴일 (읽은 뒤 기억, 바꾸면 비움)
+_deadlines: dict[date, date] | None = None  # 직접 고른 마감일 {그 주 금요일: 마감일}
 DEFAULT_NAME = "공휴일"
 
 
@@ -203,6 +206,36 @@ def remove_manual(d: date) -> bool:
     del days[d]
     _save_manual(days)
     return True
+
+
+def _deadline_path() -> Any:
+    return get_settings().data_dir / "deadline_manual.json"
+
+
+def manual_deadlines() -> dict[date, date]:
+    """담당자가 직접 고른 마감일 {그 주 금요일: 마감일}."""
+    global _deadlines
+    if _deadlines is None:
+        out: dict[date, date] = {}
+        for k, v in _read_json(_deadline_path()).items():
+            try:
+                out[date.fromisoformat(k)] = date.fromisoformat(str(v))
+            except ValueError:
+                continue
+        _deadlines = out
+    return _deadlines
+
+
+def set_manual_deadline(friday: date, day: date | None) -> None:
+    """그 주(금요일로 찾음) 마감일을 직접 고른다. None이면 지워서 자동 계산으로 돌린다."""
+    global _deadlines
+    days = dict(manual_deadlines())
+    if day is None:
+        days.pop(friday, None)
+    else:
+        days[friday] = day
+    _write_json(_deadline_path(), {k.isoformat(): v.isoformat() for k, v in sorted(days.items())})
+    _deadlines = days
 
 
 def status(year: int) -> Status:

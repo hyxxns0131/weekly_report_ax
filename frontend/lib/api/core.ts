@@ -57,6 +57,9 @@ export const addHoliday = (date: string, name: string) =>
   apiFetch<Holiday[]>("/core/holidays", { method: "POST", body: JSON.stringify({ date, name }) });
 export const removeHoliday = (date: string) =>
   apiFetch<Holiday[]>(`/core/holidays/${date}`, { method: "DELETE" });
+/** 그 주 마감일 직접 고르기. null이면 자동 마감일로 되돌림 (12-11) */
+export const pickDeadline = (runId: number, date: string | null) =>
+  apiFetch<Deadline>(`/core/runs/${runId}/deadline`, { method: "PUT", body: JSON.stringify({ date }) });
 
 export const getRunStatus = (runId: number) => apiFetch<RunStatus>(`/core/runs/${runId}/status`);
 

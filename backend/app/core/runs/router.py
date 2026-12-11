@@ -115,6 +115,21 @@ def run_deadline(run_id: int) -> deadline.Deadline:
     return deadline.of_run(_run_or_404(run_id))
 
 
+class DeadlinePick(BaseModel):
+    # 요청 칸 이름은 "date". None이면 자동 마감일로 되돌림 (이름이 날짜 타입과 겹쳐 alias로 받는다)
+    day: date | None = Field(default=None, alias="date")
+
+
+@router.put("/runs/{run_id}/deadline", response_model=deadline.Deadline)
+def pick_deadline(run_id: int, body: DeadlinePick) -> deadline.Deadline:
+    """그 주 마감일 직접 고르기 (12-11 LSH). 수집 기간·부적합일자·다음 주 시작이 같이 바뀐다."""
+    try:
+        run = deadline.pick(_run_or_404(run_id), body.day)
+    except deadline.PickError as e:
+        raise HTTPException(status_code=e.status, detail=str(e)) from e
+    return deadline.of_run(run)
+
+
 @router.post("/holidays", response_model=list[deadline.Holiday])
 def add_holiday(body: HolidayIn) -> list[deadline.Holiday]:
     """공휴일 직접 넣기 (임시공휴일, 달력을 못 받았을 때).

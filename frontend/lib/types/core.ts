@@ -368,6 +368,9 @@ export interface Deadline {
   calendar_year: number;
   week_holidays: Holiday[]; // 이 주(월~금) 공휴일
   manual_days: Holiday[]; // 직접 넣은 공휴일 전체
+  default_end: string; // 자동 마감일 (공휴일로 계산한 마지막 평일)
+  picked: boolean; // 담당자가 마감일을 직접 골랐는지 (12-11)
+  closed: boolean; // 마감한 주 (마감일을 바꿀 수 없음)
 }
 
 // 보고서 자동 생성 (KHS, 12/10). backend/app/core/auto_report/service.py와 같은 모양.
