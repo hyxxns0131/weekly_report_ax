@@ -10,10 +10,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_customer_names, load_selection
-from app.b2_mail.report.past import PastText, past_texts
+from app.b2_mail.input import B1Unavailable, load_customer_names
+from app.b2_mail.report.past import PastText
 from app.b2_mail.report.service import set_tip
-from app.b2_mail.tips.topics import Topic, config, fixed_topics, week_topics
+from app.b2_mail.tips.past_list import past_tips, warn_text
+from app.b2_mail.tips.topics import (
+    Topic,
+    TopicIn,
+    TopicProblem,
+    add_topic,
+    categories,
+    config,
+    delete_topic,
+    fixed_topics,
+    update_topic,
+)
 from app.b2_mail.tips.upload import SummarizeIn, UploadProblem, summarize
 from app.b2_mail.tips.writer import TipDraft, ai_draft, has_placeholder, rule_draft
 from app.core.auth.deps import current_token
@@ -26,8 +37,13 @@ router = APIRouter()
 
 class TopicsOut(BaseModel):
     topics: list[Topic]
+    categories: list[str]  # 분야 순서 (12/10: [분야 ▾][주제 ▾] 두 단계로 고른다)
     suggested_id: str | None = None  # 화면이 미리 골라 둘 주제 (저장은 담당자가)
-    week_error: str | None = None  # b1 결과를 못 읽으면 고정 주제만 준다
+
+
+class PastTipsOut(BaseModel):
+    items: list[PastText]
+    warn: str  # 기준이 바뀌기 전 글에 붙이는 경고 문구 (config 한 곳)
 
 
 class DraftBody(BaseModel):
@@ -54,46 +70,59 @@ def week_no(run_id: int) -> int:
     return (monday.toordinal() - 1) // 7 + 1
 
 
-def suggest(order: int, week: list[Topic], fixed: list[Topic]) -> str | None:
-    """고정 주제(일반 검역 지식)를 주 번호(order) 순서로 하나. 고정 주제가 없을 때만 이번 주 주제.
+def suggest(order: int, fixed: list[Topic]) -> str | None:
+    """고정 주제(일반 검역 지식, 추가 주제 포함)를 주 번호(order) 순서로 하나.
 
     12/5 KHW 결정: 과거 메일 10통의 팁은 모두 그 주 부적합을 다시 설명하지 않는 독립된 일반
-    지식이었다(GLUTEN FREE·검사기관·정밀검사 면제 등). 이번 주 주제는 목록에서 고를 수 있게 남긴다.
-    (11/30 "부적합 주제 먼저"를 바꿈)
+    지식이었다. 12/10 KHW: '이번 주 자료에서' 주제는 지웠다.
     """
-    if fixed:
-        return fixed[(order - 1) % len(fixed)].id
-    return week[0].id if week else None
-
-
-def _topics(run_id: int, token: str | None, source: str) -> TopicsOut:
-    fixed = fixed_topics()
-    try:
-        week = week_topics(load_selection(run_id, token, source))
-    except B1Unavailable as e:
-        return TopicsOut(
-            topics=fixed, suggested_id=suggest(week_no(run_id), [], fixed), week_error=str(e)
-        )
-    return TopicsOut(topics=[*fixed, *week], suggested_id=suggest(week_no(run_id), week, fixed))
+    return fixed[(order - 1) % len(fixed)].id if fixed else None
 
 
 @router.get("/runs/{run_id}/tips/topics", response_model=TopicsOut)
-def topics(
-    run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
-) -> TopicsOut:
-    """이번 주 자료에서 만든 주제 + 고정 주제."""
-    return _topics(run_id, token, source)
+def topics(run_id: int) -> TopicsOut:
+    """고정 주제(기본 + 이 PC에서 추가한 주제)와 분야."""
+    fixed = fixed_topics()
+    return TopicsOut(
+        topics=fixed, categories=categories(fixed), suggested_id=suggest(week_no(run_id), fixed)
+    )
+
+
+def _topic_error(e: TopicProblem) -> HTTPException:
+    return HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/tips/topics", response_model=Topic)
+def create_topic(body: TopicIn) -> Topic:
+    """[+ 주제 추가]: 제목·분야·설명·근거 링크(1개 이상). 이 PC(data/)에 저장한다."""
+    try:
+        return add_topic(body)
+    except TopicProblem as e:
+        raise _topic_error(e) from e
+
+
+@router.patch("/tips/topics/{topic_id}", response_model=Topic)
+def edit_topic(topic_id: str, body: TopicIn) -> Topic:
+    """[고치기]: 추가 주제는 모든 칸, 기본 주제는 '기준 바뀐 날짜'만."""
+    try:
+        return update_topic(topic_id, body)
+    except TopicProblem as e:
+        raise _topic_error(e) from e
+
+
+@router.delete("/tips/topics/{topic_id}", status_code=204)
+def remove_topic(topic_id: str) -> None:
+    """[지우기]: 추가 주제만. 그 주제로 쓴 지난 글은 '지난 팁'에 남는다."""
+    try:
+        delete_topic(topic_id)
+    except TopicProblem as e:
+        raise _topic_error(e) from e
 
 
 @router.post("/runs/{run_id}/tips/draft", response_model=TipDraft)
-def make_draft(
-    run_id: int,
-    body: DraftBody,
-    token: Annotated[str | None, Depends(current_token)],
-    source: str = "api",
-) -> TipDraft:
+def make_draft(run_id: int, body: DraftBody) -> TipDraft:
     """고른 주제의 초안 (AI가 꺼져 있으면 규칙 초안). 저장하지 않는다."""
-    found = next((t for t in _topics(run_id, token, source).topics if t.id == body.topic_id), None)
+    found = next((t for t in fixed_topics() if t.id == body.topic_id), None)
     if found is None:
         raise HTTPException(status_code=404, detail="주제를 찾지 못했습니다")
     return ai_draft(found) if body.use_ai else rule_draft(found)
@@ -129,10 +158,10 @@ def get_tip(run_id: int) -> TipBody:
     return TipBody(tip=saved.get("tip"), topic_id=saved.get("tip_topic"))
 
 
-@router.get("/runs/{run_id}/tip/past", response_model=list[PastText])
-def get_past_tips(run_id: int) -> list[PastText]:
-    """[주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글, 기간 제한 없이 (12/8 미팅)."""
-    return past_texts("tip", run_id, {t.id: t.title for t in fixed_topics()})
+@router.get("/runs/{run_id}/tip/past", response_model=PastTipsOut)
+def get_past_tips(run_id: int) -> PastTipsOut:
+    """[지난 팁 불러오기]: 예전 주에 저장한 팁 글 + 과거 메일 10통의 팁 글 (12/10 KHW)."""
+    return PastTipsOut(items=past_tips(run_id), warn=warn_text())
 
 
 @router.put("/runs/{run_id}/tip", response_model=TipBody)

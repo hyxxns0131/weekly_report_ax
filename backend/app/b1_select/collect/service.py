@@ -118,13 +118,55 @@ def fit_window(run_id: int, result: CollectResult, start: date, end: date) -> Co
     return only_after_deadline(run_id, result, start)
 
 
+def _week_of(item_id: str, run_id: int) -> local_db.RunRow | None:
+    """이 원문이 이미 들어 있는 "다른 주" 실행. 없거나 같은 주(다시 만든 실행)면 None."""
+    old = repo.get_raw(item_id)
+    if old is None or old.run_id == run_id:
+        return None
+    old_run, run = local_db.get_run(old.run_id), local_db.get_run(run_id)
+    if old_run is None or run is None or old_run.period_end == run.period_end:
+        return None
+    return old_run
+
+
+def keep_other_weeks(run_id: int, result: CollectResult, auto: bool) -> CollectResult:
+    """다른 주에 이미 넣은 원문은 그 주에 둔다 (12-10 버그 수정).
+
+    원문은 id 하나에 한 줄이라(INSERT OR REPLACE) 그대로 저장하면 지난주 줄이 이번 주로 옮겨진다.
+    예) 12월 2주차에 보내고 마감한 검사지시(기간이 몇 달이라 매주 다시 받음)가 3주차 수집 때
+    2주차에서 사라지고, 3주차에 새 항목처럼 또 뜬다. 자동 수집이 매일 돌아 거의 매주 생긴다.
+    - 마감한 주의 원문: 언제나 그 주에 둔다(보낸 기록).
+    - 마감 전 다른 주의 원문: 자동 수집이면 그 주에 둔다. 수동 업로드는 담당자가 일부러
+      이번 주에 넣은 것이라 옮긴다(예전과 같음).
+    """
+    kept: list[RawItem] = []
+    held: dict[str, int] = {}
+    for i in result.items:
+        w = _week_of(i.id, run_id)
+        if w is not None and (w.closed_at or auto):
+            held[w.week_label] = held.get(w.week_label, 0) + 1
+            continue
+        kept.append(i)
+    if not held:
+        return result
+    note = "이미 넣은 주에 둔 글 " + ", ".join(f"{k} {n}건" for k, n in held.items())
+    return result.model_copy(
+        update={"items": kept, "message": " · ".join(m for m in (result.message, note) if m)}
+    )
+
+
 def save(
-    run_id: int, result: CollectResult, period: tuple[date, date] | None = None
+    run_id: int,
+    result: CollectResult,
+    period: tuple[date, date] | None = None,
+    auto: bool = False,
 ) -> CollectResult:
     """period(수집 기간)가 있으면 이번 주 몫만 남겨 저장한다(fit_window). 없으면 이미 걸렀거나
-    수동 업로드다. 수동 업로드는 담당자가 일부러 넣은 자료라 기간으로 거르지 않는다."""
+    수동 업로드다. 수동 업로드는 담당자가 일부러 넣은 자료라 기간으로 거르지 않는다.
+    어느 쪽이든 다른 주에 이미 넣은 원문은 그 주에서 빼 오지 않는다(keep_other_weeks)."""
     if period:
         result = fit_window(run_id, result, *period)
+    result = keep_other_weeks(run_id, result, auto=auto or period is not None)
     for item in result.items:
         repo.save_raw(item)
     repo.save_collect_log(run_id, result.source, result.status, len(result.items), result.message)
@@ -182,5 +224,5 @@ def collect(run_id: int, selected: list[str] | None) -> list[CollectResult]:
                 drive_raw.save(end, sid, result.items),
             )
             result.message = " · ".join(m for m in (result.message, *notes) if m)
-        results.append(save(run_id, result))
+        results.append(save(run_id, result, auto=True))  # 이미 fit_window로 거름
     return results

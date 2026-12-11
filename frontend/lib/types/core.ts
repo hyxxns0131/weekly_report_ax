@@ -328,7 +328,7 @@ export interface AiStatus {
 }
 
 // 연결 설정 (C-01). 키·토큰 값은 오지 않는다.
-export type ConnId = "ai" | "supabase_read" | "supabase_write" | "google_drive" | "gmail" | "law_api";
+export type ConnId = "ai" | "supabase_read" | "supabase_write" | "google_drive" | "gmail" | "law_api" | "data_go_kr";
 export type ConnState = "off" | "no_key" | "ready" | "ok" | "error";
 
 export interface ConnTest {
@@ -368,4 +368,49 @@ export interface Deadline {
   calendar_year: number;
   week_holidays: Holiday[]; // 이 주(월~금) 공휴일
   manual_days: Holiday[]; // 직접 넣은 공휴일 전체
+}
+
+// 보고서 자동 생성 (KHS, 12/10). backend/app/core/auto_report/service.py와 같은 모양.
+export type AutoStepState = "wait" | "running" | "done" | "skipped" | "failed";
+export interface AutoStep {
+  id: string;
+  name: string;
+  state: AutoStepState;
+  message: string;
+}
+export interface AutoJob {
+  run_id: number | null;
+  week_label: string;
+  state: "idle" | "running" | "done" | "failed" | "needs_review";
+  started_at: string | null;
+  finished_at: string | null;
+  started_by: string | null;
+  message: string;
+  steps: AutoStep[];
+  reannounce_auto: boolean;
+  reannounce_by_ai: boolean;
+  reannounce_reason: string;
+  tip_auto: boolean;
+  tip_title: string;
+}
+export interface AutoStatus {
+  job: AutoJob;
+  run_id: number | null;
+  week_label: string;
+  deadline: string;
+  before_cutoff: boolean;
+  closed: boolean;
+}
+export interface AutoGmailItem {
+  draft_id: number;
+  subject: string;
+  result: "saved" | "skipped" | "failed";
+  message: string;
+  warnings: string[]; // 넣을 때 확인한 것으로 본 경고 (12/10)
+}
+export interface AutoGmailOut {
+  saved: number;
+  skipped: number;
+  failed: number;
+  items: AutoGmailItem[];
 }

@@ -293,15 +293,27 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   <button type="button" className="nav-open" onClick={() => setNav(true)} aria-label={TEXT.navOpen} title={TEXT.navOpen}>
                     ☰
                   </button>
+                  {/* 아래쪽 묶음(설정·연결 설정)의 첫 아이콘부터 맨 아래로 내린다 (메뉴 수가 바뀌어도 안전, #159 리뷰) */}
                   {/* 접힌 상태에서도 아이콘으로 각 화면에 바로 간다. 이름은 마우스를 올리면 보인다 */}
-                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m) => {
+                  {[...MENU, ...BOTTOM.map((b) => ({ ...b, owner: "", group: "home" as const }))].map((m, i) => {
                     const active = normalize(m.href) === pathname;
                     return (
-                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
+                      <Link key={m.href} href={m.href} className={`nav-icon${active ? " active" : ""}${i === MENU.length ? " nav-icon-bottom-first" : ""}`} title={m.label} aria-label={m.label} aria-current={active ? "page" : undefined}>
                         <NavIcon href={m.href} />
                       </Link>
                     );
                   })}
+                  {/* 접어도 로그인 사용자와 로그아웃이 보이게 (#159 리뷰 3) */}
+                  <span className="nav-user-dot" title={user} aria-label={user}>
+                    {user.slice(0, 1).toUpperCase()}
+                  </span>
+                  <button type="button" className="nav-icon nav-logout" onClick={onLogout} title={TEXT.logout} aria-label={TEXT.logout}>
+                    <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                      <path d="m16 17 5-5-5-5" />
+                      <path d="M21 12H9" />
+                    </svg>
+                  </button>
                 </nav>
               )}
               <div className={`app-main${pathname === "/" ? " home" : ""}`}>

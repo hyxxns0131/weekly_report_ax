@@ -293,6 +293,7 @@ weekly_report/
 │  │  │  │  ├─ local_db.py   public_db.py   drive.py
 │  │  │  ├─ ai/                                     AI 상태·모델 선택·연결 검사 API (C-02)
 │  │  │  ├─ connections/                            외부 연결 상태·연결 검사 (C-01, 연결 설정 화면)
+│  │  │  ├─ auto_report/                            보고서 자동 생성 (12/10): 한 번에 만들기·재안내 고르기·팁 랜덤·Gmail 넣기
 │  │  │  └─ runs/                                   주간 실행·현황·알림 (C-06)
 │  │  │     ├─ router.py   service.py
 │  │  │
@@ -375,7 +376,7 @@ weekly_report/
 │  ├─ app/
 │  │  ├─ layout.tsx                            KHS  사이드바 4개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
-│  │  ├─ auto-report/  page.tsx                KHS  보고서 자동 생성 (12/10 추가, 내용 준비 중)
+│  │  ├─ auto-report/  page.tsx  _components/   KHS  보고서 자동 생성 (12/10, 버튼 2개: 메일 한 번에 만들기 · Gmail 임시보관함)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
 │  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
@@ -619,6 +620,9 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/core/connections | 외부 연결 목록과 상태(AI·Supabase 읽기·쓰기·구글 드라이브·Gmail·법제처). 키·토큰 값은 돌려주지 않는다 | C-01 |
 | POST | /api/core/connections/{conn_id}/test | 그 연결만 다시 검사(읽기만, 1건 조회). 결과는 `data/connections.json` | C-01 |
 | POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산. 기준일이 없으면 오늘 날짜의 주차(월~금은 그 주, 토·일은 막 끝난 주, 없으면 만든다). 실행 정보에 표기 기간 `shown_start`·`shown_end`(월~금)가 붙는다 | C-06 |
+| GET | /api/core/auto-report/status | 보고서 자동 생성: 이번 주 주차·마감 상태와 마지막 작업 진행 | 보고서 자동 생성 |
+| POST | /api/core/auto-report/run | [메일 한 번에 만들기]: 수집·분석 → 재안내·팁 → 보고서 → 메일 초안을 뒤에서 실행 (검토 필요가 남으면 멈춤) | 보고서 자동 생성 |
+| POST | /api/core/auto-report/{run_id}/to-gmail | [Gmail 임시보관함에 넣기]: 경고 없는 초안 승인 + Gmail 초안함 저장. 발송하지 않음 | 보고서 자동 생성 |
 | GET | /api/core/runs | 보고 주차 드롭다운 목록 (주마다 하나, 최신이 먼저) | C-06 |
 | GET | /api/core/runs/{run_id}/close | 주차 마감 체크리스트 | C-06 |
 | POST | /api/core/runs/{run_id}/close | 주차 마감 = 메일을 다 예약했다는 기록 (안 보낸 메일이 있으면 409, 다음 주는 열지 않음) | C-06 |

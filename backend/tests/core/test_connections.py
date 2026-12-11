@@ -18,7 +18,15 @@ def test_list_all(client: TestClient, auth_headers: dict[str, str]) -> None:
     r = client.get("/api/core/connections", headers=auth_headers)
     assert r.status_code == 200
     ids = [c["id"] for c in r.json()]
-    assert ids == ["ai", "supabase_read", "supabase_write", "google_drive", "gmail", "law_api"]
+    assert ids == [
+        "ai",
+        "supabase_read",
+        "supabase_write",
+        "google_drive",
+        "gmail",
+        "law_api",
+        "data_go_kr",
+    ]
 
 
 def test_missing_setting_test_says_why(
@@ -68,3 +76,41 @@ def test_supabase_bad_key(
 
 def test_unknown_id(client: TestClient, auth_headers: dict[str, str]) -> None:
     assert client.post("/api/core/connections/nope/test", headers=auth_headers).status_code == 422
+
+
+FAKE_DATA_KEY = "data_go_kr_test_not_real"
+
+
+def test_data_go_kr_ok_and_bad_key(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """공공데이터포털(12-10 LSH, KHW OK): 공휴일 API 1번만, 키 값은 돌려주지 않는다."""
+    monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", FAKE_DATA_KEY)
+    get_settings.cache_clear()
+    url = "/api/core/connections/data_go_kr/test"
+
+    def ok_get(u: str, **_: object) -> httpx.Response:
+        return httpx.Response(200, json={"response": {}}, request=httpx.Request("GET", u))
+
+    monkeypatch.setattr(service.httpx, "get", ok_get)
+    r = client.post(url, headers=auth_headers)
+    assert r.json()["state"] == "ok" and FAKE_DATA_KEY not in r.text
+
+    def bad_get(u: str, **_: object) -> httpx.Response:
+        xml = (
+            "<OpenAPI_ServiceResponse>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</OpenAPI_ServiceResponse>"
+        )
+        return httpx.Response(200, text=xml, request=httpx.Request("GET", u))
+
+    monkeypatch.setattr(service.httpx, "get", bad_get)
+    body = client.post(url, headers=auth_headers).json()
+    assert body["state"] == "error" and "활용신청" in body["last_test"]["message"]
+
+
+def test_data_go_kr_missing_key(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATA_GO_KR_SERVICE_KEY", "")
+    get_settings.cache_clear()
+    r = client.post("/api/core/connections/data_go_kr/test", headers=auth_headers).json()
+    assert r["state"] == "no_key" and "DATA_GO_KR_SERVICE_KEY" in r["last_test"]["message"]

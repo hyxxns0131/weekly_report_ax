@@ -8,6 +8,7 @@
 """
 
 import json
+import os
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -18,10 +19,12 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel
 
-from app.core import llm
+from app.core import holidays, llm
 from app.core.config import get_settings
 
-ConnId = Literal["ai", "supabase_read", "supabase_write", "google_drive", "gmail", "law_api"]
+ConnId = Literal[
+    "ai", "supabase_read", "supabase_write", "google_drive", "gmail", "law_api", "data_go_kr"
+]
 ConnState = Literal["off", "no_key", "ready", "ok", "error"]
 
 TIMEOUT = 15.0
@@ -105,6 +108,12 @@ DEFS: list[_Def] = [
         usage="법령·고시 개정 수집",
         env_names=["LAW_API_OC"],
     ),
+    _Def(
+        id="data_go_kr",
+        name="공공데이터포털",
+        usage="공휴일 달력(마감일 계산), 회수·판매중지 수집",
+        env_names=["DATA_GO_KR_SERVICE_KEY"],
+    ),
 ]
 
 
@@ -162,6 +171,10 @@ def _configured(cid: ConnId) -> tuple[bool, str]:
         )
     if cid == "law_api":
         return bool(s.law_api_oc), ".env에 LAW_API_OC(법제처 OPEN API 아이디)를 넣어 주세요."
+    if cid == "data_go_kr":
+        return bool(_data_go_kr_key()), (
+            ".env에 DATA_GO_KR_SERVICE_KEY(공공데이터포털 인증키, Decoding)를 넣어 주세요."
+        )
     return True, ""
 
 
@@ -283,12 +296,54 @@ def _check_law() -> str:
     return "법제처 API 응답 정상"
 
 
+def _data_go_kr_key() -> str:
+    get_settings()  # .env를 os.environ에 올린다 (holidays.py와 같은 방식)
+    return os.environ.get("DATA_GO_KR_SERVICE_KEY", "").strip()
+
+
+def _check_data_go_kr() -> str:
+    """공휴일(특일) API로 이번 달 1번만 조회한다. 하루 호출 한도에 거의 안 걸린다."""
+    now = datetime.now(ZoneInfo(get_settings().tz_name))
+    try:
+        res = httpx.get(
+            holidays.URL,
+            params={
+                "serviceKey": _data_go_kr_key(),
+                "solYear": str(now.year),
+                "solMonth": f"{now.month:02d}",
+                "_type": "json",
+                "numOfRows": "1",
+            },
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as e:
+        raise CheckFailed(
+            "공공데이터포털에 접속하지 못했습니다. 인터넷·방화벽을 확인해 주세요."
+        ) from e
+    # 키 오류는 HTTP 200이어도 XML로 온다 (예: SERVICE_KEY_IS_NOT_REGISTERED_ERROR)
+    if "SERVICE_KEY" in res.text or res.status_code in (401, 403):
+        raise CheckFailed(
+            "인증키가 맞지 않거나 이 API 활용신청이 안 되어 있습니다. "
+            "Decoding 키인지, '특일 정보' 활용신청 승인을 확인해 주세요."
+        )
+    if "LIMITED_NUMBER_OF_SERVICE_REQUESTS" in res.text:
+        raise CheckFailed("오늘 호출 한도를 넘었습니다. 내일 다시 검사해 주세요.")
+    if res.status_code >= 400:
+        raise CheckFailed(f"공공데이터포털 오류 (HTTP {res.status_code})")
+    try:
+        res.json()
+    except ValueError as e:
+        raise CheckFailed("공공데이터포털 응답을 읽지 못했습니다.") from e
+    return "공휴일 API 응답 정상"
+
+
 CHECKS: dict[ConnId, Callable[[], str]] = {
     "supabase_read": lambda: _check_supabase(write=False),
     "supabase_write": lambda: _check_supabase(write=True),
     "google_drive": _check_drive,
     "gmail": _check_gmail,
     "law_api": _check_law,
+    "data_go_kr": _check_data_go_kr,
 }
 
 

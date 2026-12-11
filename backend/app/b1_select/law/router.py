@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.b1_select import closed
-from app.b1_select.law import ai_summary, notices, reannounce, service, targets
+from app.b1_select.law import ai_summary, announced, notices, reannounce, service, targets
 from app.b1_select.law import customers as law_customers
 from app.b1_select.law.summarize import tidy_excerpt
 from app.b1_select.match.customers import load_customers, load_error, names, typed_words
@@ -28,8 +28,22 @@ class ReannounceState(BaseModel):
 
 @router.get("/runs/{run_id}/law/reannounce", response_model=list[reannounce.ReannounceItem])
 def list_reannounce(run_id: int) -> list[reannounce.ReannounceItem]:
-    """메일 탭(b2) 재안내 고르기 목록: 담당자가 허용한 기간 밖 법령과 붙여 넣을 글 (12-04)."""
-    return reannounce.items(run_id)
+    """메일 탭(b2) 재안내 고르기 목록: 담당자가 허용한 기간 밖 법령과 붙여 넣을 글 (12-04).
+
+    12-11: 저장한 재안내 글에 이름이 적힌 지난 법령(보고서 자동 생성이 고른 것)도 넣는다.
+    메일 탭이 이 목록의 법령명 → id로 고객사 메일을 거르므로, 빠지면 모든 고객사에 들어간다.
+    """
+    return announced.mail_items(run_id)
+
+
+@router.get("/runs/{run_id}/law/reannounce/candidates", response_model=list[announced.Candidate])
+def reannounce_candidates(run_id: int) -> list[announced.Candidate]:
+    """재안내 후보 (12-10): 예전에 안내한 법령 중 시행 6개월 전 ~ 시행 뒤 6개월.
+    메일 탭·보고서 자동 생성 탭이 같은 후보를 쓰도록 b1에서 한 번만 계산한다(law/announced.py)."""
+    try:
+        return announced.candidates(run_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from e
 
 
 @router.get("/runs/{run_id}/law/reannounce/allowed", response_model=ReannounceState)
