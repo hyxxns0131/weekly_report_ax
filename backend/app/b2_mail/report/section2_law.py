@@ -436,6 +436,10 @@ class ReannounceOption(BaseModel):
     # 고르기 목록에 붙이는 날짜 (12/10, 미팅 12/8 "법령마다 공포·고시일, 시행일 표시")
     promulgated_at: str | None = None
     effective_at: str | None = None
+    # b1 재안내 후보가 붙여 주는 정보 (#165, 12/11): 화면 고르기 목록 표시용, 메일에는 넣지 않는다
+    when: str | None = None  # "곧 시행" · "이미 시행" · "시행일 확인 필요"
+    last_announced: str | None = None  # 마지막으로 안내한 주차
+    how: str | None = None  # "새 법령" · "재안내" · "과거 메일"
 
 
 def _s(raw: dict[str, Any], key: str) -> str | None:

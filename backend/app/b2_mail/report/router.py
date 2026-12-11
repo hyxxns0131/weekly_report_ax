@@ -5,10 +5,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_reannounce, load_selection
+from app.b2_mail.input import B1Unavailable, load_reannounce_candidates, load_selection
 from app.b2_mail.report import past, section2_law, service
 from app.core.auth.deps import current_token
-from app.core.storage.local_db import now_kst
 
 router = APIRouter()
 
@@ -48,13 +47,25 @@ def put_reannounce(run_id: int, body: ReannounceBody) -> ReannounceBody:
 def get_reannounce_options(
     run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
 ) -> list[section2_law.ReannounceOption]:
-    """재안내 칸 고르기 목록: b1에서 재안내를 허용한 지난 개정을 메일 양식 글로 (B2-01, b1 #96)."""
+    """재안내 칸 고르기 목록: b1 재안내 후보를 메일 양식 글로 (B2-01, b1 #165, 12/11).
+
+    후보 = 예전에 안내한 법령 중 시행일이 마감일 기준 앞뒤 6개월 안 (b1 law/announced.py).
+    정렬(곧 시행 가까운 순 → 이미 시행 최근 순)은 b1이 해서 주므로 순서를 그대로 둔다.
+    """
     try:
-        rows = load_reannounce(run_id, token, source)
+        rows = load_reannounce_candidates(run_id, token, source)
     except B1Unavailable as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
-    opts = [section2_law.reannounce_option(r) for r in rows]
-    return section2_law.order_options(opts, now_kst().date())  # 곧 시행 먼저 (12/8 미팅)
+    return [
+        section2_law.reannounce_option(r["item"]).model_copy(
+            update={
+                "when": r.get("when"),
+                "last_announced": r.get("last_announced"),
+                "how": r.get("how"),
+            }
+        )
+        for r in rows
+    ]
 
 
 @router.get("/runs/{run_id}/report/reannounce/past", response_model=list[past.PastText])
