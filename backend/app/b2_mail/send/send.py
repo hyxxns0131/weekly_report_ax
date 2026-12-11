@@ -31,7 +31,7 @@ class SendRejected(Exception):
         self.status = status
 
 
-def send(d: MailDraft) -> str:
+def send(d: MailDraft, token: str | None = None) -> str:
     if d.status != MailStatus.approved or not (d.approved_by and d.approved_at):
         raise SendRejected(409, "담당자 승인 전에는 발송할 수 없습니다.")
     if not get_settings().mail_send_enabled:
@@ -41,7 +41,8 @@ def send(d: MailDraft) -> str:
     if not gmail_draft.recipients(d):
         raise SendRejected(409, NO_STAFF_TO if d.kind == MailKind.staff_summary else NO_CUSTOMER_TO)
     try:
-        gid = gmail_draft.save_to_gmail(d, recreate_if_missing=False)
+        names = gmail_draft.customer_names(token) if d.kind == MailKind.customer else None
+        gid = gmail_draft.save_to_gmail(d, recreate_if_missing=False, names=names)
         repo.update_draft(d.id, gmail_draft_id=gid)
         message_id = gmail_draft.send_gmail_draft(gid)
     except gmail_draft.GmailMissing as e:

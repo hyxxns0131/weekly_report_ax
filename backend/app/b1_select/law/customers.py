@@ -40,7 +40,7 @@ from app.core.schema import (
     LawChange,
     MatchRule,
 )
-from app.core.storage import local_db
+from app.core.storage import law_sent, local_db
 
 MANUAL_REASON = "담당자가 직접 추가"
 
@@ -248,6 +248,7 @@ def sent_before(run_id: int, law: LawChange) -> set[str]:
     마감 전 마지막 판단(b1_law_customers_kept.json)에서 같은 법령(같은 id 또는 같은 이름)의
     관련 고객사를 모은다. 그 주에 메일로 간 법령(기간 안이거나 [재안내 허용]·재안내 글)만 센다.
     프로그램을 쓰기 전에 안내한 법령은 기록이 없어 빈 집합.
+    Supabase law_sent(팀 공유 기록, 이 주차보다 앞 주)에 받은 고객사도 더한다 (12-11).
     """
     run = local_db.get_run(run_id)
     if run is None:
@@ -267,6 +268,8 @@ def sent_before(run_id: int, law: LawChange) -> set[str]:
             rows = kept.get(str(r.id), {}).get(law_id) or []
             out |= _matched([CustomerMatch.model_validate(x) for x in rows])
             out |= {c for c, v in _load().get(str(r.id), {}).get(law_id, {}).items() if v}
+    # 팀이 같이 보는 Supabase 기록(law_sent)도 더한다 (12-11 HS: PC가 달라도 같은 정보)
+    out |= law_sent.received(law.law_name, law.id, run.week_label)
     return out
 
 

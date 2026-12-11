@@ -10,6 +10,15 @@ TEST_USER = "test_admin"
 
 
 @pytest.fixture(autouse=True)
+def no_law_sent_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """테스트가 Supabase law_sent(팀 공유 기록)를 실제로 읽지 않게 한다 (12-11)."""
+    from app.core.storage import law_sent
+
+    law_sent.clear_cache()
+    monkeypatch.setattr(law_sent, "read", lambda law_name=None: [])
+
+
+@pytest.fixture(autouse=True)
 def no_holiday_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """테스트는 공휴일 API를 부르지 않는다 (공휴일 없음 = 마감 금요일). 필요한 테스트만 덮어쓴다."""
     from app.core import holidays

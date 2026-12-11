@@ -6,6 +6,9 @@
 - mail.json의 body_format이 "html"이면 일반 글 + HTML(표)을 함께 넣는다. 메일 프로그램이 고른다.
 - 받는 사람: 담당자용은 .env의 GMAIL_STAFF_TO(쉼표로 여러 명).
   고객사 메일 주소는 아직 없음(미팅 뒤).
+- 고객사 메일 제목 끝에 " - 화주 이름"을 붙인다(12/11 KHW). 임시보관함에서 같은 제목이 여러 통이라
+  받는 사람을 넣을 때 화주를 헷갈리면 다른 회사로 나갈 수 있어서다. 이름을 못 읽으면 넣지 않는다.
+  이름은 이 PC → 회사 Gmail로만 간다(LLM·Supabase·GitHub에는 보내지 않음, AGENTS.md 0-3).
 - 이미 저장한 초안이면 새로 만들지 않고 같은 Gmail 초안을 고쳐 쓴다(중복 방지).
 - 발송(drafts.send)은 여기서 하지 않는다. send.py가 승인·발송 스위치를 확인한 뒤에만 부른다.
 """
@@ -16,6 +19,7 @@ from email.policy import SMTP
 from typing import Any
 
 from app.b2_mail.draft.service import mail_config
+from app.b2_mail.input import load_customer_names
 from app.b2_mail.send import mail_html
 from app.core.config import get_settings
 from app.core.schema import MailDraft, MailKind, MailStatus
@@ -36,6 +40,17 @@ class GmailFailed(Exception):
 
 class GmailLocked(Exception):
     """이미 발송한 초안 (409)."""
+
+
+class GmailNoName(GmailFailed):
+    """고객사 메일인데 화주 이름을 못 읽음. 제목에 이름 없이 넣지 않는다."""
+
+
+NO_NAME = (
+    "화주 이름을 읽지 못해 Gmail에 넣지 않았어요. 제목에 화주 이름이 없으면 "
+    "임시보관함에서 다른 화주 메일과 헷갈릴 수 있어서예요. "
+    "고객사 목록 연결을 확인한 뒤 다시 눌러 주세요."
+)
 
 
 class GmailMissing(Exception):
@@ -73,10 +88,28 @@ def recipients(d: MailDraft) -> list[str]:
     return []  # 고객사 메일 주소: 드라이브 고객사 목록 연결 전 (SAMC 미팅 뒤 결정)
 
 
-def build_message(d: MailDraft) -> EmailMessage:
+def customer_names(token: str | None) -> dict[str, str]:
+    """가명 ID → 화주 이름 (b1 고객사 목록). 못 읽으면 GmailNoName."""
+    try:
+        return load_customer_names(token)
+    except Exception as e:  # b1 연결 실패·드라이브 오류: 이름 없이 넣지 않게 멈춘다
+        raise GmailNoName(NO_NAME) from e
+
+
+def subject_of(d: MailDraft, names: dict[str, str] | None = None) -> str:
+    """Gmail에 넣을 제목. 고객사 메일은 끝에 ' - 화주 이름'을 붙인다."""
+    if d.kind != MailKind.customer:
+        return d.subject
+    name = (names or {}).get(d.customer_id or "", "").strip()
+    if not name:
+        raise GmailNoName(NO_NAME)
+    return f"{d.subject} - {name}"
+
+
+def build_message(d: MailDraft, names: dict[str, str] | None = None) -> EmailMessage:
     cfg = mail_config()
     msg = EmailMessage(policy=SMTP)
-    msg["Subject"] = d.subject
+    msg["Subject"] = subject_of(d, names)
     to = recipients(d)
     if to:
         msg["To"] = ", ".join(to)
@@ -90,8 +123,8 @@ def build_message(d: MailDraft) -> EmailMessage:
     return msg
 
 
-def _raw(d: MailDraft) -> dict[str, Any]:
-    data = base64.urlsafe_b64encode(build_message(d).as_bytes()).decode("ascii")
+def _raw(d: MailDraft, names: dict[str, str] | None) -> dict[str, Any]:
+    data = base64.urlsafe_b64encode(build_message(d, names).as_bytes()).decode("ascii")
     return {"message": {"raw": data}}
 
 
@@ -123,8 +156,12 @@ MISSING = (
 )
 
 
-def save_to_gmail(d: MailDraft, recreate_if_missing: bool = True) -> str:
+def save_to_gmail(
+    d: MailDraft, recreate_if_missing: bool = True, names: dict[str, str] | None = None
+) -> str:
     """Gmail 초안함에 저장하고 Gmail 초안 ID를 돌려준다. 있던 초안이면 내용을 바꾼다.
+
+    names: 고객사 메일 제목에 붙일 화주 이름표(customer_names). 고객사 메일인데 없으면 GmailNoName.
 
     있던 Gmail 초안이 사라졌을 때(404):
     - [Gmail 초안함에 저장]: 새로 만든다 (담당자가 지운 경우).
@@ -133,17 +170,18 @@ def save_to_gmail(d: MailDraft, recreate_if_missing: bool = True) -> str:
     """
     if d.status == MailStatus.sent:
         raise GmailLocked("이미 발송한 초안은 Gmail 초안함에 다시 저장할 수 없습니다.")
+    body = _raw(d, names)  # 화주 이름이 없으면 Gmail에 닿기 전에 멈춘다
     drafts = gmail_service().users().drafts()
     if d.gmail_draft_id:
         try:
-            got = _call(drafts.update(userId="me", id=d.gmail_draft_id, body=_raw(d)))
+            got = _call(drafts.update(userId="me", id=d.gmail_draft_id, body=body))
             return str(got["id"])
         except GmailFailed as e:
             if _status_of(e.__cause__ or e) != 404:
                 raise
             if not recreate_if_missing:
                 raise GmailMissing(MISSING) from e
-    got = _call(drafts.create(userId="me", body=_raw(d)))
+    got = _call(drafts.create(userId="me", body=body))
     return str(got["id"])
 
 

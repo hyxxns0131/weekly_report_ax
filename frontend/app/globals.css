@@ -138,8 +138,10 @@ pre { font-family: inherit; line-height: 1.7; }
 .app-nav a.small.active { background: var(--primary-soft); color: var(--primary); }
 .app-nav .nav-label { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #98a4b6; padding: 0 14px 6px; }
 .app-nav .nav-bottom { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
-.app-nav .nav-user { display: flex; align-items: center; justify-content: space-between; padding: 10px 6px 0; font-size: 14px; font-weight: 600; color: var(--text); }
-.app-nav .nav-user button { padding: 4px 12px; font-size: 13px; }
+/* 12/11 HS: 로그아웃 버튼은 메일 아이디 아래로 (긴 아이디에 밀려 글자가 세로로 쪼개지지 않게) */
+.app-nav .nav-user { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 6px 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.app-nav .nav-user span { overflow-wrap: anywhere; }
+.app-nav .nav-user button { padding: 4px 12px; font-size: 13px; white-space: nowrap; }
 
 /* 오른쪽 본문 영역 */
 .app-main { position: relative; flex: 1; min-width: 0; align-self: stretch; }

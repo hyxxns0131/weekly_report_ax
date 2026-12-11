@@ -357,12 +357,7 @@ def make_reannounce(run_id: int, today: str) -> tuple[str, bool | None]:
     if got is None or not got.rows:
         report_service.set_reannounce(run_id, None)
         _save_auto(run_id, None, {})
-        why = (
-            "다시 안내할 법령 후보가 없어요"
-            if not rows
-            else f"후보 {len(rows)}건이 있지만 받을 고객사가 없어요 (받은 곳·관련 고객사 없음)"
-        )
-        return why, None
+        return "다시 안내할 법령 후보가 없어요", None
     text = "\n\n".join(reannounce_texts(run_id, got.rows)) or None
     report_service.set_reannounce(run_id, text)
     _save_auto(run_id, text, got.keep)
@@ -387,7 +382,10 @@ class ReannounceRow(BaseModel):
     effective_at: str | None = None
     when: str  # 곧 시행 · 이미 시행
     last_announced: str  # 마지막으로 안내한 주차
-    customers: list[str]  # AI가 이 법령을 넣은 고객사(가명 ID). 비면 이번 주 재안내에서 빠짐
+    customers: list[str]  # AI가 이 법령을 넣은 고객사(가명 ID)
+    included: (
+        bool  # 재안내 글(담당자용 요약)에 들어감. 고객사가 비어도 담당자용 요약에는 들어갈 수 있다
+    )
 
 
 class ReannounceView(BaseModel):
@@ -426,6 +424,7 @@ def reannounce_view(run_id: int) -> ReannounceView:
             customers=list(keep.get(reannounce_pick.law_key(r.get("law_name")), []))
             if ours
             else [],
+            included=ours and reannounce_pick.law_key(r.get("law_name")) in keep,
         )
         for r in reannounce_pick.candidates(run_id)
     ]
@@ -480,7 +479,7 @@ def approve_all(run_id: int, user: str) -> tuple[int, int]:
     return ok, skipped
 
 
-def to_gmail(run_id: int, user: str) -> GmailOut:
+def to_gmail(run_id: int, user: str, token: str | None = None) -> GmailOut:
     """초안을 승인하고 Gmail 초안함에 넣는다. 발송하지 않는다.
 
     12/10 HS: 자동 탭은 사람 확인 없이 임시보관함까지 가야 한다 → '확인 필요'·원문에 없는 숫자 같은
@@ -491,7 +490,7 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
     from app.b2_mail.draft.checks import OTHER_CUSTOMER
     from app.b2_mail.draft.customer import is_dropped
     from app.b2_mail.send import approve, gmail_draft
-    from app.core.schema import MailStatus
+    from app.core.schema import MailKind, MailStatus
     from app.core.storage import repo
 
     run = local_db.get_run(run_id)
@@ -500,6 +499,7 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
     if run.closed_at:
         raise Closed("마감한 주차예요")
     items: list[GmailResult] = []
+    names: dict[str, str] | None = None  # 고객사 메일 제목에 붙일 화주 이름 (한 번만 읽음)
     for d in repo.list_drafts(run_id):
         if is_dropped(d):
             continue  # 이번 주 안내 대상에서 빠진 고객사 초안은 목록에도 안 보인다
@@ -514,7 +514,9 @@ def to_gmail(run_id: int, user: str) -> GmailOut:
                 if d.status == MailStatus.draft:
                     approve.approve(d, user, acknowledge_warnings=True)
                     d = repo.get_draft(d.id) or d
-                gid = gmail_draft.save_to_gmail(d)
+                if d.kind == MailKind.customer and names is None:
+                    names = gmail_draft.customer_names(token)
+                gid = gmail_draft.save_to_gmail(d, names=names)
                 repo.update_draft(d.id, gmail_draft_id=gid)
                 r.result = "saved"
                 r.message = (
