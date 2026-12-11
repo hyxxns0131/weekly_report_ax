@@ -115,21 +115,55 @@ def seed() -> list[Announced]:
     return out
 
 
-def _text_heads(run_id: int) -> list[tuple[str, str | None]]:
-    """그 주 저장한 재안내 글의 법령 제목 줄 → (법령명, 원문 링크). 요약 속 「」는 안 본다."""
+def _text_heads(run_id: int) -> list[tuple[str, str | None, str]]:
+    """그 주 저장한 재안내 글의 법령 제목 줄 → (법령명, 원문 링크, 줄). 요약 속 「」는 안 본다."""
     text = str((repo.get_report(run_id) or {}).get("reannounce") or "")
-    out: dict[str, str | None] = {}
+    out: dict[str, tuple[str | None, str]] = {}
     for ln in text.splitlines():
         m = _HEAD.match(ln.strip())
         if m and m.group(1) not in out:
             url = _URL.search(ln)
-            out[m.group(1)] = url.group(1) if url else None
-    return list(out.items())
+            out[m.group(1)] = (url.group(1) if url else None, ln.strip())
+    return [(name, url, ln) for name, (url, ln) in out.items()]
+
+
+_DAY = r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})"
+_PROM = re.compile(r"공포·고시\s*" + _DAY)
+_EFF = re.compile(r"시행\s*" + _DAY)
+_KIND_NUM = re.compile(r"」\s*([^(\s]*)\s*\(\s*(?:([^·()]*?)\s*·\s*)?공포·고시")
+
+
+def _day(m: re.Match[str] | None) -> date | None:
+    if m is None:
+        return None
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+def from_head(name: str, url: str | None, line: str) -> LawChange:
+    """어느 목록에도 없는 재안내 법령: 제목 줄에 적힌 값(구분·번호·공포·시행·링크)으로 만든다.
+
+    제목 줄은 보고서 자동 생성·메일 탭이 법제처 원문 값으로 쓴 것이라 그대로 믿는다.
+    못 읽은 칸은 비워 둔다(화면 '확인 필요').
+    """
+    km = _KIND_NUM.search(line)
+    kind, number = (km.group(1) or None, km.group(2) or None) if km else (None, None)
+    return LawChange(
+        id=f"text:{_key(name)}",
+        law_name=name,
+        change_type=kind,
+        number=None if number in (None, "확인 필요") else number,
+        promulgated_at=_day(_PROM.search(line)),
+        effective_at=_day(_EFF.search(line)),
+        source_url=url,
+    )
 
 
 def _saved_names(run_id: int) -> set[str]:
     """그 주 메일 탭에 저장한 재안내 글의 법령명들 (공백 없앤 이름)."""
-    return {_key(name) for name, _ in _text_heads(run_id)}
+    return {_key(name) for name, _, _ in _text_heads(run_id)}
 
 
 def announced(before: date) -> list[Announced]:
@@ -263,14 +297,14 @@ def mail_laws(run_id: int) -> list[LawChange]:
         *watch._load().values(),  # noqa: SLF001 - 한 번 본 법령 기록 (공개 법령 정보)
     ]
     pool = [x for x in pool if not notices.is_notice(x)]
-    for name, url in heads:
+    for name, url, line in heads:
         if _key(name) in have:
             continue
         law = next((x for x in pool if url and x.source_url == url), None) or next(
             (x for x in pool if _key(x.law_name) == _key(name)), None
         )
         if law is None:
-            law = LawChange(id=f"text:{_key(name)}", law_name=name, source_url=url)
+            law = from_head(name, url, line)
         out.setdefault(law.id, law.model_copy(update={"law_name": name}))
         have.add(_key(name))
     return list(out.values())

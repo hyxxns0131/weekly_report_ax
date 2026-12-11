@@ -5,12 +5,13 @@
 //   오른쪽: 우리 고객사(목록·이번 주 건수·추가·수정). 이름을 누르면 그 고객사 소식 팝업
 //   맨 아래 접기: 담당자용 도구(자료 올리기)
 
+import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
 import { color, space } from "../../components/ui/tokens";
 import { analyze, rejudge } from "../../lib/api/b1/classify";
-import { collect, getItems, getSourceStatus } from "../../lib/api/b1/collect";
+import { collect, getFreshness, getItems, getSourceStatus } from "../../lib/api/b1/collect";
 import { buildSummaries, fetchLaw, getLaw, getLawMatches, getLawTargets, getSummaries } from "../../lib/api/b1/law";
 import { getMatches } from "../../lib/api/b1/match";
 import { getCustomers, getSources } from "../../lib/api/b1/settings";
@@ -64,6 +65,12 @@ const TEXT = {
   reviewTitle: "📝 이번 주 항목",
   needRun: "위 [▶ 자동 수집·분석]을 누르면 이번 주 항목이 여기에 나와요.",
   unknownError: "처리 중 오류가 났습니다",
+  // 12/11 KHS: 메일을 만든 뒤 여기서 고치면 메일은 저절로 다시 만들지 않는다. 담당자가 버튼을 누른다.
+  staleHead: "⚠ 자료가 바뀌었어요. 메일에 넣으려면 ",
+  staleAuto: "[보고서 자동 생성 → 메일 다시 만들기]",
+  staleOr: " 또는 ",
+  staleDrafts: "[보고서·메일 → 메일 만들기]",
+  staleTail: "를 눌러 주세요.",
 };
 
 // 담당자용 도구: 자료 올리기만 남긴다(12-03). 올리면 바로 분석해서 위쪽 보드에 반영한다.
@@ -159,11 +166,27 @@ async function readResults(run: Run, failed: string[]): Promise<OneClickData> {
   return { items, matches, laws, lawMatches, lawTargets, customers, failed, sources };
 }
 
-// 화면을 다시 열었을 때: 이번 실행에 이미 결과가 있으면 그대로 보여 준다.
-// 실패 출처 빨간 상자는 [고객사 선별하기]를 누른 그때만 띄운다(출처 배지에는 상태가 남는다).
+// 화면을 다시 열었을 때: 이번 실행에 이미 결과가 있으면 그대로 '완료'로 보여 준다.
+// 12/11 KHS: 보고서 자동 생성 탭에서 돌린 수집·분석도 같은 회차·같은 DB라서 여기서 그대로 보인다.
+// 실패 출처는 저장된 출처별 상태(GET /sources)에서 다시 센다.
 async function loadSaved(run: Run): Promise<OneClickData | null> {
   const data = await readResults(run, []);
-  return data.items.length > 0 || data.laws.length > 0 ? data : null;
+  if (data.items.length === 0 && data.laws.length === 0) return null;
+  const failed = data.sources.filter((s) => s.status === "failed").map((s) => `${s.name}(${s.message})`);
+  return { ...data, failed };
+}
+
+/** 메일을 만든 뒤 자료가 바뀌었으면 안내 줄 (12/11 KHS). API가 아직 없거나 실패하면 띄우지 않는다. */
+function StaleLine() {
+  return (
+    <p role="status" style={{ color: color.warning, border: `1px solid ${color.warning}`, borderRadius: 8, padding: space.sm, margin: `0 0 ${space.md}px`, fontWeight: 700 }}>
+      {TEXT.staleHead}
+      <Link href="/auto-report/">{TEXT.staleAuto}</Link>
+      {TEXT.staleOr}
+      <Link href="/drafts/?step=draft">{TEXT.staleDrafts}</Link>
+      {TEXT.staleTail}
+    </p>
+  );
 }
 
 function errorText(e: unknown): string {
@@ -258,7 +281,13 @@ export default function CollectPage() {
   const [summarizing, setSummarizing] = useState(false);
   const [pickCustomer, setPickCustomer] = useState(""); // 고객사 이름을 눌러 연 고객사별 요약 팝업
   const [judgeErr, setJudgeErr] = useState(""); // 고객사 목록을 못 읽어 다시 판단을 멈춤 (12-09)
+  const [stale, setStale] = useState(false); // 메일을 만든 뒤 자료가 바뀜 (12/11 KHS)
   const closePopup = useCallback(() => setPickCustomer(""), []);
+
+  const checkFresh = useCallback(async (runId: number) => {
+    const f = await getFreshness(runId).catch(() => null);
+    setStale(!!f?.stale);
+  }, []);
 
   // 법령·공문 AI 요약: 저장된 것 먼저 보이고, 없는 것만 뒤에서 만든다(시간 걸림)
   const loadSummaries = useCallback(async (runId: number) => {
@@ -286,6 +315,7 @@ export default function CollectPage() {
       setRun(r);
       setCustomers(cs);
       setView({ kind: "idle" });
+      setStale(false);
       if (!r) return;
       // 분석을 다시 누르지 않아도 지금 고객사 설정·판단 규칙으로 다시 판단 (LLM 분류는 다시 안 함)
       setView({ kind: "loading" });
@@ -299,13 +329,14 @@ export default function CollectPage() {
       }
       setView({ kind: "ok", data: saved });
       void loadSummaries(r.id);
+      void checkFresh(r.id);
     })().catch((e: unknown) => {
       if (alive) setView({ kind: "error", message: errorText(e) });
     });
     return () => {
       alive = false;
     };
-  }, [loadSummaries, pickedId, noRun]);
+  }, [loadSummaries, checkFresh, pickedId, noRun]);
 
   async function onRun() {
     setView({ kind: "loading" });
@@ -318,6 +349,7 @@ export default function CollectPage() {
       setView({ kind: "ok", data: res.data });
       setDetailsKey((k) => k + 1);
       void loadSummaries(res.run.id);
+      void checkFresh(res.run.id);
     } catch (e) {
       setView({ kind: "error", message: errorText(e) });
     } finally {
@@ -333,6 +365,7 @@ export default function CollectPage() {
       if (saved) setView({ kind: "ok", data: saved });
       void reloadStatus(); // 12-09: 사이드바·단계 바의 검토 필요 숫자도 새로
       void loadSummaries(run.id); // 무관 → 관련으로 바뀐 공문은 새로 요약
+      void checkFresh(run.id); // 관련/무관·고객사·추출 칸·법령을 고쳤으면 메일 다시 만들기 안내
     } catch (e) {
       setView({ kind: "error", message: errorText(e) });
     }
@@ -370,6 +403,7 @@ export default function CollectPage() {
           ✖ {judgeErr}
         </p>
       )}
+      {stale && <StaleLine />}
       <Suspense fallback={null}>
         <CustomerPopupGate customers={customers} onChanged={() => void customersChanged()} />
       </Suspense>
