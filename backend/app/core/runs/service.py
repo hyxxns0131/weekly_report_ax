@@ -57,10 +57,9 @@ def _steps(c: RunCounts) -> list[tuple[str, Group, str, bool, str]]:
             "select",
             "b1",
             "자료 선별",
-            c.raw_items > 0
-            and c.selected >= c.raw_items
-            and c.review_needed == 0
-            and c.empty_fields == 0,
+            # 12/11 HS: 빈 칸('확인 필요')은 메일을 막지 않으므로 단계 완료 조건에서 뺀다.
+            # 빈 칸 수는 상태 글과 '사람이 확인할 일'에 그대로 보인다.
+            c.raw_items > 0 and c.selected >= c.raw_items and c.review_needed == 0,
             sel_note,
         ),
         # 고객사 판단·법령 정리 단계는 12/8 자료 선별(/collect/) 한 화면으로 합쳤다 (LSH 요청,

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from app.b1_select import closed
 from app.b1_select.collect import auto, carry_over, service
 from app.b1_select.collect.base import CollectResult
-from app.b1_select.collect.sources import manual_upload, supabase_public
+from app.b1_select.collect.sources import manual_upload
 from app.core.period import ReportPeriod, report_period
 from app.core.schema import ExtractedInfo, RawItem, Selection, Source
 from app.core.storage import local_db, repo
@@ -101,7 +101,7 @@ def auto_run() -> auto.AutoStatus:
 def source_status(run_id: int) -> list[SourceStatus]:
     logs = {r["source"]: r for r in repo.list_collect_log(run_id)}
     names = {s["id"]: s["name"] for s in service.source_config()}
-    names[supabase_public.NAME] = "Supabase 공개 정보 DB"
+    # Supabase 공개 정보 DB 줄은 빼고 보여 준다 (12/11 HS: 보고서 수집에 안 써서 늘 '대기')
     latest: dict[str, str] = {}
     for raw in repo.list_raw(run_id):
         if raw.posted_at is None:
