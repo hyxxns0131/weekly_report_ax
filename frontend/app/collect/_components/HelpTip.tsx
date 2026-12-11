@@ -74,7 +74,8 @@ export function HelpTip({ lines }: { lines: string[] }) {
             }}
           >
             {lines.map((l, i) => (
-              <small key={i} style={{ display: "block", lineHeight: 1.5, marginTop: i > 0 ? 4 : 0 }}>
+              // keep-all: 한글 낱말 중간(예: "경|인청")에서 줄이 바뀌지 않게 낱말 단위로 바꾼다
+              <small key={i} style={{ display: "block", lineHeight: 1.5, marginTop: i > 0 ? 4 : 0, wordBreak: "keep-all" }}>
                 {l}
               </small>
             ))}
