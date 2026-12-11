@@ -74,10 +74,28 @@ def load_customer_names(token: str | None, source: str = "api") -> dict[str, str
 
 
 def load_reannounce(run_id: int, token: str | None, source: str = "api") -> list[dict[str, Any]]:
-    """LSH 법령 화면에서 [재안내 허용하기]를 누른 지난 개정 (b1 #96). 칸 값 그대로 돌려준다."""
+    """이 주 재안내 글에 든 법령 + [재안내 허용] 법령 (b1 #96, #165부터 law/announced.mail_items).
+
+    고객사 메일 거르기·허용 취소 경고(_allowed_heads·_law_who)가 쓴다. 고르기 목록은
+    load_reannounce_candidates를 쓴다. 칸 값 그대로 돌려준다.
+    """
     if source == "sample":
         return []
     rows: list[dict[str, Any]] = _get(f"/runs/{run_id}/law/reannounce", token)
+    return rows
+
+
+def load_reannounce_candidates(
+    run_id: int, token: str | None, source: str = "api"
+) -> list[dict[str, Any]]:
+    """재안내 고르기 목록 = b1 재안내 후보 (#165, 12/11 LSH).
+
+    예전에 안내한 법령(마감한 주에 나간 법령 + 과거 메일) 중 시행일이 마감일 기준 앞뒤 6개월 안.
+    한 줄 = {item(ReannounceItem 칸), when, last_announced, how}. 정렬은 b1이 해서 준다.
+    """
+    if source == "sample":
+        return []
+    rows: list[dict[str, Any]] = _get(f"/runs/{run_id}/law/reannounce/candidates", token)
     return rows
 
 

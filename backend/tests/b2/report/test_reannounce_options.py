@@ -1,4 +1,4 @@
-"""B2-01 재안내 고르기 목록 (b1 #96 칸 값 → 과거 메일 모양 글)."""
+"""B2-01 재안내 고르기 목록 (b1 재안내 후보 #165 → 과거 메일 모양 글)."""
 
 from typing import Any
 
@@ -76,14 +76,56 @@ def test_intro_names_every_picked_law() -> None:
     assert "이전에 안내드린 「식품등의 표시기준」, 「가상 고시」의 개정사항에 대하여" in first
 
 
+def _candidate(raw: dict[str, Any], when: str, last: str, how: str) -> dict[str, Any]:
+    """b1 GET /law/reannounce/candidates 한 줄 (#165): {item, when, last_announced, how}."""
+    return {"item": raw, "when": when, "last_announced": last, "how": how}
+
+
 def test_options_api(
     client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(router, "load_reannounce", lambda *_a, **_k: [RAW])
+    """고르기 목록은 b1 재안내 후보를 읽고, 후보 정보(when·last_announced·how)를 붙인다."""
+    row = _candidate(RAW, "곧 시행", "2026년 11월 4주차", "과거 메일")
+    monkeypatch.setattr(router, "load_reannounce_candidates", lambda *_a, **_k: [row])
     res = client.get("/api/b2/runs/1/report/reannounce/options", headers=auth_headers)
     assert res.status_code == 200
     [opt] = res.json()
     assert opt["law_id"] == "law:1" and opt["text"].startswith("# [「식품등의 표시기준」")
+    assert (opt["when"], opt["last_announced"], opt["how"]) == (
+        "곧 시행",
+        "2026년 11월 4주차",
+        "과거 메일",
+    )
+    # 후보 정보는 화면 표시용이라 메일에 들어갈 글에는 없다
+    assert "곧 시행" not in opt["text"] and "과거 메일" not in opt["text"]
+
+
+def test_options_keep_b1_order(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """정렬은 b1이 해서 준다 → b2는 순서를 바꾸지 않는다 (시행일이 늦은 것이 먼저 와도 그대로)."""
+    later = {**RAW, "law_id": "law:2", "effective_at": "2027-03-01"}
+    earlier = {**RAW, "law_id": "law:3", "effective_at": "2026-07-01"}
+    rows = [
+        _candidate(later, "곧 시행", "2026년 12월 1주차", "새 법령"),
+        _candidate(earlier, "이미 시행", "2026년 9월 2주차", "재안내"),
+    ]
+    monkeypatch.setattr(router, "load_reannounce_candidates", lambda *_a, **_k: rows)
+    res = client.get("/api/b2/runs/1/report/reannounce/options", headers=auth_headers)
+    assert [o["law_id"] for o in res.json()] == ["law:2", "law:3"]
+
+
+def test_undated_candidate_is_listed(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """시행일 없는 후보(b1 '시행일 확인 필요')도 깨지지 않고 목록에 나온다."""
+    undated = {**RAW, "law_id": "law:4", "effective_at": None}
+    row = _candidate(undated, "시행일 확인 필요", "2026년 10월 4주차", "새 법령")
+    monkeypatch.setattr(router, "load_reannounce_candidates", lambda *_a, **_k: [row])
+    res = client.get("/api/b2/runs/1/report/reannounce/options", headers=auth_headers)
+    assert res.status_code == 200
+    [opt] = res.json()
+    assert opt["when"] == "시행일 확인 필요" and opt["effective_at"] is None
 
 
 def test_options_api_b1_error(
@@ -92,7 +134,7 @@ def test_options_api_b1_error(
     def fail(*_a: object, **_k: object) -> list[dict[str, Any]]:
         raise B1Unavailable("b1 결과를 읽지 못했습니다")
 
-    monkeypatch.setattr(router, "load_reannounce", fail)
+    monkeypatch.setattr(router, "load_reannounce_candidates", fail)
     res = client.get("/api/b2/runs/1/report/reannounce/options", headers=auth_headers)
     assert res.status_code == 502
 
@@ -135,6 +177,34 @@ def test_old_dash_dates_are_not_flagged_stale() -> None:
     period = (date(2026, 11, 30), date(2026, 12, 6))
     lines = check_lines([], period, old, allowed_heads={text.splitlines()[0]})
     assert not any("허용 목록에 없는" in ln for ln in lines)
+
+
+def test_law_b1_found_without_dates_is_not_flagged_stale() -> None:
+    """b1이 어디서도 못 찾은 법령(#166 "text:…")은 날짜 없이 온다. 법령명이 같으면 경고하지 않는다.
+
+    (12/11 #166 리뷰: 제목 줄 전체로 비교하면 날짜가 달라 "허용 목록에 없는"으로 잘못 떴다)
+    """
+    from datetime import date
+
+    from app.b2_mail.report.section2_law import check_lines
+
+    saved = (
+        "# [「가상 고시」 일부개정 (공포·고시 2026.03.02. · 시행 2026.12.01.)]"
+        "(https://example.org/x)\n1. 대상 제품: 가상 제품"
+    )
+    b1_row = {
+        "law_id": "text:가상고시",
+        "law_name": "가상 고시",
+        "source_url": "https://example.org/x",
+    }
+    head = reannounce_option(b1_row).text.splitlines()[0]
+    period = (date(2026, 11, 30), date(2026, 12, 6))
+    lines = check_lines([], period, saved, allowed_heads={head})
+    assert not any("허용 목록에 없는" in ln for ln in lines)
+    # 다른 법령만 허용돼 있으면 여전히 경고한다
+    other = reannounce_option({**b1_row, "law_name": "다른 고시"}).text.splitlines()[0]
+    lines = check_lines([], period, saved, allowed_heads={other})
+    assert any("허용 목록에 없는" in ln for ln in lines)
 
 
 def test_old_saved_text_moves_source_to_heading() -> None:
