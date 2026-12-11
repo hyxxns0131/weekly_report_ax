@@ -1,5 +1,6 @@
 """B2-02~04 메일 초안 엔드포인트."""
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +13,7 @@ from app.core.auth.deps import current_token, require_login
 from app.core.schema import MailDraft
 from app.core.storage import repo
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -38,9 +40,19 @@ def make_drafts(
     run_id: int, token: Annotated[str | None, Depends(current_token)], source: str = "api"
 ) -> list[MailDraft]:
     try:
-        return service.generate(run_id, token, source)
+        drafts = service.generate(run_id, token, source)
     except B1Unavailable as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    # 12/11 HS: 보고서 자동 생성 탭과 결과가 같도록 '확인 필요' 줄을 같은 AI 정리로 채운다
+    # (core/auto_report/ai_polish). 담당자가 고친 본문(final_body)은 건드리지 않는다.
+    # AI가 꺼졌거나 실패하면 초안은 그대로 둔다.
+    from app.core.auto_report import ai_polish
+
+    try:
+        ai_polish.polish(run_id, token, source)
+    except Exception:  # noqa: BLE001 - 정리만 실패한 것이라 초안은 그대로 쓴다
+        log.warning("메일 경고 정리 실패 (run %s)", run_id, exc_info=True)
+    return [repo.get_draft(d.id) or d for d in drafts]
 
 
 @router.get("/runs/{run_id}/drafts", response_model=list[MailDraft])

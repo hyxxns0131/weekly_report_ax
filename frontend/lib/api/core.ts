@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AutoGmailOut, AutoJob, AutoStatus, AiTest, CloseCheck, ConnId, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AutoGmailOut, AutoJob, AutoStatus, AiTest, CloseCheck, ConnId, Freshness, ReannounceView, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -92,3 +92,10 @@ export const getAutoReport = () => apiFetch<AutoStatus>("/core/auto-report/statu
 export const runAutoReport = () => apiFetch<AutoJob>("/core/auto-report/run", { method: "POST" });
 export const autoReportToGmail = (runId: number) =>
   apiFetch<AutoGmailOut>(`/core/auto-report/${runId}/to-gmail`, { method: "POST" });
+export const remakeAutoMail = () => apiFetch<AutoJob>("/core/auto-report/remake", { method: "POST" });
+// 메일을 만든 뒤 자료가 바뀌었는지 (2번 보고서 자동 생성·4번 보고서·메일 탭 공용, 12/11)
+export const getMailFreshness = (runId: number) => apiFetch<Freshness>(`/core/auto-report/${runId}/freshness`);
+export const getAutoReannounce = (runId: number) =>
+  apiFetch<ReannounceView>(`/core/auto-report/${runId}/reannounce`);
+export const redoAutoReannounce = (runId: number) =>
+  apiFetch<ReannounceView>(`/core/auto-report/${runId}/reannounce/redo`, { method: "POST" });

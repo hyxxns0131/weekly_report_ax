@@ -5,7 +5,7 @@
 
 import random
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -73,51 +73,105 @@ def test_tip_all_used_picks_oldest() -> None:
 # ── 법령 재안내 ────────────────────────────────────────────
 
 
-def _law(lid: str, eff: date | None) -> LawChange:
-    return LawChange(id=lid, law_name=f"가상 고시 {lid}", effective_at=eff)
+def _cand(lid: str, when: str, eff: str | None = None) -> dict[str, Any]:
+    """b1 재안내 후보 한 줄 (reannounce_pick.candidates 모양)."""
+    return {
+        "law_id": lid,
+        "title": f"가상 고시 {lid}",
+        "law_name": f"가상 고시 {lid}",
+        "effective_at": eff,
+        "when": when,
+        "last_announced": "2026년 11월 3주차",
+        "how": "새 법령",
+    }
 
 
-def test_rule_pick_prefers_upcoming_then_recent() -> None:
-    today = date(2026, 12, 10)
-    laws = [
-        _law("old", today - timedelta(days=30)),
-        _law("recent", today - timedelta(days=3)),
-        _law("soon", today + timedelta(days=5)),
-        _law("later", today + timedelta(days=40)),
-    ]
-    assert reannounce_pick.rule_pick(laws, today) == ["soon"]
-    assert reannounce_pick.rule_pick(laws[:2], today) == ["recent"]
-    assert reannounce_pick.rule_pick([], today) == []
+SOON, DONE, UNDATED = "곧 시행", "이미 시행", "시행일 확인 필요"
 
 
-def test_pick_falls_back_to_rule_when_ai_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    today = date(2026, 12, 10)
-    laws = [_law("a", today - timedelta(days=3)), _law("b", today + timedelta(days=2))]
-    monkeypatch.setattr(reannounce_pick, "candidates", lambda *a: laws)
-    got = reannounce_pick.pick(1, today)
-    assert got.law_ids == ["b"] and got.by_ai is False
+def test_pool_is_all_dated_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_cand("a", SOON, "2026-12-20"), _cand("c", DONE, "2026-11-01")]
+    monkeypatch.setattr(reannounce_pick, "candidates", lambda *a: rows)
+    assert [r["law_id"] for r in reannounce_pick.pool(1)] == ["a", "c"]  # 담당자가 고르지 않는다
 
 
-def test_ai_pick_keeps_only_known_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    today = date(2026, 12, 10)
-    laws = [_law("a", today), _law("b", today)]
+def test_candidates_drop_undated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.b1_select.law import announced, reannounce
+
+    def cand(lid: str, when: str, eff: date | None) -> announced.Candidate:
+        none = dict.fromkeys(
+            ["change_type", "number", "promulgated_at", "articles", "summary", "ai_summary"]
+        )
+        item = reannounce.ReannounceItem(
+            law_id=lid, title=lid, law_name=lid, effective_at=eff, source_url=None, text="", **none
+        )
+        return announced.Candidate(item=item, when=when, last_announced="", how="새 법령")
+
+    got = [cand("a", SOON, date(2026, 12, 20)), cand("u", UNDATED, None)]
+    monkeypatch.setattr(announced, "candidates", lambda rid: got)
+    assert [r["law_id"] for r in reannounce_pick.candidates(1)] == ["a"]
+
+
+def _fake_customers_for_reannounce(
+    monkeypatch: pytest.MonkeyPatch, who: dict[str, list[str]], staff: dict[str, list[str]]
+) -> None:
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.match import customers as match_customers
+    from app.core.auto_report import ai_review
+
+    monkeypatch.setattr(match_customers, "load_customers", lambda: [])
+    monkeypatch.setattr(match_customers, "names", lambda: {"C001": "A사", "C002": "B사"})
+    monkeypatch.setattr(
+        ai_review,
+        "_profiles",
+        lambda ids: [{"customer_id": c, "keywords": ["영국-위스키"]} for c in ids],
+    )
+    monkeypatch.setattr(reannounce_pick, "_laws", lambda rid: {k: LawChange(id=k) for k in who})
+    monkeypatch.setattr(law_customers, "reannounce_to", lambda rid, law, cs: who[law.id])
+    monkeypatch.setattr(
+        law_customers, "staff_values", lambda rid, lid: {c: True for c in staff.get(lid, [])}
+    )
+
+
+def test_assign_ai_picks_per_customer_and_keeps_staff(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_cand("g", SOON, "2026-12-31"), _cand("s", DONE, "2026-11-09")]
+    _fake_customers_for_reannounce(
+        monkeypatch, {"g": ["C001", "C002"], "s": ["C001"]}, {"s": ["C001"]}
+    )
     sent: list[str] = []
 
     def fake(system: str, user: str, version: str, **_: Any) -> dict[str, Any]:
         sent.append(user)
-        return {
-            "picks": [
-                {"law_id": "zzz", "reason": "없는 법령"},
-                {"law_id": "b", "reason": "곧 시행"},
-                {"law_id": "b", "reason": "중복"},
-            ]
-        }
+        cid = "C001" if "C001" in user else "C002"
+        if cid == "C001":  # g는 C001에 안 중요, s는 AI가 뺐지만 담당자가 넣은 고객사
+            return {"picks": [{"law_id": "zzz", "reason": "없는 법령"}]}
+        return {"picks": [{"law_id": "g", "importance": "높음", "reason": "위스키 표시"}]}
 
     monkeypatch.setattr(reannounce_pick.llm, "call_json", fake)
-    monkeypatch.setattr(reannounce_pick, "candidates", lambda *a: laws)
-    got = reannounce_pick.pick(1, today)
-    assert got.law_ids == ["b"] and got.by_ai and "곧 시행" in got.reason
-    assert "A사" not in sent[0]  # 공개 법령 정보만 보낸다
+    got = reannounce_pick.assign(1, rows, "2026-12-11")
+    assert got.by_ai
+    assert got.keep == {"가상고시g": ["C002"], "가상고시s": ["C001"]}
+    assert [r["law_id"] for r in got.rows] == ["g", "s"]  # 담당자용 = 화주들이 받은 법령 전부
+    assert all("A사" not in u and "B사" not in u for u in sent)  # 이름은 보내지 않는다
+
+
+def test_assign_without_ai_keeps_b1_recipients(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [_cand("g", SOON, "2026-12-31"), _cand("n", SOON, "2027-01-01")]
+    _fake_customers_for_reannounce(monkeypatch, {"g": ["C001", "C002"], "n": []}, {})
+    got = reannounce_pick.assign(1, rows, "2026-12-11")  # LLM_ENABLED=false
+    assert not got.by_ai
+    assert got.keep == {"가상고시g": ["C001", "C002"]}
+    assert [r["law_id"] for r in got.rows] == ["g"]  # 아무도 안 받는 법령은 담당자용에서도 뺀다
+
+
+def test_narrow_only_when_text_is_ours() -> None:
+    keep = {reannounce_pick.KEEP: {"가상고시g": ["C002"]}}
+    who = {"law:g": ["C001", "C002"], "law:new": ["C001"]}
+    names = {"law:g": "가상 고시 g"}
+    ours = {**keep, "reannounce": "글", reannounce_pick.TEXT: "글"}
+    assert reannounce_pick.narrow(ours, who, names) == {"law:g": ["C002"], "law:new": ["C001"]}
+    staff_text = {**keep, "reannounce": "담당자 글", reannounce_pick.TEXT: "글"}
+    assert reannounce_pick.narrow(staff_text, who, names) == who
 
 
 # ── 버튼 1: 순서 ───────────────────────────────────────────
@@ -174,12 +228,19 @@ def test_full_run_keeps_saved_tip_and_reannounce(monkeypatch: pytest.MonkeyPatch
     from app.b2_mail import input as b2_input
 
     rid = _run("2026-12-10")
-    repo.save_report(rid, {"tip": "담당자가 쓴 팁", "reannounce": "담당자가 쓴 재안내"})
+    repo.save_report(
+        rid,
+        {
+            "tip": "담당자가 쓴 팁",
+            "reannounce": "담당자가 쓴 재안내",
+            "keep_empty_sections": ["inspection", "law", "tip"],  # 12/10 이 탭이 켜 둔 값
+        },
+    )
     calls: list[str] = []
     _fake_b1_b2(monkeypatch, rid, calls)
     monkeypatch.setattr(b2_input, "load_selection", lambda r, t, source="api": _ws(r))
     monkeypatch.setattr(
-        reannounce_pick, "pick", lambda *a: pytest.fail("저장된 재안내가 있으면 고르지 않는다")
+        reannounce_pick, "pool", lambda *a: pytest.fail("저장된 재안내가 있으면 고르지 않는다")
     )
     monkeypatch.setattr(
         tip_pick, "pick", lambda *a: pytest.fail("저장된 팁이 있으면 고르지 않는다")
@@ -189,6 +250,7 @@ def test_full_run_keeps_saved_tip_and_reannounce(monkeypatch: pytest.MonkeyPatch
     assert job.state == "done" and calls == ["collect", "report", "drafts"]
     saved = repo.get_report(rid) or {}
     assert saved["tip"] == "담당자가 쓴 팁" and saved["reannounce"] == "담당자가 쓴 재안내"
+    assert "keep_empty_sections" not in saved  # 빈 섹션은 메일 탭처럼 뺀다 (12/11)
     states = {s.id: s.state for s in job.steps}
     assert states["reannounce"] == "skipped" and states["tip"] == "skipped"
 
@@ -201,7 +263,7 @@ def test_no_reannounce_when_new_law_this_week(monkeypatch: pytest.MonkeyPatch) -
     _fake_b1_b2(monkeypatch, rid, calls)
     new = LawChange(id="law:1", law_name="가상 고시", effective_at=date(2026, 12, 9))
     monkeypatch.setattr(b2_input, "load_selection", lambda r, t, source="api": _ws(r, [new]))
-    monkeypatch.setattr(reannounce_pick, "pick", lambda *a: pytest.fail("새 개정이 있으면 안 고름"))
+    monkeypatch.setattr(reannounce_pick, "pool", lambda *a: pytest.fail("새 개정이 있으면 안 고름"))
     job = service.Job(steps=[service.Step(id=i, name=n) for i, n in service.STEPS])
     service.run_steps(job, "tok", NOW)
     step = next(s for s in job.steps if s.id == "reannounce")
@@ -246,6 +308,23 @@ def test_to_gmail_approves_clean_and_skips_warned(monkeypatch: pytest.MonkeyPatc
     assert got.approved_by == "담당자1" and got.gmail_draft_id == f"g{clean.id}"
     other = repo.get_draft(warned.id)
     assert other is not None and other.status == MailStatus.draft and other.gmail_draft_id is None
+
+
+def test_approve_all_approves_with_warnings_but_not_other_customer() -> None:
+    from app.b2_mail.draft.checks import OTHER_CUSTOMER
+
+    rid = _run("2026-12-10")
+    staff = _draft(rid, None, ["'확인 필요' 남음 1줄"])
+    clean = _draft(rid, "C001", [])
+    leak = _draft(rid, "C002", [f"{OTHER_CUSTOMER}: B사"])
+    assert service.approve_all(rid, "담당자1") == (2, 1)
+    for d in (staff, clean):
+        got = repo.get_draft(d.id)
+        assert got is not None and got.status == MailStatus.approved
+        assert got.approved_by == "담당자1"
+    other = repo.get_draft(leak.id)
+    assert other is not None and other.status == MailStatus.draft
+    assert service.approve_all(rid, "담당자1") == (0, 1)  # 이미 승인한 것은 다시 안 함
 
 
 def test_to_gmail_puts_checked_warnings_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,34 +375,62 @@ def test_api_run_refused_when_week_closed(client: TestClient, auth_headers: dict
 # ── 2차 (12-10): 재안내 후보 넓히기 · 빈 섹션 남기기 ──────────
 
 
-def test_candidates_use_past_laws_and_skip_this_week(monkeypatch: pytest.MonkeyPatch) -> None:
-    rid = _run("2026-12-10")  # 수집 기간 12/5~12/11
-    past = LawChange(id="law:past", law_name="가상 고시 갑", promulgated_at=date(2026, 11, 27))
-    this_week = LawChange(id="law:now", law_name="가상 고시 을", promulgated_at=date(2026, 12, 8))
-    no_date = LawChange(id="law:nodate", law_name="가상 고시 병")
-    old = LawChange(id="law:old", law_name="가상 고시 정", promulgated_at=date(2026, 9, 1))
-    monkeypatch.setattr(
-        reannounce_pick, "_fresh", lambda lo, hi, notes: [past, this_week, no_date, old]
-    )
-    got = {x.id for x in reannounce_pick.candidates(rid, date(2026, 12, 10))}
-    assert got == {"law:past"}
-
-
-def test_reannounce_text_for_law_not_in_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reannounce_text_from_candidate() -> None:
     rid = _run("2026-12-10")
-    law = LawChange(
-        id="law:past",
-        law_name="가상 표시기준",
-        change_type="일부개정",
-        number="제2026-1호",
-        promulgated_at=date(2026, 11, 27),
-        effective_at=date(2026, 12, 20),
-        ai_summary="가상 요약 문장",
-        source_url="https://example.org/law",
-    )
-    texts = service.reannounce_texts(rid, [law])
+    row = {
+        **_cand("law:past", SOON, "2026-12-20"),
+        "law_name": "가상 표시기준",
+        "change_type": "일부개정",
+        "number": "제2026-1호",
+        "promulgated_at": "2026-11-27",
+        "ai_summary": "가상 요약 문장",
+        "source_url": "https://example.org/law",
+    }
+    texts = service.reannounce_texts(rid, [row])
     assert len(texts) == 1
-    assert "가상 표시기준" in texts[0] and "제2026-1호" in texts[0] and "가상 요약 문장" in texts[0]
+    assert "「가상 표시기준」" in texts[0] and "제2026-1호" in texts[0]
+    assert "가상 요약 문장" in texts[0]
+
+
+def test_make_reannounce_uses_ai_rows_and_redo_replaces_staff_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rid = _run("2026-12-10")
+    rows = [_cand("a", SOON, "2026-12-20"), _cand("c", DONE, "2026-11-01")]
+    monkeypatch.setattr(reannounce_pick, "candidates", lambda *a: rows)
+    monkeypatch.setattr(
+        reannounce_pick,
+        "assign",
+        lambda rid, rs, today: reannounce_pick.Assign(
+            rows=[rs[1]], keep={"가상고시c": ["C001"]}, customers=[], by_ai=True, reason="테스트"
+        ),
+    )
+    repo.save_report(rid, {"reannounce": "담당자가 메일 탭에서 쓴 글"})
+    view = service.reannounce_view(rid)
+    assert view.staff_text and all(not i.customers for i in view.items)
+    view = service.redo_reannounce(rid, "2026-12-11")
+    text = (repo.get_report(rid) or {})["reannounce"]
+    assert "「가상 고시 c」" in text and "가상 고시 a" not in text
+    assert not view.staff_text and view.items[1].customers == ["C001"]
+
+
+def test_law_sent_rows_only_for_customers_that_got_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.storage import law_sent
+
+    monkeypatch.setattr(law_sent, "_key", lambda: None)
+
+    laws = {
+        "law:1": ("가상 고시 갑", date(2026, 12, 20), "new"),
+        "law:2": ("가상 고시 을", None, "reannounce"),
+        "law:3": (None, None, "new"),  # 이름 없으면 뺀다
+    }
+    who = {"law:1": ["C001", "C002"], "law:2": ["C002"], "law:3": ["C001"], "law:9": ["C001"]}
+    rows = law_sent.rows_for(5, "2026년 12월 2주차", laws, who, {"C002"})
+    got = {(r["law_key"], r["customer_id"], r["kind"]) for r in rows}
+    assert got == {("가상고시갑", "C002", "new"), ("가상고시을", "C002", "reannounce")}
+    assert all("A사" not in str(r) for r in rows)
+    assert law_sent.record([]) == ""
+    assert "건너뜀" in law_sent.record(rows)  # 키가 없는 PC
 
 
 def test_compose_keeps_empty_sections_only_when_asked() -> None:
@@ -555,3 +662,60 @@ def test_polish_drafts_keeps_staff_body_and_rechecks_numbers() -> None:
     assert kept is not None and kept.final_body == "담당자가 고친 글 (확인 필요)"
     assert kept.ai_body == "\n".join(TIP)  # 담당자가 고친 초안은 건드리지 않는다
     assert res.drafts == 1 and res.left == 0
+
+
+def test_mail_tab_make_drafts_runs_same_polish(monkeypatch: pytest.MonkeyPatch) -> None:
+    """보고서·메일 탭 [메일 만들기]도 자동 생성 탭과 같은 AI 정리를 거친다 (12/11 HS)."""
+    from app.b2_mail.draft import router as draft_router
+    from app.core.auto_report import ai_polish
+
+    rid = _run("2026-12-10")
+    d = _draft(rid, "C001", [])
+    called: list[tuple[int, str]] = []
+    monkeypatch.setattr(draft_router.service, "generate", lambda r, t, s: [d])
+    monkeypatch.setattr(ai_polish, "polish", lambda r, t, s="api": called.append((r, s)))
+    got = draft_router.make_drafts(rid, "tok", "api")
+    assert called == [(rid, "api")] and [x.id for x in got] == [d.id]
+
+    def boom(*a: Any) -> None:
+        raise RuntimeError("AI 오류")
+
+    monkeypatch.setattr(ai_polish, "polish", boom)
+    assert [x.id for x in draft_router.make_drafts(rid, "tok", "api")] == [d.id]  # 실패해도 초안
+
+
+def test_freshness_stale_after_selection_or_report_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """메일을 만든 뒤 자료(b1 결과·재안내·팁)가 바뀌면 '다시 만들기'를 띄운다 (12/11)."""
+    from app.b2_mail import input as b2_input
+    from app.core.auto_report import freshness
+
+    rid = _run("2026-12-10")
+    assert not freshness.check(rid, "tok").has_drafts
+    _draft(rid, "C001", [])
+    ws = _ws(rid)
+    monkeypatch.setattr(b2_input, "load_selection", lambda r, t, s="api": ws)
+    freshness.remember(rid, ws)
+    assert not freshness.check(rid, "tok").stale
+    saved = repo.get_report(rid) or {}
+    repo.save_report(rid, {**saved, "tip": "담당자가 바꾼 팁"})
+    assert freshness.check(rid, "tok").stale
+    freshness.remember(rid, ws)
+    law = LawChange(id="law:9", law_name="가상 고시")
+    monkeypatch.setattr(b2_input, "load_selection", lambda r, t, s="api": _ws(r, [law]))
+    assert freshness.check(rid, "tok").stale
+
+
+def test_mail_only_skips_collect(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.b1_select.collect import auto as b1_auto
+    from app.b2_mail import input as b2_input
+
+    rid = _run("2026-12-10")
+    calls: list[str] = []
+    _fake_b1_b2(monkeypatch, rid, calls)
+    monkeypatch.setattr(b1_auto, "run_once", lambda now: pytest.fail("다시 만들기는 수집 안 함"))
+    monkeypatch.setattr(b2_input, "load_selection", lambda r, t, source="api": _ws(r))
+    monkeypatch.setattr(tip_pick, "pick", lambda *a: None)
+    job = service.Job(steps=[service.Step(id=i, name=n) for i, n in service.STEPS], run_id=rid)
+    service.run_steps(job, "tok", NOW, mail_only=True)
+    assert job.state == "done" and calls == ["report", "drafts"]
+    assert next(s for s in job.steps if s.id == "collect").state == "skipped"

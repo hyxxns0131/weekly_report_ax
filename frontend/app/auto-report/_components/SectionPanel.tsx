@@ -1,6 +1,6 @@
 "use client";
-// 메일 섹션 4개: 부적합 · 통관단계 검사지시 · 법령 · 검역 정보. 보고서 자동 생성은 4개를 모두 넣는다
-// (내용이 없으면 "해당 없음" 문장). 담당자가 보고서·메일 탭에서 [이번 주 빼기]한 섹션만 빠진다.
+// 메일 섹션 4개: 부적합 · 통관단계 검사지시 · 법령 · 검역 정보. 보고서·메일 탭 [메일 만들기]와 같다
+// (12/11 HS): 내용이 없는 섹션과 담당자가 [이번 주 빼기]한 섹션은 메일에서 빠진다.
 
 import { useEffect, useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
@@ -59,7 +59,7 @@ export function SectionPanel({ runId, reload }: { runId: number; reload: number 
               ) : c ? (
                 <Badge tone="success">메일에 들어감 · {c}건</Badge>
               ) : counts ? (
-                <Badge tone="warning">내용 없음 → "해당 없음" 문장으로 들어감</Badge>
+                <Badge tone="muted">이번 주 내용 없음 → 메일에서 빠짐</Badge>
               ) : (
                 <Badge tone="muted">메일을 만들면 보여요</Badge>
               )}

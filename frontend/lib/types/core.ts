@@ -416,4 +416,27 @@ export interface AutoGmailOut {
   skipped: number;
   failed: number;
   items: AutoGmailItem[];
+  law_log: string; // 누가 어느 법령을 받았는지 Supabase 기록 결과 (12/11)
+}
+// 메일을 만든 뒤 자료가 바뀌었는지 (12/11, 2·4번 탭 공용)
+export interface Freshness {
+  has_drafts: boolean;
+  stale: boolean;
+  message: string;
+}
+// [AI가 고른 재안내] (12/11). b1 재안내 후보(안내한 법령, 시행 ±6개월) + 고객사마다 AI가 넣은 결과
+export type ReannounceWhen = "곧 시행" | "이미 시행"; // 시행일 없는 법령은 후보에서 뺀다
+export interface ReannounceRow {
+  law_id: string;
+  title: string;
+  effective_at: string | null;
+  when: ReannounceWhen;
+  last_announced: string;
+  customers: string[]; // AI가 이 법령을 넣은 고객사(가명 ID). 비면 이번 주 재안내에서 빠짐
+}
+export interface ReannounceView {
+  run_id: number;
+  items: ReannounceRow[];
+  has_new_law: boolean;
+  staff_text: boolean; // 보고서·메일 탭에서 담당자가 쓴 재안내 글을 쓰는 중
 }
