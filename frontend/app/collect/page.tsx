@@ -143,7 +143,7 @@ async function runAll(
   onProgress({ step: 2, pct: SPAN.law[0], note: "", failed: failedCount });
   const law = await fetchLaw(run.id);
   // 결과 읽기
-  onProgress({ step: 3, pct: SPAN.read[0], note: "", failed: failedCount + law.errors.length });
+  onProgress({ step: 3, pct: SPAN.read[0], note: "", failed: failedCount + (law.failed ? 1 : 0) }); // 완료 줄과 같은 기준
   // 법제처 실패는 여기 넣지 않는다: 서버가 출처 상태(law_api 줄)에 남기고 RunBar가 따로 안내한다 (12-12)
   const failed = collected
     .filter((c) => c.status === "failed")

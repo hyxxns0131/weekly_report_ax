@@ -50,6 +50,9 @@ class LawFetchResult(BaseModel):
     added: int
     errors: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)  # 실패가 아닌 안내 (예: 건너뛴 드라이브 문서)
+    # 법제처 자체가 실패했는지 (12-12): 출처 줄 '✖ 수집 실패'와 같은 기준.
+    # 화면 진행 막대도 이걸로 센다
+    failed: bool = False
 
 
 def law_source() -> dict[str, Any]:
@@ -242,19 +245,26 @@ def only_after_deadline(
 
 
 def _log(
-    run_id: int, demo: bool, from_api: list[LawChange], picked: list[LawChange], errors: list[str]
-) -> None:
+    run_id: int,
+    demo: bool,
+    from_api: list[LawChange],
+    api_errors: list[str],
+    picked: list[LawChange],
+    errors: list[str],
+) -> bool:
     """법제처 결과를 다른 출처처럼 수집 기록(collect_log)에 남긴다 (12-12 KHW).
 
     화면 출처 줄에 '법제처 법령·고시 개정 ✔ 수집 / ✖ 수집 실패'로 보이고, 새로고침·탭 이동
     뒤에도 실패 경고가 남는다(전에는 응답에만 있어 화면을 다시 열면 사라졌다).
-    다시 받아 성공하면 바뀐다. 법제처에서 한 건도 못 받고 오류가 있으면 실패(등록 IP·OC 문제 등),
-    일부 본문만 실패면 수집으로 본다.
+    다시 받아 성공하면 바뀐다. 법제처에서 한 건도 못 받고 법제처 오류(api_errors)가 있으면
+    실패(등록 IP·OC 문제 등). 일부 본문만 실패했거나 Supabase 같은 다른 곳만 실패하면 수집으로 본다.
+    errors(전체)는 마우스를 올리면 보이는 메시지로만 쓴다. 실패했는지 돌려준다.
     """
     count = len([c for c in picked if not notices.is_notice(c)])
-    failed = not demo and bool(errors) and not from_api
+    failed = not demo and bool(api_errors) and not from_api
     message = " · ".join(errors) if errors else f"법령 {count}건"
     repo.save_collect_log(run_id, "law_api", "failed" if failed else "ok", count, message)
+    return failed
 
 
 def fetch(run_id: int) -> LawFetchResult:
@@ -268,10 +278,12 @@ def fetch(run_id: int) -> LawFetchResult:
     s = get_settings()
     demo = cfg.get("mode") == "demo" or not s.law_api_oc
     from_api: list[LawChange] = []
+    api_errors: list[str] = []  # 법제처 오류만 (실패 판정용, Supabase 오류는 따로)
     if demo:
         found = {c.id: c for c in _from_demo(cfg, errors)}
     else:
-        from_api = _from_law_api(start, end, errors)
+        from_api = _from_law_api(start, end, api_errors)
+        errors.extend(api_errors)
         found = {c.id: c for c in from_api}
         for c in _from_supabase(errors):
             found.setdefault(c.id, c)
@@ -296,7 +308,7 @@ def fetch(run_id: int) -> LawFetchResult:
         note = drive_upload.save(end, [c for c in picked if not notices.is_notice(c)])
         if note:
             notes.append(note)
-    _log(run_id, demo, from_api, picked, errors)
+    failed = _log(run_id, demo, from_api, api_errors, picked, errors)
     lo, hi = new_in_force.window(start, end)
     return LawFetchResult(
         window_start=lo,
@@ -305,4 +317,5 @@ def fetch(run_id: int) -> LawFetchResult:
         added=len(picked),
         errors=errors,
         notes=notes,
+        failed=failed,
     )
