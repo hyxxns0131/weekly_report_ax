@@ -50,8 +50,18 @@ def check(run_id: int, token: str | None, source_mode: str = "api") -> Freshness
 
     has = bool(repo.list_drafts(run_id))
     saved = repo.get_report(run_id) or {}
-    if not has or not saved.get(BASIS):
-        return Freshness(has_drafts=has, stale=False, message="")
+    if not has:
+        return Freshness(has_drafts=False, stale=False, message="")
+    if not saved.get(BASIS):
+        # 지문을 남기기 전(12/11 이전 코드)에 만든 메일: 바뀌었는지 알 수 없으니 다시 만들게 한다
+        return Freshness(
+            has_drafts=True,
+            stale=True,
+            message=(
+                "이 메일은 바뀜 확인 기능이 생기기 전에 만들었어요. "
+                "[메일 다시 만들기]를 한 번 눌러 주세요."
+            ),
+        )
     try:
         ws = load_selection(run_id, token, source_mode)
     except B1Unavailable as e:

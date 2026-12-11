@@ -58,6 +58,7 @@ export default function AutoReportPage() {
   const [mailCount, setMailCount] = useState(0);
   const [reload, setReload] = useState(0);
   const [fresh, setFresh] = useState<Freshness | null>(null);
+  const [freshTick, setFreshTick] = useState(0); // 재안내를 다시 고르면 freshness를 다시 읽는다
   const timer = useRef<number | null>(null);
 
   const load = useCallback(() => {
@@ -92,7 +93,7 @@ export default function AutoReportPage() {
     getMailFreshness(freshRun)
       .then(setFresh)
       .catch(() => setFresh(null));
-  }, [freshRun, reload, st?.job.state]);
+  }, [freshRun, reload, freshTick, st?.job.state]);
 
   const remake = async () => {
     setStarting(true);
@@ -251,7 +252,7 @@ export default function AutoReportPage() {
             job={job ?? null}
             onCount={setMailCount}
           />
-          <ReannouncePanel runId={runId} reload={reload} locked={locked} />
+          <ReannouncePanel runId={runId} reload={reload} locked={locked} onChanged={() => setFreshTick((n) => n + 1)} />
         </section>
       )}
       {job?.reannounce_auto && (

@@ -28,7 +28,17 @@ const TEXT = {
 const GROUPS: ReannounceWhen[] = ["곧 시행", "이미 시행"];
 const TONE = { "곧 시행": "info", "이미 시행": "muted" } as const;
 
-export function ReannouncePanel({ runId, reload, locked }: { runId: number; reload: number; locked: boolean }) {
+export function ReannouncePanel({
+  runId,
+  reload,
+  locked,
+  onChanged,
+}: {
+  runId: number;
+  reload: number;
+  locked: boolean;
+  onChanged?: () => void; // 다시 고른 뒤 위의 [메일 다시 만들기] 안내(freshness)를 다시 읽게
+}) {
   const [data, setData] = useState<ReannounceView | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -47,6 +57,7 @@ export function ReannouncePanel({ runId, reload, locked }: { runId: number; relo
     try {
       setData(await redoAutoReannounce(runId));
       setNote(TEXT.redone);
+      onChanged?.();
     } catch (e: unknown) {
       setNote(e instanceof Error ? e.message : String(e));
     } finally {
