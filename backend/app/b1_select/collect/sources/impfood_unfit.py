@@ -23,7 +23,7 @@ import re
 from collections.abc import Callable
 from datetime import date
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from app.b1_select.collect import api_client, impfood_site, web
 from app.b1_select.collect.base import CollectResult, make_id, rows_to_result
@@ -66,6 +66,7 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
     for block in ROW.findall(html):
         ko, en = TITLE_KO.search(block), TITLE_EN.search(block)
         fields: dict[str, str] = {}
+        shown_violation = ""  # 화면에 보이는 위반내역 글자 (원문 링크 글자 찾기용, 12-12)
         if en and en.group(1).strip():
             fields["제품명(영문)"] = impfood_site.to_text(en.group(1))
         for label, title, text in FIELD.findall(block):
@@ -73,6 +74,8 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
             value = _value(title, text)
             if name and value:
                 fields[name] = value
+            if name == "위반내역":
+                shown_violation = impfood_site.to_text(text).rstrip("…. ").strip()
         title = impfood_site.to_text(ko.group(1)) if ko else fields.get("제품명(영문)", "")
         day = fields.get("부적합일자")
         if not title or not day:
@@ -84,20 +87,39 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
                 "posted_at": day,
                 "url": f"{impfood_site.BASE}{LIST_PATH}",
                 "key": f"site-{rid.group(1)}" if rid else None,
+                # 원문 링크가 카드 전체를 보이게 찾을 글자: 화면에 보이는 제품명 ~ 위반내역 (12-12)
+                "find": (impfood_site.to_text(ko.group(1)) if ko else "", shown_violation),
                 "fields": {"제품명": title, **fields},
             }
         )
     return rows
 
 
-def page_url(page: int, class_code: str, key: str | None) -> str:
+def _fragment_text(s: str) -> str:
+    """글자 찾기(:~:text=) 칸에 넣을 글자. '-'·','·'&'는 문법 기호라 꼭 바꿔 적는다."""
+    return quote(" ".join(s.split()), safe="").replace("-", "%2D")
+
+
+def page_url(
+    page: int, class_code: str, key: str | None, find: tuple[str, str] | None = None
+) -> str:
     """원문 링크: 그 글을 읽은 쪽 (12-08 사용자 요청: 2쪽에 있던 글이 1쪽으로 열리지 않게).
 
     쪽당 글 수(limit)와 제품구분(srchClassCd)을 수집 때와 같게 둬야 같은 쪽이 열린다.
     #행 번호를 붙여 그 쪽에서 해당 글 위치로 바로 내려간다. 이후 새 글이 올라오면 뒤로 밀릴 수 있다.
+
+    12-12 KHW: #행 번호만 쓰면 행 번호가 카드 가운데 '위반내역' 줄에 있어서, 그 줄이 화면 맨 위로
+    올라가며 제목·회색 칸이 잘렸다. 정보마루 화면은 우리가 꾸밀 수 없으므로 브라우저 글자 찾기
+    (#번호:~:text=제품명,위반내역)를 붙인다. 크롬·엣지는 제품명부터 위반내역까지를 강조하고
+    화면 가운데쯤으로 가져와 카드 전체가 보인다. 글자를 못 찾거나 지원하지 않는 브라우저는
+    앞의 #행 번호로 예전처럼 간다.
     """
     query = urlencode({"page": page, "limit": PAGE_SIZE, "srchClassCd": class_code})
     anchor = f"#{key.removeprefix('site-')}" if key and key.startswith("site-") else ""
+    start, end = find or ("", "")
+    if anchor and start:
+        words = _fragment_text(start) + (f",{_fragment_text(end)}" if end else "")
+        anchor += f":~:text={words}"
     return f"{impfood_site.BASE}{LIST_PATH}?{query}{anchor}"
 
 
@@ -127,7 +149,7 @@ def site_rows(start: date, end: date, class_codes: list[str]) -> tuple[list[dict
             n[0] += 1
             rows = parse_rows(html)
             for r in rows:
-                r["url"] = page_url(n[0], c, r["key"])
+                r["url"] = page_url(n[0], c, r["key"], r.pop("find", None))
             acc.extend(rows)
             return _posts(rows)
 

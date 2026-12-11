@@ -4,6 +4,7 @@
 """
 
 from datetime import date
+from urllib.parse import unquote
 
 import pytest
 
@@ -100,8 +101,26 @@ def test_url_opens_page_where_row_was_read(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(impfood_site, "get_html", lambda path, params=None: pages[params["page"]])
     rows, _ = U.site_rows(date(2026, 11, 21), date(2026, 11, 27), ["6"])
     url = {r["title"]: r["url"] for r in rows}
-    assert url["가상 새 컵"].endswith("getList?page=1&limit=50&srchClassCd=6#202600000003")
-    assert url["가상 젖병"].endswith("getList?page=2&limit=50&srchClassCd=6#202600000002")
+    assert "getList?page=1&limit=50&srchClassCd=6#202600000003:~:text=" in url["가상 새 컵"]
+    assert "getList?page=2&limit=50&srchClassCd=6#202600000002:~:text=" in url["가상 젖병"]
+
+
+def test_url_finds_whole_card_text() -> None:
+    """12-12 KHW: #행 번호만 쓰면 위반내역 줄이 화면 맨 위로 가서 제목이 잘린다.
+    브라우저 글자 찾기로 화면에 보이는 제품명 ~ 위반내역을 찾아 카드 전체가 보이게 한다.
+    못 찾으면 앞의 #행 번호로 간다(예전과 같음)."""
+    page = _row("202600000009", "가상 컵-세트, 2종", "기구", "유리제", "중국", "G", "2026-11-27")
+    rows = U.parse_rows(page)
+    url = U.page_url(1, "6", rows[0]["key"], rows[0]["find"])
+    anchor = url.split("#", 1)[1]
+    assert anchor.startswith("202600000009:~:text=")
+    words = anchor.split(":~:text=", 1)[1]
+    start, end = words.split(",")  # 제품명,위반내역 (쉼표는 칸 나눔 하나뿐)
+    # '-'·','는 글자 찾기 문법 기호라 바꿔 적는다
+    assert unquote(start) == "가상 컵-세트, 2종" and "-" not in start and "," not in start
+    assert unquote(end) == "고무제 총휘발량 부적합"  # 화면에 보이는(잘린) 글자 그대로
+    # 찾을 글자가 없으면 예전처럼 행 번호만
+    assert U.page_url(1, "6", "site-202600000009").endswith("#202600000009")
 
 
 def test_material_words_found_in_notice_text() -> None:
