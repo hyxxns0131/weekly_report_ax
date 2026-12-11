@@ -28,7 +28,7 @@ const TEXT = {
   navClose: "메뉴 접기",
   home: "이번 주 현황",
   range: "수집 범위",
-  sendAt: "안내 발송 예정",
+  sendAt: "예약 발송",
   noRun: "이번 주 실행 없음",
   open: "마감 전",
   closed: "마감됨",
