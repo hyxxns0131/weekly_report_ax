@@ -179,6 +179,34 @@ def test_old_dash_dates_are_not_flagged_stale() -> None:
     assert not any("허용 목록에 없는" in ln for ln in lines)
 
 
+def test_law_b1_found_without_dates_is_not_flagged_stale() -> None:
+    """b1이 어디서도 못 찾은 법령(#166 "text:…")은 날짜 없이 온다. 법령명이 같으면 경고하지 않는다.
+
+    (12/11 #166 리뷰: 제목 줄 전체로 비교하면 날짜가 달라 "허용 목록에 없는"으로 잘못 떴다)
+    """
+    from datetime import date
+
+    from app.b2_mail.report.section2_law import check_lines
+
+    saved = (
+        "# [「가상 고시」 일부개정 (공포·고시 2026.03.02. · 시행 2026.12.01.)]"
+        "(https://example.org/x)\n1. 대상 제품: 가상 제품"
+    )
+    b1_row = {
+        "law_id": "text:가상고시",
+        "law_name": "가상 고시",
+        "source_url": "https://example.org/x",
+    }
+    head = reannounce_option(b1_row).text.splitlines()[0]
+    period = (date(2026, 11, 30), date(2026, 12, 6))
+    lines = check_lines([], period, saved, allowed_heads={head})
+    assert not any("허용 목록에 없는" in ln for ln in lines)
+    # 다른 법령만 허용돼 있으면 여전히 경고한다
+    other = reannounce_option({**b1_row, "law_name": "다른 고시"}).text.splitlines()[0]
+    lines = check_lines([], period, saved, allowed_heads={other})
+    assert any("허용 목록에 없는" in ln for ln in lines)
+
+
 def test_old_saved_text_moves_source_to_heading() -> None:
     """12/8 전에 저장한 재안내 글("출처:" 줄 따로)도 메일에는 # 제목 링크로 나간다 (12/8 미팅)."""
     from app.b2_mail.report.section2_law import link_heads

@@ -60,6 +60,16 @@ def head_key(line: str) -> str:
     return same_day(unlink(line.strip()))
 
 
+def head_name(line: str) -> str:
+    """법령 글 첫 줄의 법령명(첫 「」 안, 띄어쓰기 뺌). 재안내 확인 목록 비교용 (#166, 12/11).
+
+    b1(law/announced.mail_laws)은 재안내 글의 법령을 글에 적힌 법령명으로 돌려주고, 못 찾은 법령은
+    날짜 없이 준다. 그래서 제목 줄 전체(날짜 포함)가 아니라 법령명으로 같은 법령인지 본다.
+    """
+    m = LAW_NAME.search(unlink(line.strip()))
+    return "".join(m.group(1).split()) if m else head_key(line)
+
+
 def _text() -> dict[str, Any]:
     from app.b2_mail.report.service import config  # service가 이 모듈을 import하므로 늦게 부른다
 
@@ -205,9 +215,10 @@ def check_lines(
         [_short(c) for c in changes if _out_of_window(c, period)],
     )
     if reannounce and allowed_heads is not None:
-        # 날짜 모양을 맞춰 비교한다: #101 전에 저장한 글은 "2026-11-27" 모양이다 (#101 리뷰)
-        allowed = {head_key(a) for a in allowed_heads}
-        stale = [unlink(h) for h in law_heads(reannounce) if head_key(h) not in allowed]
+        # 법령명으로 비교한다 (#166 뒤 b1은 못 찾은 법령을 날짜 없이 준다, 12/11 #166 리뷰).
+        # 날짜 모양(#101 전 "2026-11-27")·링크 유무와 상관없이 같은 법령으로 본다.
+        allowed = {head_name(a) for a in allowed_heads}
+        stale = [unlink(h) for h in law_heads(reannounce) if head_name(h) not in allowed]
         out += _group(t["check_reannounce_stale"], [f"   - {h.lstrip('# ')}" for h in stale])
     if not changes and not reannounce:
         out.append(f"  ■ {t['check_reannounce_hint']}")
