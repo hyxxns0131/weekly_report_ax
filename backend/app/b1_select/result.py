@@ -14,7 +14,7 @@
 """
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException
 
@@ -51,10 +51,13 @@ def _day(v: date | str) -> date:
 
 def in_period(law: LawChange, start: date | str, end: date | str) -> bool:
     """이번 주 새 법령인가 (12-08 기업 미팅: 공포·고시일 기준, law/new_in_force.py).
-    공포일이 없으면 시행일, 둘 다 없으면 이번 주로 본다. 아니면 재안내 후보(곧 시행)다.
+    공포일이 없으면 시행일, 둘 다 없으면 이번 주로 본다.
+    12-11: 지난 마감일(수집 기간 시작 전날)도 이번 주로 본다. 출처 수집과 같은 규칙
+    (12-10 SAMC): 지난 마감일 법령 중 지난주에 받은 것은 법령 확인 때 이미 뺐으므로
+    이 회차에 저장된 것은 마감 뒤에 들어온 법령이다 (law/service.py).
     실행 기록의 기간은 문자열("2026-11-23")로 올 수 있다."""
     d = law.promulgated_at or law.effective_at
-    return d is None or _day(start) <= d <= _day(end)
+    return d is None or _day(start) - timedelta(days=1) <= d <= _day(end)
 
 
 def build(run_id: int) -> WeeklySelection:

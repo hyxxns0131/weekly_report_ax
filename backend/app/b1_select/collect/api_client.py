@@ -18,6 +18,10 @@ api.service에 둘 수도 있다(.env 값이 우선).
 - 공공데이터포털 등 그 밖의 주소: GET {주소}?serviceKey=&pageNo=&numOfRows=&type=json
   응답 안에서 첫 번째 "dict 목록"(response.body.items.item 등)을 행으로 쓴다.
 
+오래된 순으로 쌓이는 공공데이터포털 API는 sources.json api.order="oldest_first"로 두면
+끝 쪽부터 거꾸로 받다가 수집 기간보다 오래된 날짜가 나오면 멈춘다 (12-11: 회수·판매중지는
+2015년부터 1,100여 건이라 매주 12번 부르던 것을 2~3번으로 줄임. 날짜 검색 조건은 API에 없음).
+
 API 칸 이름 → 우리 칸 이름은 sources.json 출처의 "api.map"에 적는다. 비어 있으면
 제목·날짜 칸을 이름으로 짐작하고, 나머지 칸은 API 이름 그대로 본문에 담는다.
 보고 기간 거르기는 공통 단계(base.rows_to_result)에서 한다.
@@ -27,7 +31,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from app.b1_select.collect import web
@@ -223,8 +227,49 @@ def to_row(item: dict[str, Any], mapping: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def fetch_rows(cfg: ApiConfig, mapping: dict[str, Any]) -> list[dict[str, Any]]:
-    items = _foodsafety_pages(cfg) if cfg.style == "foodsafety" else _datagokr_pages(cfg)
+def _datagokr_page(cfg: ApiConfig, page: int, size: int) -> dict[str, Any]:
+    params = {
+        "serviceKey": cfg.key,
+        "pageNo": str(page),
+        "numOfRows": str(size),
+        "type": "json",
+    }
+    data = _json(web.get(cfg.value, params).text)
+    header = data.get("response", {}).get("header", {}) if isinstance(data, dict) else {}
+    code = str(header.get("resultCode", "00"))
+    if code not in ("00", "0", "000"):
+        raise web.CollectHttpError(f"공공데이터 API {code}: {header.get('resultMsg', '')}")
+    out: dict[str, Any] = data if isinstance(data, dict) else {}
+    return out
+
+
+def _datagokr_tail(cfg: ApiConfig, date_field: str, since: date) -> list[dict[str, Any]]:
+    """오래된 순 API: 마지막 쪽부터 거꾸로 받고, since보다 오래된 날짜가 나온 쪽에서 멈춘다.
+    전체 건수를 먼저 1건짜리 호출로 알아낸다."""
+    total = _total_count(_datagokr_page(cfg, 1, 1))
+    if not total:
+        return []
+    last = -(-total // DATAGO_PAGE)
+    rows: list[dict[str, Any]] = []
+    for page in range(last, max(last - DATAGO_MAX_PAGES, 0), -1):
+        part = _find_rows(_datagokr_page(cfg, page, DATAGO_PAGE))
+        rows = part + rows
+        days = [d for d in (parse_date(str(r.get(date_field) or "")) for r in part) if d]
+        if not part or (days and min(days) < since):
+            break
+    return rows
+
+
+def fetch_rows(
+    cfg: ApiConfig, mapping: dict[str, Any], since: date | None = None
+) -> list[dict[str, Any]]:
+    """since가 있으면(오래된 순 API) 그 날짜 이후가 든 끝 쪽만 받는다."""
+    if cfg.style == "foodsafety":
+        items = _foodsafety_pages(cfg)
+    elif since and mapping.get("date"):
+        items = _datagokr_tail(cfg, str(mapping["date"]), since)
+    else:
+        items = _datagokr_pages(cfg)
     return [to_row(i, mapping) for i in items]
 
 
@@ -238,8 +283,12 @@ def collect(
     if api is None:
         return CollectResult(source=source_id, status="manual", message=NO_API_NOTE)
     mapping: dict[str, Any] = (cfg.get("api") or {}).get("map") or {}
+    # 오래된 순 API는 끝 쪽만 받는다. 지난 마감일 규칙(collect/service.fetch_window)을 넉넉히 덮게
+    # 수집 시작 7일 전부터 받는다. 남는 날짜는 아래 rows_to_result가 거른다.
+    oldest_first = (cfg.get("api") or {}).get("order") == "oldest_first"
+    since = start - timedelta(days=7) if oldest_first else None
     rows = fetch_rows(
-        api, mapping
+        api, mapping, since
     )  # 실패하면 오류가 그대로 올라가 service.collect가 "수집 실패"로 남긴다
     # API는 전체 목록을 주므로 날짜가 없는 줄은 어느 주인지 알 수 없다(그대로 두면 매주 반복된다).
     dated = [r for r in rows if r["posted_at"]]
@@ -249,6 +298,11 @@ def collect(
     return result
 
 
+def api_enabled(cfg: dict[str, Any]) -> bool:
+    """sources.json api.enabled (12-11, 없으면 켜짐). 끄면 키가 있어도 API를 부르지 않는다."""
+    return bool((cfg.get("api") or {}).get("enabled", True))
+
+
 def uses_api(source_id: str, cfg: dict[str, Any]) -> bool:
     """이번 수집이 실제 API에서 온 것인지 (서버 DB에 올릴지 정할 때 쓴다)."""
-    return cfg.get("mode") != "demo" and config_for(source_id, cfg) is not None
+    return cfg.get("mode") != "demo" and api_enabled(cfg) and config_for(source_id, cfg) is not None

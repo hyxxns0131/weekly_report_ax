@@ -201,7 +201,7 @@ def announced(before: date) -> list[Announced]:
         on = date.fromisoformat(r.period_end[:10])
         allowed = set(reannounce.allowed_ids(r.id))
         names = _saved_names(r.id)
-        # live_laws는 시행 14일 밖 지난 법령을 숨기므로 저장된 목록을 그대로 본다
+        # live_laws는 이번 주 공포가 아닌 지난 법령을 숨기므로 저장된 목록을 그대로 본다
         for law in repo.list_law(r.id):
             if notices.is_notice(law):
                 continue

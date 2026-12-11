@@ -13,7 +13,7 @@ import pytest
 from app.b1_select.law import law_api, summarize
 from app.b1_select.law import service as law_service
 
-LO, HI = date(2026, 11, 21), date(2026, 11, 27)  # 보고 기간(토~금). 곧 시행은 12/11까지 (12-08)
+LO, HI = date(2026, 11, 21), date(2026, 11, 27)  # 보고 기간(토~금). 공포·고시일만 본다 (12-11)
 
 CFG: dict[str, Any] = {
     "admrul": ["가상 기준 고시"],
@@ -81,7 +81,7 @@ def fake_api(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
         "search_admrul_issued",
         lambda org, lo, hi: [
             _adm_row("가상 기준 고시", "A1", "20270101", issued="20261124"),  # 이름 검색과 중복
-            _adm_row("가상국산 식용란 수입위생요건", "B1", "20261201"),  # 곧 시행 (12/1)
+            _adm_row("가상국산 식용란 수입위생요건", "B1", "20261201"),  # 시행만 가까움 → 안 고름
             _adm_row("가상 화장품 규정", "B2", "20261125"),  # 단어 없음
             _adm_row("가상 식품 위원회 운영 규정", "B3", "20261125", kind="훈령"),  # 종류 다름
             _adm_row("가상 식품 고시(시행 예정)", "B4", "20271111"),  # 공포도 시행도 멀다
@@ -94,16 +94,11 @@ def fake_api(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
             _law_row("식품 등의 표시ㆍ광고에 관한 법률 시행규칙", "L1", "20261127")
         ],
     )
-    monkeypatch.setattr(
-        law_api,
-        "search_law_in_force",
-        lambda org, lo, hi: [
-            _law_row(
-                "식품 등의 표시ㆍ광고에 관한 법률 시행규칙", "L1", "20261127"
-            ),  # 공포 검색과 중복
-            _law_row("화장품법 시행규칙", "L2", "20261127"),  # 대상 아님
-        ],
-    )
+
+    def no_in_force(org: str, lo: date, hi: date) -> list[dict[str, Any]]:
+        raise AssertionError("12-11: 시행일 검색(곧 시행)은 부르지 않는다")
+
+    monkeypatch.setattr(law_api, "search_law_in_force", no_in_force)
 
     def admrul_detail(serial: str) -> dict[str, Any]:
         calls["admrul_detail"].append(serial)
@@ -122,9 +117,9 @@ def test_law_api_collects_laws_and_wider_notices(fake_api: dict[str, list[str]])
     errors: list[str] = []
     found = law_service._from_law_api(LO, HI, errors)
     assert errors == []
-    assert [c.id for c in found] == ["law:A1", "law:A0", "law:B1", "law:lsL1"]
-    assert fake_api["admrul_detail"] == ["A1", "B1"]  # 기간 밖·중복은 본문 안 부름
-    assert fake_api["law_detail"] == ["L1"]  # 공포·시행 두 검색에 다 나와도 한 번만
+    assert [c.id for c in found] == ["law:A1", "law:A0", "law:lsL1"]
+    assert fake_api["admrul_detail"] == ["A1"]  # 기간 밖·중복은 본문 안 부름
+    assert fake_api["law_detail"] == ["L1"]
 
 
 def test_from_law_fields_and_no_oc_in_url() -> None:

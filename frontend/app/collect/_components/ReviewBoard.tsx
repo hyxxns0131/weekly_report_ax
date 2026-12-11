@@ -76,7 +76,7 @@ const TEXT = {
   allow: "재안내",
   allowOn: "재안내 ✔",
   allowOff: "누르면 재안내 허용을 취소합니다",
-  allowHint: "곧 시행되는 지난 개정(시행 14일 안). [재안내]를 켜면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
+  allowHint: "이번 주 공포가 아닌 지난 개정. [재안내]를 켜면 메일 탭 '법령 재안내' 고르기 목록에 나옵니다",
   lawNone: "이번 주 공포·고시된 법령이 없습니다",
   effective: "시행",
   promulgated: "공포·고시",
@@ -187,7 +187,7 @@ function lawImpact(data: OneClickData, lawId: string): { all: boolean; customers
 }
 
 /** 정렬 (12-09 기업 답변 순서): ① 최근 일주일간 공지된 법령(공포·고시일 최신순)
- *  ② 곧 시행되는 법령(시행일 가까운 순) ③ 여러 화주에 영향을 주는 개정(같은 날짜끼리는
+ *  ② (12-11 곧 시행 없앰, 예전 저장분만) 시행일 가까운 순 ③ 여러 화주에 영향을 주는 개정(같은 날짜끼리는
  *  식품 전반 → 관련 고객사 많은 순). 중요도는 AI가 아니라 고객사 판단 숫자로 정한다 */
 function sortLaws(laws: LawChange[], run: Run, data: OneClickData): LawChange[] {
   const impact = (l: LawChange) => {
