@@ -13,7 +13,8 @@ const EDGE = 8;
 
 type Pos = { top: number; left: number };
 
-export function HelpTip({ lines }: { lines: string[] }) {
+// width: 글이 긴 말풍선은 넓게 (예: 수집 줄 ? — 끝 낱말 하나만 다음 줄로 넘어가지 않게, 12-12 KHW)
+export function HelpTip({ lines, width = WIDTH }: { lines: string[]; width?: number }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<Pos | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -31,8 +32,8 @@ export function HelpTip({ lines }: { lines: string[] }) {
       const below = r.bottom + GAP;
       const flip = h > 0 && below + h > window.innerHeight - EDGE && r.top - GAP - h >= EDGE;
       const top = flip ? r.top - GAP - h : below;
-      const maxLeft = window.innerWidth - WIDTH - EDGE;
-      const left = Math.max(EDGE, Math.min(r.right - WIDTH, maxLeft));
+      const maxLeft = window.innerWidth - width - EDGE;
+      const left = Math.max(EDGE, Math.min(r.right - width, maxLeft));
       setPos({ top, left });
     };
     place();
@@ -42,7 +43,7 @@ export function HelpTip({ lines }: { lines: string[] }) {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [open]);
+  }, [open, width]);
 
   if (lines.length === 0) return null;
 
@@ -59,7 +60,7 @@ export function HelpTip({ lines }: { lines: string[] }) {
               left: pos?.left ?? 0,
               visibility: pos ? "visible" : "hidden",
               zIndex: 1000,
-              width: WIDTH,
+              width,
               maxWidth: `calc(100vw - ${EDGE * 2}px)`,
               padding: space.sm,
               background: color.surface,
@@ -74,7 +75,8 @@ export function HelpTip({ lines }: { lines: string[] }) {
             }}
           >
             {lines.map((l, i) => (
-              <small key={i} style={{ display: "block", lineHeight: 1.5, marginTop: i > 0 ? 4 : 0 }}>
+              // keep-all: 한글 낱말 중간(예: "경|인청")에서 줄이 바뀌지 않게 낱말 단위로 바꾼다
+              <small key={i} style={{ display: "block", lineHeight: 1.5, marginTop: i > 0 ? 4 : 0, wordBreak: "keep-all" }}>
                 {l}
               </small>
             ))}

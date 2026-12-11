@@ -66,6 +66,7 @@ export interface LawFetchResult {
   found: number;
   added: number;
   errors: string[];
+  failed: boolean; // 법제처 자체가 실패했는지 (출처 줄 '✖ 수집 실패'와 같은 기준, 12-12)
 }
 
 export interface SourceSetting {

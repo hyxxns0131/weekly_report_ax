@@ -110,9 +110,9 @@ def source_status(run_id: int) -> list[SourceStatus]:
         if day > latest.get(sid, ""):
             latest[sid] = day
     out = []
+    # 법제처도 한 줄로 보인다 (12-12 KHW): 법령 확인(law/service.fetch)이 collect_log에 남긴 결과.
+    # 실패하면 '✖ 수집 실패'가 그 자리에 남고, 새로고침해도 경고가 다시 뜬다.
     for sid, name in names.items():
-        if sid == "law_api":
-            continue
         r = logs.get(sid)
         out.append(
             SourceStatus(

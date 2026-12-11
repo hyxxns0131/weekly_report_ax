@@ -3,7 +3,7 @@
   "sources": [
     {
       "id": "impfood_unfit",
-      "name": "수입식품 부적합 (정보마루) · 회수·판매중지 (공공데이터포털)",
+      "name": "정보마루 수입식품 부적합 · 공공데이터포털 회수·판매중지",
       "enabled": true,
       "mode": "api",
       "section": 1,
@@ -89,7 +89,7 @@
     },
     {
       "id": "law_api",
-      "name": "법제처 API",
+      "name": "법제처 법령·고시 개정",
       "enabled": true,
       "mode": "auto",
       "section": 2,
