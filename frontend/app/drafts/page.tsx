@@ -1,11 +1,12 @@
 "use client";
 // 보고서·메일 (B2-01~05·07·08, KHW). DESIGN.md 8장. 자동 발송 없음: 초안 → 승인 → 발송.
-// 단계 바(KHS)의 ?step=report|draft에 따라 그 단계 것만 보여 준다.
+// 단계 바(KHS)의 ?step=report|draft에 따라 그 단계 것만 보여 준다. ?step=이 없으면 서버 상태로 정한다(12/11, StepBody).
+// ?step=draft&draft={id}로 오면 ②에서 그 메일을 골라 둔다(현황 할 일·보고서 자동 생성 탭 [메일 내용 고치기]).
 //   ① report: 보고서 조립·오늘의 팁·미리보기  ② draft: 메일 확인·승인 (초안 만들기·고치기·메일 모양·승인·복사·보관·이력)
 // 12/8 KHW: 예전 ③ send(승인·복사)는 화면이 ②와 거의 같아 ②로 합쳤다. 예전 주소 ?step=send는 ②로 연다.
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorState } from "../../components/ui/ErrorState";
@@ -14,6 +15,7 @@ import { color } from "../../components/ui/tokens";
 import { getDrafts, makeDrafts } from "../../lib/api/b2/drafts";
 import { getCustomers } from "../../lib/api/b1/settings";
 import { ApiError } from "../../lib/api/client";
+import { getRunStatus } from "../../lib/api/core";
 import { buildReport, getReportReady, getSectionCounts, getSectionOrder } from "../../lib/api/b2/report";
 import type { ReportOut, SectionId } from "../../lib/types/b2";
 import type { MailDraft, Run } from "../../lib/types/core";
@@ -47,6 +49,8 @@ const TEXT = {
   blockedLink: "① 자료 선별 화면으로 가기 →",
   blockedRecheck: "다시 확인",
   blockedHint: "자료 선별에서 모두 정한 뒤 [다시 확인]을 누르면 버튼이 다시 열려요.",
+  // ?step= 없이 열었을 때 서버 상태로 시작 단계를 정하는 동안 (12/11 HS)
+  pickingStep: "이번 주 진행 상황을 확인하는 중…",
 };
 
 /** 자료 선별에 '검토 필요'가 남아 [보고서 조립]·[메일 초안 만들기]를 잠갔을 때 띄우는 안내 */
@@ -312,14 +316,39 @@ function Body({ run, step, initialDraft }: { run: Run; step: Step; initialDraft:
   );
 }
 
-/** ?step=을 읽는다. useSearchParams라서 Suspense 안에서 쓴다 (정적 export). */
+/** ?step=을 읽는다. useSearchParams라서 Suspense 안에서 쓴다 (정적 export).
+ *  ?step=이 없으면 시작 단계를 서버 상태로 정한다 (12/11 HS: 보고서 자동 생성 탭에서 메일까지 만들었으면 바로 ②).
+ *  - 현황 상태(/runs/{id}/status)의 current.b2가 "report"가 아니면(보고서 조립 끝남) 또는 메일이 이미 있으면 ②
+ *  - 아니면 ①. 상태·메일을 못 읽으면 ①(예전 기본값)
+ *  정한 단계는 주소에 ?step=으로 붙여(replace) 단계 바(StepBar)도 같은 단계를 가리키게 한다. ?draft=는 그대로 둔다. */
 function StepBody({ run }: { run: Run }) {
   const params = useSearchParams();
+  const router = useRouter();
   const raw = params.get("step");
   // 예전 ③ 승인·복사 주소(?step=send)는 합친 ②로 연다 (12/8)
-  const step: Step = raw === "send" ? "draft" : STEP_KEYS.find((k) => k === raw) ?? "report";
+  const fixed: Step | null = raw === "send" ? "draft" : STEP_KEYS.find((k) => k === raw) ?? null;
+  const query = params.toString();
+
+  useEffect(() => {
+    if (fixed !== null) return;
+    let alive = true;
+    void Promise.allSettled([getRunStatus(run.id), getDrafts(run.id)]).then(([status, drafts]) => {
+      if (!alive) return;
+      const reportDone = status.status === "fulfilled" && status.value.current.b2 !== "report";
+      const hasDrafts = drafts.status === "fulfilled" && drafts.value.length > 0;
+      const next: Step = reportDone || hasDrafts ? "draft" : "report";
+      const q = new URLSearchParams(query);
+      q.set("step", next);
+      router.replace(`/drafts/?${q.toString()}`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [fixed, run.id, query, router]);
+
+  if (fixed === null) return <p style={{ color: color.muted }}>{TEXT.pickingStep}</p>;
   const draft = Number(params.get("draft"));
-  return <Body run={run} step={step} initialDraft={Number.isInteger(draft) && draft > 0 ? draft : null} />;
+  return <Body run={run} step={fixed} initialDraft={Number.isInteger(draft) && draft > 0 ? draft : null} />;
 }
 
 export default function DraftsPage() {
