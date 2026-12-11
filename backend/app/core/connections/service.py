@@ -87,13 +87,13 @@ DEFS: list[_Def] = [
     _Def(
         id="google_drive",
         name="구글 드라이브",
-        usage="고객사 목록·키워드, 법령자료 폴더 읽기, 확정 보고서 보관",
+        # 12/11 #177: 기업 공유 '법령자료' 폴더 읽기는 뺐다 (법령 출처 = 법제처 API·Supabase)
+        usage="고객사 목록·키워드 읽기, 확정 보고서·고른 법령 보관",
         env_names=[
             "GOOGLE_LOGIN_EMAILS",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET",
             "GOOGLE_TOKEN_FILE",
-            "DRIVE_LAW_FOLDER_ID",
         ],
     ),
     _Def(
@@ -225,14 +225,8 @@ def _check_drive() -> str:
     try:
         svc = build("drive", "v3", credentials=creds, cache_discovery=False)
         svc.files().list(pageSize=1, fields="files(id)").execute()
-        folder = get_settings().drive_law_folder_id
-        if folder:
-            svc.files().get(fileId=folder, fields="id", supportsAllDrives=True).execute()
-            return f"드라이브 읽기 성공 · 법령자료 폴더 열림{_account_note()}"
     except HttpError as e:
         status = getattr(e.resp, "status", "?")
-        if str(status) == "404":
-            raise CheckFailed("DRIVE_LAW_FOLDER_ID 폴더를 열 수 없습니다. ID·공유 권한 확인") from e
         raise CheckFailed(f"드라이브 오류 (HTTP {status})") from e
     except Exception as e:  # 네트워크 등
         raise CheckFailed(f"드라이브에 접속하지 못했습니다: {type(e).__name__}") from e
