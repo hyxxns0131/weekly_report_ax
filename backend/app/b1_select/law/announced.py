@@ -11,11 +11,13 @@
   ⓒ 그 주 메일 탭에 저장한 재안내 글에 「법령명」으로 적힌 법령 (b2 weekly_report.reannounce)
 - 프로그램을 쓰기 전 과거 메일 10통에서 안내한 법령: config/b1/law_announced_seed.json
 
-시행일을 모르는 법령(입법예고·업무 안내 등)은 빠뜨리지 않게 **안내한 날부터 6개월** 동안
-"시행일 확인 필요"로 후보에 둔다 (12-11, 원칙 4 "애매하면 검토 필요").
+시행일을 모르는 법령(입법예고·업무 안내 등)은 **안내한 날부터 6개월** 동안 "시행일 확인 필요"로
+후보에 둔다(12-11 KHW: 다시 넣기). 시행일이 정해지면 시행일 기준으로 바뀐다.
+과거 메일의 재안내 제목(시드 mail_title)을 같이 돌려주고, 제목·법령명으로 찾을 수 있게 한다(q).
 
-메일로 가는 재안내 법령 목록(mail_laws): 이 주 [재안내 허용] 법령 + 저장한 재안내 글에
-「법령명」으로 적힌 지난 법령(보고서 자동 생성이 고른 것 포함). 받는 고객사는 law/customers.py.
+메일로 가는 재안내 법령 목록(mail_laws): 이 주 [재안내 허용] 법령 + 저장한 재안내 글의 법령 제목 줄
+(`# 「법령명」 … 공포·고시 … 시행 …`, 보고서 자동 생성이 고른 것 포함).
+받는 고객사는 law/customers.py.
 
 새 함수만 더한다. reannounce.items·allowed_ids, watch, result.in_period는 바꾸지 않는다
 (보고서 자동 생성 탭 core/auto_report가 그대로 쓴다).
@@ -37,11 +39,13 @@ from app.core.storage import local_db, repo
 
 SEED_FILE = REPO_ROOT / "backend" / "config" / "b1" / "law_announced_seed.json"
 BEFORE_MONTHS = 6  # 시행 6개월 전부터
-AFTER_MONTHS = 6  # 시행 뒤 6개월까지 (시행일을 모르면 안내한 날 뒤 6개월까지)
+AFTER_MONTHS = 6  # 시행 뒤 6개월까지
 SOON = "곧 시행"
 DONE = "이미 시행"
 UNDATED = "시행일 확인 필요"
-_NAME = re.compile(r"「([^」]+)」")
+# 재안내 글의 법령 제목 줄 (b2 section2_law._LAW_HEAD와 같은 모양). 첫 「」가 법령명, 링크는 원문
+_HEAD = re.compile(r"^#\s*\[?「([^」]+)」.*공포·고시 .*시행 ")
+_URL = re.compile(r"\]\((https?://[^)\s]+)\)")
 
 
 class Announced(BaseModel):
@@ -51,6 +55,7 @@ class Announced(BaseModel):
     week_label: str  # 마지막으로 안내한 주차
     how: str  # "새 법령" · "재안내" · "과거 메일"
     announced_on: date | None = None  # 마지막으로 안내한 날 (마감한 주의 마감일, 시드는 메일 날짜)
+    mail_title: str | None = None  # 과거 메일에 적힌 재안내 제목 (시드만)
 
 
 class Candidate(BaseModel):
@@ -60,6 +65,7 @@ class Candidate(BaseModel):
     when: str  # "곧 시행" · "이미 시행" · "시행일 확인 필요"
     last_announced: str  # 마지막으로 안내한 주차
     how: str
+    mail_title: str | None = None  # 과거 메일에 적힌 재안내 제목 (시드만, 찾기용)
 
 
 def add_months(d: date, months: int) -> date:
@@ -103,20 +109,27 @@ def seed() -> list[Announced]:
                 week_label=str(row.get("announced_week", "")),
                 how="과거 메일",
                 announced_on=on,
+                mail_title=row.get("mail_title"),
             )
         )
     return out
 
 
-def _text_names(run_id: int) -> list[str]:
-    """그 주 메일 탭에 저장한 재안내 글의 「법령명」들 (글에 적힌 그대로, 처음 나온 순)."""
-    text = (repo.get_report(run_id) or {}).get("reannounce") or ""
-    return list(dict.fromkeys(_NAME.findall(str(text))))
+def _text_heads(run_id: int) -> list[tuple[str, str | None]]:
+    """그 주 저장한 재안내 글의 법령 제목 줄 → (법령명, 원문 링크). 요약 속 「」는 안 본다."""
+    text = str((repo.get_report(run_id) or {}).get("reannounce") or "")
+    out: dict[str, str | None] = {}
+    for ln in text.splitlines():
+        m = _HEAD.match(ln.strip())
+        if m and m.group(1) not in out:
+            url = _URL.search(ln)
+            out[m.group(1)] = url.group(1) if url else None
+    return list(out.items())
 
 
 def _saved_names(run_id: int) -> set[str]:
-    """그 주 메일 탭에 저장한 재안내 글의 「법령명」들 (공백 없앤 이름)."""
-    return {_key(m) for m in _text_names(run_id)}
+    """그 주 메일 탭에 저장한 재안내 글의 법령명들 (공백 없앤 이름)."""
+    return {_key(name) for name, _ in _text_heads(run_id)}
 
 
 def announced(before: date) -> list[Announced]:
@@ -125,10 +138,23 @@ def announced(before: date) -> list[Announced]:
     by_name: dict[str, str] = {}
 
     def put(a: Announced) -> None:
-        k = a.law.id
+        """같은 개정이 다른 id로 이미 있으면(시드 "seed:n" ↔ DB "law:…") 예전 것을 지운다 (KHW).
+
+        같은 개정 = 이름이 같고 시행일이 같거나 한쪽이 없음. 시행일이 다르면 다른 개정이라 둘 다
+        둔다 (예: GMO 표시기준 12/4 시행 · 12/31 시행).
+        """
+        k, name, eff = a.law.id, _key(a.law.law_name), a.law.effective_at
+        if name:
+            for old in [
+                i
+                for i, x in found.items()
+                if i != k
+                and _key(x.law.law_name) == name
+                and (x.law.effective_at is None or eff is None or x.law.effective_at == eff)
+            ]:
+                found.pop(old)
+            by_name[name] = k
         found[k] = a  # 오래된 주부터 넣으므로 뒤가 이긴다(최근 안내)
-        if a.law.law_name:
-            by_name[_key(a.law.law_name)] = k
 
     for a in seed():
         put(a)
@@ -196,12 +222,22 @@ def when(law: LawChange, deadline: date) -> str:
     return SOON if law.effective_at >= deadline else DONE
 
 
-def mail_laws(run_id: int) -> list[LawChange]:
-    """이 주 메일로 가는 재안내 법령: [재안내 허용] 법령 + 저장한 재안내 글에 이름이 적힌 지난 법령.
+def _found(a: Announced, q: str) -> bool:
+    """제목 찾기: 법령명이나 과거 메일 제목에 q가 있는가 (띄어쓰기·가운뎃점 무시)."""
 
-    글에만 있는 법령은 이 주 목록 → 안내 기록·시드 → 한 번 본 법령 기록 순으로 이름을 찾고,
-    메일 탭이 글의 「법령명」으로 찾을 수 있게 법령명은 글에 적힌 그대로 둔다. 못 찾으면 뺀다
-    (메일 탭은 모르는 법령을 모든 고객사에 넣는다 = 예전 그대로).
+    def norm(s: str | None) -> str:
+        return "".join((s or "").replace("·", "").replace("ㆍ", "").split())
+
+    return norm(q) in norm(a.law.law_name) or norm(q) in norm(a.mail_title)
+
+
+def mail_laws(run_id: int) -> list[LawChange]:
+    """이 주 메일로 가는 재안내 법령: [재안내 허용] 법령 + 저장한 재안내 글의 법령 제목 줄.
+
+    글에만 있는 법령은 원문 링크 → 법령명 순으로 이 주 목록 → 안내 기록·시드 → 다른 주 목록 →
+    한 번 본 법령 기록에서 찾는다. 못 찾으면 이름·링크만 든 법령(id "text:{이름}")으로 둔다.
+    메일 탭이 글의 「법령명」으로 찾을 수 있게 법령명은 글에 적힌 그대로 둔다.
+    (목록에서 빠지면 메일 탭이 모든 고객사 메일에 넣는다 — 12-11 고친 문제)
     """
     run = local_db.get_run(run_id)
     if run is None:
@@ -214,17 +250,27 @@ def mail_laws(run_id: int) -> list[LawChange]:
         if law.id in on and not in_period(law, run.period_start, run.period_end)
     }
     have = {_key(x.law_name) for x in out.values()}
-    pools: list[list[LawChange]] = [
-        [x for x in here if not notices.is_notice(x)],
-        [a.law for a in announced(date.fromisoformat(run.period_end[:10]))],
-        list(watch._load().values()),  # noqa: SLF001 - 한 번 본 법령 기록 (공개 법령 정보)
+    heads = _text_heads(run_id)
+    if not heads:
+        return list(out.values())
+    others = sorted(
+        (r for r in local_db.list_runs() if r.id != run_id), key=lambda r: r.id, reverse=True
+    )
+    pool = [
+        *here,
+        *(a.law for a in announced(date.fromisoformat(run.period_end[:10]))),
+        *(x for r in others for x in repo.list_law(r.id)),
+        *watch._load().values(),  # noqa: SLF001 - 한 번 본 법령 기록 (공개 법령 정보)
     ]
-    for name in _text_names(run_id):
+    pool = [x for x in pool if not notices.is_notice(x)]
+    for name, url in heads:
         if _key(name) in have:
             continue
-        law = next((x for pool in pools for x in pool if _key(x.law_name) == _key(name)), None)
+        law = next((x for x in pool if url and x.source_url == url), None) or next(
+            (x for x in pool if _key(x.law_name) == _key(name)), None
+        )
         if law is None:
-            continue
+            law = LawChange(id=f"text:{_key(name)}", law_name=name, source_url=url)
         out.setdefault(law.id, law.model_copy(update={"law_name": name}))
         have.add(_key(name))
     return list(out.values())
@@ -235,14 +281,14 @@ def mail_items(run_id: int) -> list[reannounce.ReannounceItem]:
     return [_item(run_id, law) for law in mail_laws(run_id)]
 
 
-def candidates(run_id: int) -> list[Candidate]:
+def candidates(run_id: int, q: str | None = None) -> list[Candidate]:
     """이 주의 재안내 후보.
 
     정렬: 곧 시행(가까운 순) → 이미 시행(최근 순) → 시행일 확인 필요(최근 안내 순).
-
-    - 시행일이 있으면: 마감일 - 6개월 ~ 마감일 + 6개월 안.
-    - 시행일이 없으면(입법예고·업무 안내 등): 안내한 날부터 6개월 동안 "시행일 확인 필요"로 둔다.
+    - 시행일이 마감일 - 6개월 ~ 마감일 + 6개월 안 (양 끝 포함).
+    - 시행일이 없으면(확인 필요·입법예고): 안내한 날부터 6개월 동안 "시행일 확인 필요"로 둔다.
     - 이번 주 새 법령(이 주 기간에 공포·고시)은 선별 화면에서 안내하므로 뺀다.
+    - q가 있으면 법령명·과거 메일 제목에 q가 든 것만.
     """
     run = local_db.get_run(run_id)
     if run is None:
@@ -257,7 +303,7 @@ def candidates(run_id: int) -> list[Candidate]:
     out: list[tuple[Candidate, date]] = []
     for a in announced(deadline):
         eff, on = a.law.effective_at, a.announced_on
-        if a.law.id in this_week:
+        if a.law.id in this_week or (q and not _found(a, q)):
             continue
         if eff is not None:
             if not lo <= eff <= hi:
@@ -269,6 +315,7 @@ def candidates(run_id: int) -> list[Candidate]:
             when=when(a.law, deadline),
             last_announced=a.week_label,
             how=a.how,
+            mail_title=a.mail_title,
         )
         out.append((cand, eff or on or deadline))
     soon = sorted((x for x in out if x[0].when == SOON), key=lambda x: x[1])

@@ -37,11 +37,11 @@ def list_reannounce(run_id: int) -> list[reannounce.ReannounceItem]:
 
 
 @router.get("/runs/{run_id}/law/reannounce/candidates", response_model=list[announced.Candidate])
-def reannounce_candidates(run_id: int) -> list[announced.Candidate]:
+def reannounce_candidates(run_id: int, q: str | None = None) -> list[announced.Candidate]:
     """재안내 후보 (12-10): 예전에 안내한 법령 중 시행 6개월 전 ~ 시행 뒤 6개월.
     메일 탭·보고서 자동 생성 탭이 같은 후보를 쓰도록 b1에서 한 번만 계산한다(law/announced.py)."""
     try:
-        return announced.candidates(run_id)
+        return announced.candidates(run_id, q)  # q: 법령명·과거 메일 제목으로 찾기
     except KeyError as e:
         raise HTTPException(status_code=404, detail="실행을 찾을 수 없습니다") from e
 

@@ -90,7 +90,13 @@ def test_candidates_need_announcement_and_window(client: TestClient, h: dict[str
     repo.save_law(b, _law("re", "2026-03-02", "2026-08-01"))
     repo.save_law(b, _law("typed", "2026-03-02", "2026-09-01"))
     reannounce.set_allowed(b, "law:re", True)
-    repo.save_report(b, {"reannounce": "# 「가상 고시 typed」\n1. 대상 제품: …"})
+    repo.save_report(
+        b,
+        {
+            "reannounce": "# 「가상 고시 typed」 일부개정 (공포·고시 2026.03.02. · "
+            "시행 2026.09.01.)\n1. 대상 제품: …"
+        },
+    )
     local_db.close_run(b, "tester")
     # C주: 마감 전 → 아직 안내한 것이 아니다
     repo.save_law(c, _law("open", "2026-11-17", "2027-01-01"))
@@ -106,7 +112,7 @@ def test_candidates_need_announcement_and_window(client: TestClient, h: dict[str
         ("가상 고시 soon", "곧 시행", "새 법령"),  # 2027-03-01
         ("가상 고시 typed", "이미 시행", "재안내"),  # 2026-09-01 (최근 시행 먼저)
         ("가상 고시 re", "이미 시행", "재안내"),  # 2026-08-01
-        # 시행일 없음: 10/26 안내 → 2027-04-26까지. 5/25 안내는 11/25에 끝나 빠진다
+        # 시행일 없음: 10/26 안내 → 2027-04-26까지. 5/25 안내는 11/25에 끝나 빠진다 (12-11 KHW)
         ("시행일 미정 시행규칙", "시행일 확인 필요", "과거 메일"),
     ]
     first = res.json()[1]
@@ -133,10 +139,16 @@ def test_real_seed_on_dec_14(
     assert any("학명" in n for n in names)
     assert not any("기능성 표시" in n for n in names)  # 시행 2028-01-01
     assert not any("건강기능식품의 표시기준" in n for n in names)  # 법제처 시행 2028-01-01
-    whens = {r.item.law_name or "": r.when for r in announced.candidates(now)}
-    # 시행일을 모르면 안내한 날부터 6개월 동안 "시행일 확인 필요" (입법예고 10/26, ePhyto 8/3)
-    assert any("시행규칙" in n and w == "시행일 확인 필요" for n, w in whens.items())
-    assert any("ePhyto" in n and w == "시행일 확인 필요" for n, w in whens.items())
+    # 출처를 못 찾은 2건(입법예고 시행규칙, ePhyto)은 시드에서 뺐다 (12-11 결정)
+    assert not any("시행규칙" in n or "ePhyto" in n for n in names)
+
+    # 과거 메일 제목으로 찾기 (띄어쓰기·가운뎃점 무시)
+    found = client.get(
+        f"/api/b1/runs/{now}/law/reannounce/candidates", params={"q": "과음 경고문구"}, headers=h
+    ).json()
+    assert [r["mail_title"] for r in found] == ["과음 경고문구·경고그림 표시내용 개정 (11/9 시행)"]
+    gmo = announced.candidates(now, q="GMO 표시 의무")
+    assert [c.item.law_name for c in gmo] == ["유전자변형식품등의 표시기준"]
 
 
 def test_reannounce_goes_to_customers_who_got_it(
@@ -171,17 +183,55 @@ def test_reannounce_goes_to_customers_who_got_it(
     # 이번 주: 보고서 자동 생성처럼 이 주 목록에 없는 지난 법령을 재안내 글에 이름으로만 넣는다
     repo.save_law(now, _law("none", "2026-03-02", "2026-12-20"))
     reannounce.set_allowed(now, "law:none", True)
-    repo.save_report(
-        now, {"reannounce": "# 「가상 고시 sent」 (시행 2027-01-15)\n# 「가상 고시 none」"}
+    head = "# [「{}」 일부개정 (공포·고시 2026.03.02. · 시행 {})](https://example.org/{})"
+    text = "\n".join(
+        [
+            head.format("가상 고시 sent", "2027.01.15.", "sent"),
+            "# 요약 : 「가상 요약 속 법령」에 따라 …",  # 제목 줄이 아니면 법령으로 보지 않는다
+            head.format("가상 고시 none", "2026.12.20.", "none"),
+            head.format("어디에도 없는 고시", "2026.12.01.", "x"),  # 자동 생성이 다시 찾은 법령
+        ]
     )
+    repo.save_report(now, {"reannounce": text})
     monkeypatch.setattr(law_customers, "load_customers", lambda: [])
     monkeypatch.setattr(law_customers, "live_ids", lambda customers=None: None)
 
     names = {r.law_name: r.law_id for r in announced.mail_items(now)}
-    assert names == {"가상 고시 sent": "law:sent", "가상 고시 none": "law:none"}
+    assert names == {
+        "가상 고시 sent": "law:sent",
+        "가상 고시 none": "law:none",
+        "어디에도 없는 고시": "text:어디에도없는고시",
+    }
     got = law_customers.for_mail(now)
     assert got["law:sent"] == ["C001"]  # 예전에 받은 A사에게만
     assert got["law:none"] == []  # 기록도 관련 고객사도 없음 → 담당자용 요약에만
+    assert got["text:어디에도없는고시"] == []  # 목록에 있어야 모든 고객사로 새지 않는다
 
     res = client.get(f"/api/b1/runs/{now}/law/reannounce", headers=h)
-    assert {r["law_name"] for r in res.json()} == {"가상 고시 sent", "가상 고시 none"}
+    assert len(res.json()) == 3
+
+
+def test_same_law_from_seed_and_db_shows_once(client: TestClient, h: dict[str, str]) -> None:
+    """시드에 있는 법령을 프로그램에서 다시 보내고 마감하면 한 줄만 (최근 안내). 12-11 KHW 리뷰.
+
+    같은 이름이라도 시행일이 다르면 다른 개정이라 둘 다 남는다.
+    """
+    a = _run(client, h, "2026-12-02")  # 11/30~12/4 주
+    now = _run(client, h, "2026-12-09")
+    dup = _law("dup", "2026-03-02", "2026-12-31").model_copy(update={"law_name": "과거 메일 고시"})
+    other = _law("other", "2026-03-02", "2027-02-01").model_copy(
+        update={"law_name": "과거 메일 고시"}
+    )
+    repo.save_law(a, dup)
+    repo.save_law(a, other)
+    reannounce.set_allowed(a, "law:dup", True)
+    reannounce.set_allowed(a, "law:other", True)
+    local_db.close_run(a, "tester")
+
+    rows = [
+        (c.item.law_id, c.how, c.last_announced)
+        for c in announced.candidates(now)
+        if c.item.law_name == "과거 메일 고시"
+    ]
+    week = local_db.get_run(a).week_label  # type: ignore[union-attr]
+    assert rows == [("law:dup", "재안내", week), ("law:other", "재안내", week)]
