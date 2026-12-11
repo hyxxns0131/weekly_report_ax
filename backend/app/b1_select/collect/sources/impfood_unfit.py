@@ -11,6 +11,10 @@
      (1 농·임산물, 2 수산물, 3 축산물, 4 가공식품, 5 식품첨가물, 7 건강기능식품).
    - 근거: robots.txt 없음(2026-12-01 확인), 담당자 결정. 요청 간격은 web.get을 따른다.
 2) 회수·판매중지 (공공데이터포털 API, api_client): 국내 유통 단계 회수. 해외 제조사·제조국 칸 없음.
+   12-11 사용자 결정: 통관 부적합과 섞여 보이지 않게 제목·제품명 앞에 "[국내 회수]"를 붙인다
+   (카드·메일은 제품명을 먼저 쓰므로 제품명 칸에도 붙여야 보인다).
+   12-11 KHW 요청: sources.json api.enabled=false면 회수 API를 건너뛴다(지우지 않고 끄기,
+   시연 속도). 꺼져 있으면 '수동 업로드' 안내도 내지 않는다. 지울지는 SAMC 답(#73) 뒤에 정한다.
 
 mode=demo면 samples/b1_input/demo/impfood_unfit.json만 읽는다.
 """
@@ -151,6 +155,27 @@ def _site_part(start: date, end: date, cfg: dict[str, Any]) -> tuple[list[dict[s
     return rows, f"정보마루 부적합({names}) {len(rows)}건"
 
 
+RECALL_MARK = "[국내 회수]"
+NAME_LINE = "제품명: "
+
+
+def mark_recall(result: CollectResult) -> CollectResult:
+    """회수·판매중지 항목의 제목과 본문 '제품명:' 줄 앞에 [국내 회수]를 붙인다.
+    id는 이미 정해져 있어 바뀌지 않는다. 이미 붙어 있으면 다시 붙이지 않는다."""
+
+    def mark(text: str) -> str:
+        return text if text.startswith(RECALL_MARK) else f"{RECALL_MARK} {text}"
+
+    items = []
+    for i in result.items:
+        lines = [
+            NAME_LINE + mark(ln[len(NAME_LINE) :]) if ln.startswith(NAME_LINE) else ln
+            for ln in i.body.split("\n")
+        ]
+        items.append(i.model_copy(update={"title": mark(i.title), "body": "\n".join(lines)}))
+    return result.model_copy(update={"items": items})
+
+
 def collect(run_id: int, start: date, end: date, cfg: dict[str, Any]) -> CollectResult:
     if cfg.get("mode") == "demo":
         return api_client.collect(SOURCE_ID, run_id, start, end, cfg)
@@ -165,7 +190,10 @@ def collect(run_id: int, start: date, end: date, cfg: dict[str, Any]) -> Collect
             return r
 
         tasks.append(site)
-    tasks.append(lambda: api_client.collect(SOURCE_ID, run_id, start, end, cfg))
+    if api_client.api_enabled(cfg):
+        tasks.append(lambda: mark_recall(api_client.collect(SOURCE_ID, run_id, start, end, cfg)))
+    if not tasks:
+        return CollectResult(source=SOURCE_ID, status="ok", message="정보마루·회수 API 모두 꺼짐")
     for task in tasks:
         try:
             parts.append(task())

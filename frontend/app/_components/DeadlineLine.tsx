@@ -8,6 +8,7 @@
 // 마감 버튼은 막지 않는다. 마감일은 기본값일 뿐이다.
 // 12-11 LSH: [마감일 바꾸기]로 그 주 월~금 중 하루를 직접 고른다(공휴일·마감한 주 제외).
 //   고르면 수집 기간·부적합일자·다음 주 수집 시작이 같이 바뀐다(서버 core/period.py). [자동으로 되돌리기].
+// 12/11 HS: [마감일·공휴일 바꾸기]는 카드 안에서 펼치지 않고 가운데 팝업으로 연다(바깥 누르기·Esc·닫기로 닫힘).
 import { useCallback, useEffect, useState } from "react";
 import { color } from "../../components/ui/tokens";
 import { addHoliday, getDeadline, pickDeadline, removeHoliday } from "../../lib/api/core";
@@ -42,6 +43,7 @@ const TEXT = {
   open: "마감일·공휴일 바꾸기",
   holidayTitle: "공휴일 직접 넣기",
   close: "닫기",
+  dialogTitle: "마감일·공휴일 바꾸기",
   dateLabel: "날짜",
   nameLabel: "이름 (예: 임시공휴일)",
   add: "추가",
@@ -93,6 +95,16 @@ export function DeadlineLine({ runId, onChanged }: { runId: number; onChanged: (
 
   useEffect(load, [load]);
 
+  // 팝업이 열려 있으면 Esc로 닫는다
+  useEffect(() => {
+    if (!openForm) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenForm(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openForm]);
+
   async function act(fn: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -137,14 +149,28 @@ export function DeadlineLine({ runId, onChanged }: { runId: number; onChanged: (
         </strong>
         <span style={{ color: color.muted }}>· {TEXT.shown(md(info.shown_start), md(info.shown_end))}</span>
         <span style={{ color: warn && !extra ? color.warning : color.muted }}>· {status}</span>
-        <button type="button" onClick={() => setOpenForm((v) => !v)} style={{ marginLeft: "auto" }}>
-          {openForm ? TEXT.close : TEXT.open}
+        <button type="button" onClick={() => setOpenForm(true)} style={{ marginLeft: "auto" }}>
+          {TEXT.open}
         </button>
       </div>
       {extra && <div style={{ marginTop: 6, color: color.warning }}>{extra}</div>}
       {error && <div style={{ marginTop: 6, color: color.danger }}>{error}</div>}
       {openForm && (
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${color.border}` }}>
+        <div className="dl-backdrop" onClick={() => setOpenForm(false)}>
+        <div
+          className="dl-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={TEXT.dialogTitle}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
+            <h2 style={{ margin: 0, fontSize: 19 }}>{TEXT.dialogTitle}</h2>
+            <button type="button" onClick={() => setOpenForm(false)} style={{ marginLeft: "auto" }}>
+              {TEXT.close}
+            </button>
+          </div>
+          {error && <div style={{ marginBottom: 10, color: color.danger }}>{error}</div>}
           <div style={{ fontWeight: 600, marginBottom: 6 }}>{TEXT.pickTitle}</div>
           {info.closed ? (
             <div style={{ color: color.muted }}>{TEXT.pickClosed}</div>
@@ -220,6 +246,7 @@ export function DeadlineLine({ runId, onChanged }: { runId: number; onChanged: (
             </ul>
           )}
           <div style={{ marginTop: 8, fontSize: 12, color: color.muted }}>{TEXT.help}</div>
+        </div>
         </div>
       )}
     </div>

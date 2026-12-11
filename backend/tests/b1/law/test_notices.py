@@ -69,7 +69,8 @@ def test_old_notice_rows_are_hidden_from_law_list(monkeypatch: pytest.MonkeyPatc
 
 
 def test_old_rows_outside_rule_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
-    """예전 기준(시행일 2주 전까지)으로 저장된 행은 지금 기준에 안 맞으면 읽을 때 뺀다 (12-08)."""
+    """예전 기준으로 저장된 행은 지금 기준(이번 주 공포·고시)에 안 맞으면 읽을 때 뺀다.
+    12-11: 곧 시행(시행일 가까운 지난 개정)도 뺀다."""
     from types import SimpleNamespace
 
     new = LawChange(id="law:new", promulgated_at=date(2026, 12, 8), effective_at=date(2027, 4, 4))
@@ -82,4 +83,4 @@ def test_old_rows_outside_rule_are_hidden(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(notices.local_db, "get_run", lambda run_id: run)
     monkeypatch.setattr(notices.repo, "list_law", lambda run_id: [new, soon, old, notice])
     monkeypatch.setattr(notices.repo, "get_selection", lambda i: None)
-    assert [c.id for c in notices.live_laws(1)] == ["law:new", "law:soon"]  # 공지 행도 뺀다
+    assert [c.id for c in notices.live_laws(1)] == ["law:new"]  # 곧 시행·공지 행도 뺀다

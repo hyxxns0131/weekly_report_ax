@@ -28,7 +28,7 @@ def test_allowed_out_of_period_law_appears_for_reannounce(
         id="law:t1",
         law_name="가상 고시",
         change_type="일부개정",
-        effective_at=date(2026, 11, 27),
+        effective_at=date(2026, 11, 26),  # 지난 마감일(11/27) 전날 → 기간 밖
         ai_summary="AI 발췌",
         source_url="https://example.com/law",
     )
@@ -46,15 +46,15 @@ def test_allowed_out_of_period_law_appears_for_reannounce(
     res = client.put(f"{base}/law:t1/reannounce", json={"allowed": True}, headers=h)
     assert res.json()["allowed_ids"] == ["law:t1"]
     [item] = client.get(f"{base}/reannounce", headers=h).json()
-    assert item["title"] == "「가상 고시」 일부개정 (시행 2026-11-27)"
+    assert item["title"] == "「가상 고시」 일부개정 (시행 2026-11-26)"
     assert "# 요약 : 지난주에 확인한 요지" in item["text"]  # 예전 회차에서 확인한 요지
-    assert "(확인 필요, 공포·고시 확인 필요, 시행 2026-11-27)" in item["text"]  # 없는 값
+    assert "(확인 필요, 공포·고시 확인 필요, 시행 2026-11-26)" in item["text"]  # 없는 값
     assert "출처: https://example.com/law" in item["text"]
     assert "주요 개정 조항: 확인 필요" in item["text"]  # 조문이 없으면 확인 필요
     # 메일 탭이 자기 양식으로 다시 쓸 수 있게 칸 값도 내려 준다 (없는 값은 None)
     assert item["law_name"] == "가상 고시" and item["change_type"] == "일부개정"
     assert item["number"] is None and item["promulgated_at"] is None and item["articles"] is None
-    assert item["effective_at"] == "2026-11-27"
+    assert item["effective_at"] == "2026-11-26"
     assert item["summary"] == "지난주에 확인한 요지" and item["ai_summary"] == "AI 발췌"
 
     client.put(f"{base}/law:t1/reannounce", json={"allowed": False}, headers=h)
