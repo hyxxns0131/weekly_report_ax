@@ -82,3 +82,52 @@ def test_late_calendar_fixes_open_week(
     assert d["calendar"] == "ok" and d["shown_end"] == "2026-12-24"
     fixed = local_db.get_run(run["id"])
     assert fixed is not None and fixed.period_end == "2026-12-24"
+
+
+def test_pick_deadline_moves_period_and_next_week(client: TestClient, auth_headers: H) -> None:
+    """마감일을 고르면 그 주 수집 끝·부적합일자, 다음 주 수집 시작이 같이 바뀐다 (12-11 LSH)."""
+    from app.core.storage import local_db
+
+    week = _run(client, auth_headers, "2026-12-09")  # 12/7~12/11 주
+    nxt = _run(client, auth_headers, "2026-12-16")
+    url = f"/api/core/runs/{week['id']}/deadline"
+
+    res = client.put(url, json={"date": "2026-12-10"}, headers=auth_headers)  # 목요일로
+    assert res.status_code == 200, res.text
+    d = res.json()
+    assert (d["shown_end"], d["default_end"], d["picked"]) == ("2026-12-10", "2026-12-11", True)
+    w, n = local_db.get_run(week["id"]), local_db.get_run(nxt["id"])
+    assert w is not None and n is not None
+    assert (w.period_end, w.shown_end, w.week_label) == (
+        "2026-12-10",
+        "2026-12-10",
+        week["week_label"],
+    )
+    assert n.period_start == "2026-12-11"  # 금요일 글은 다음 주로
+
+    # 자동으로 되돌리기
+    d = client.put(url, json={"date": None}, headers=auth_headers).json()
+    assert (d["shown_end"], d["picked"]) == ("2026-12-11", False)
+    n = local_db.get_run(nxt["id"])
+    assert n is not None and n.period_start == "2026-12-12"
+
+
+def test_pick_deadline_rules(client: TestClient, auth_headers: H) -> None:
+    from app.core.storage import local_db
+
+    week = _run(client, auth_headers, "2026-12-09")
+    url = f"/api/core/runs/{week['id']}/deadline"
+    for day in ("2026-12-12", "2026-12-04"):  # 토요일, 다른 주
+        res = client.put(url, json={"date": day}, headers=auth_headers)
+        assert res.status_code == 400 and "월~금" in res.json()["detail"]
+    client.post("/api/core/holidays", json={"date": "2026-12-09"}, headers=auth_headers)
+    res = client.put(url, json={"date": "2026-12-09"}, headers=auth_headers)
+    assert res.status_code == 400 and "공휴일" in res.json()["detail"]
+    # 자동 마감일과 같은 날을 고르면 고른 기록이 남지 않는다
+    d = client.put(url, json={"date": "2026-12-11"}, headers=auth_headers).json()
+    assert d["picked"] is False
+
+    local_db.close_run(week["id"], "test")
+    res = client.put(url, json={"date": "2026-12-10"}, headers=auth_headers)
+    assert res.status_code == 409
+    assert client.get(url, headers=auth_headers).json()["closed"] is True
