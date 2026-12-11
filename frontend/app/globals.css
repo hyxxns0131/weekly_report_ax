@@ -258,7 +258,7 @@ a.button-link:hover { background: var(--primary-dark); }
 .airmail .letter-to { margin: 0; max-width: 560px; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 16px; color: #3d4b5e; }
 .airmail .letter-to span { margin-right: 12px; font-size: 14px; font-weight: 700; color: var(--muted); }
 .airmail .letter-side { display: flex; align-items: flex-end; }
-.airmail .letter-post { position: absolute; top: 10px; right: 16px; width: 196px; height: 142px; }
+.airmail .letter-post { position: absolute; top: 24px; right: 16px; width: 196px; height: 142px; }
 .airmail .stamp-edge { position: absolute; right: 4px; top: 0; padding: 6px; background: radial-gradient(circle, transparent 3.2px, #fff 3.8px) -5px -5px / 10px 10px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); transform: rotate(3deg); }
 .airmail .stamp { box-sizing: border-box; width: 110px; height: 122px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 1.5px solid var(--primary); background: var(--primary-soft); }
 .airmail .stamp img { width: 90px; height: auto; }
@@ -318,3 +318,5 @@ a.button-link:hover { background: var(--primary-dark); }
   .band-fx * { animation: none !important; }
   .band-fx .fx-beam { opacity: 0; }
 }
+/* 12/11 HS: 편지 칸 마감일 줄에서 [마감일·공휴일 바꾸기]가 둘째 줄로 내려가도 왼쪽 글자와 줄이 맞게 (왼쪽 여백 없이, 간격은 flex gap) */
+.airmail .letter-dline > div > div:first-child > button { margin-left: -4px !important; }
