@@ -119,3 +119,15 @@
 - 원문에 없는 숫자 검사는 이번 주 b1 결과 + 저장한 재안내 글·팁을 원문으로 보고 다시 한다(지난주 법령 재안내의 거짓 경고 없앰).
 - 담당자가 고친 본문(final_body)·보낸 초안·대상 제외 초안은 건드리지 않는다. AI 글은 ai_body에만.
 - [Gmail 임시보관함에 넣기]는 남은 경고가 있어도 승인하고 넣되 결과에 경고를 보여 준다. 다른 고객사 이름이 든 고객사 메일만 넣지 않는다.
+
+## 12. 재안내: SAMC 후보 기준 · 화주별 AI · 받은 법령 기록 (12/11 HS, PR #165 뒤)
+
+- **후보**는 b1 `law/announced.candidates(run_id)` 그대로(메일 탭과 같은 규칙): 예전에 고객사에게 안내한 법령 중 시행일이 그 주 마감일 기준 6개월 전 ~ 6개월 뒤. **시행일이 없는 법령은 뺀다.**
+- **이번 주 재안내 법령**: 담당자가 고르지 않는다(12/11 HS). 후보 전부(곧 시행 + 이미 시행)를 고객사마다 AI가 고르고, 재안내 글(담당자용 요약)에는 **한 고객사라도 받는 법령만 모두** 넣는다. 아무 고객사도 받지 않는 법령은 뺀다.
+  - 화면: 자동 생성 탭의 "AI가 고른 재안내"는 읽기만 한다. 메일 탭에서 담당자가 쓴 재안내 글이 있으면 그 글을 쓰고, [AI가 다시 고르기](`POST /api/core/auto-report/{run_id}/reannounce/redo`)로 AI 결과로 바꿀 수 있다. 목록은 `GET /api/core/auto-report/{run_id}/reannounce`. 메일 반영은 [메일 다시 만들기].
+- **받는 고객사** (`core/auto_report/reannounce_pick.assign`):
+  1. b1 `law/customers.reannounce_to`가 법령마다 정한다: 예전에 받은 고객사 → 기록이 없으면 지금 관련 고객사 → 둘 다 없으면 담당자용 요약에만.
+  2. 그 안에서 **고객사마다 AI**가 고객사 키워드(가명 ID, 이름은 masking)와 공개 법령 정보를 읽고 중요한 법령만 고른다(프롬프트 `prompts/core/auto_reannounce_customer.v1.md`). 애매하면 넣는다. AI가 꺼졌거나 실패하면 b1이 정한 대로 모두 넣는다. 담당자가 b1 법령 카드에서 직접 넣은 고객사는 빼지 않는다.
+  3. 결과는 보고서 저장 칸 `auto_reannounce_keep`에 두고, b2 보고서 조립(`report/service._law_who`)이 `reannounce_pick.narrow()`로 b1 목록을 그 안으로 줄인다. 재안내 글이 이 탭이 만든 그대로일 때만(담당자가 메일 탭에서 글을 고치면 b1 값 그대로).
+- **누가 어느 법령을 받았는지**: [Gmail 임시보관함에 넣기]가 고객사 메일을 넣으면 Supabase 표 `law_sent`(가명 고객사 ID · 법령명 · 시행일 · 주차 · new/reannounce)에 적는다(`core/storage/law_sent.py`). 팀원과 공유(12/11 HS 결정): publishable 키로도 읽기·넣기·고치기, 지우기는 막음. 고객사 이름·메일 본문은 없다. 정의: `supabase/migrations/202612110000_private_law_sent.sql`, `202612110100_share_law_sent.sql` (둘 다 Supabase에 적용함).
+  - 남은 일(b1 담당): `law/customers.sent_before`가 이 표(`law_sent.read`)도 읽게 하면 PC가 달라도 "예전에 받은 고객사"가 같아진다.

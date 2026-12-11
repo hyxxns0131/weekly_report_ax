@@ -1,11 +1,12 @@
 """보고서 자동 생성 엔드포인트 (KHS, 12-10). /api/core/auto-report/…"""
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.auth.deps import current_token, require_login
-from app.core.auto_report import service
+from app.core.auto_report import freshness, service
 
 router = APIRouter(prefix="/auto-report", tags=["core: auto-report"])
 
@@ -28,6 +29,18 @@ def run(
         raise HTTPException(status_code=409, detail=str(e)) from e
 
 
+@router.post("/remake", response_model=service.Job)
+def remake(
+    user: Annotated[str, Depends(require_login)],
+    token: Annotated[str | None, Depends(current_token)],
+) -> service.Job:
+    """[메일 다시 만들기] (12/11): 수집은 건너뛰고 지금 자료로 메일까지 다시 만든다."""
+    try:
+        return service.start(user, token, mail_only=True)
+    except (service.Busy, service.Closed) as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
 @router.post("/{run_id}/to-gmail", response_model=service.GmailOut)
 def to_gmail(
     run_id: int,
@@ -41,3 +54,31 @@ def to_gmail(
         raise HTTPException(status_code=404, detail=str(e)) from e
     except service.Closed as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.get("/{run_id}/reannounce", response_model=service.ReannounceView)
+def get_reannounce(run_id: int) -> service.ReannounceView:
+    """[AI가 고른 재안내]: b1 후보(안내한 법령, 시행 ±6개월) + 고객사마다 AI가 넣은 결과."""
+    try:
+        return service.reannounce_view(run_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.post("/{run_id}/reannounce/redo", response_model=service.ReannounceView)
+def redo_reannounce(run_id: int) -> service.ReannounceView:
+    """메일 탭에서 쓴 재안내 글 대신 AI가 다시 고른다. 메일 반영은 [메일 다시 만들기]."""
+    try:
+        return service.redo_reannounce(run_id, date.today().isoformat())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except service.Closed as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.get("/{run_id}/freshness", response_model=freshness.Freshness)
+def get_freshness(
+    run_id: int, token: Annotated[str | None, Depends(current_token)]
+) -> freshness.Freshness:
+    """메일을 만든 뒤 자료(선별·고객사·법령·재안내·팁·섹션)가 바뀌었는지. 2·4번 탭이 같이 읽는다."""
+    return freshness.check(run_id, token)

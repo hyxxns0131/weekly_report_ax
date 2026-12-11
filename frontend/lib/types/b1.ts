@@ -18,6 +18,13 @@ export interface SourceStatus {
   latest_posted_at: string | null; // 이 실행에 들어온 그 출처 원문 중 가장 최근 게시일
 }
 
+/** 메일을 만든 뒤 자료가 바뀌었는지 (12/11 KHS, GET /api/core/auto-report/{run_id}/freshness) */
+export interface Freshness {
+  has_drafts: boolean;
+  stale: boolean;
+  message: string;
+}
+
 export interface ItemRow {
   raw: RawItem;
   selection: Selection | null;

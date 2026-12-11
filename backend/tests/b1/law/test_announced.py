@@ -206,6 +206,14 @@ def test_reannounce_goes_to_customers_who_got_it(
     assert got["law:sent"] == ["C001"]  # 예전에 받은 A사에게만
     assert got["law:none"] == []  # 기록도 관련 고객사도 없음 → 담당자용 요약에만
     assert got["text:어디에도없는고시"] == []  # 목록에 있어야 모든 고객사로 새지 않는다
+    # 어느 목록에도 없는 법령은 제목 줄에 적힌 날짜·링크로 채운다 ('확인 필요'로 안 보이게)
+    unknown = next(x for x in announced.mail_laws(now) if x.id == "text:어디에도없는고시")
+    assert (unknown.change_type, unknown.promulgated_at, unknown.effective_at) == (
+        "일부개정",
+        date(2026, 3, 2),
+        date(2026, 12, 1),
+    )
+    assert unknown.source_url == "https://example.org/x"
 
     res = client.get(f"/api/b1/runs/{now}/law/reannounce", headers=h)
     assert len(res.json()) == 3

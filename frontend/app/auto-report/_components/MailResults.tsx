@@ -1,5 +1,6 @@
 "use client";
-// 만든 메일: 왼쪽 목록(담당자용 1통 + 고객사별), 오른쪽 메일 모양 미리보기 (보고서·메일 탭과 같은 HTML).
+// 만든 메일 미리보기 (12/11 HS): 위에 받는 사람 고르기(담당자용 1통 + 고객사별), 아래 메일 쓰기 창 모양.
+// 본문은 보고서·메일 탭과 같은 HTML이지만 고칠 수 없다. 고치기는 버튼으로 보고서·메일 / 자료 선별 탭으로.
 // 기존 b2 API(초안 목록·메일 HTML)와 b1 고객사 이름 API를 읽기만 한다.
 
 import { useEffect, useState } from "react";
@@ -18,11 +19,53 @@ const CSS = `
 .arv th{background-color:${HEAD_BG} !important}
 .arv th[bgcolor="#ffff00"]{background-color:#ffff00 !important}
 `;
+const TEXT = {
+  title: (n: number) => `메일 미리보기 ${n}통`,
+  lead: "받는 사람을 눌러 메일을 미리 봐요. 이 화면에서는 고칠 수 없어요. 아래 버튼으로 고치는 탭으로 가요.",
+  window: "메일 미리보기",
+  to: "받는 사람",
+  subject: "제목",
+  toStaff: "담당자용 주간 요약 (모든 법령·관련 화주)",
+  toCustomer: "고객사 안내 메일 (이 고객사 관련 내용만)",
+  warnTitle: "확인할 경고가 있어요",
+  inGmail: "임시보관함에 있음",
+  editMail: "메일 내용 고치기 (보고서·메일 탭)",
+  editJudge: "관련/무관·고객사 판단 고치기 (자료 선별·고객사 매칭 탭)",
+  readOnly: "고친 뒤 [메일 한 번에 만들기]를 다시 누르면 여기에도 반영돼요",
+};
+// 메일 창 모양 (12/11 HS: 보고서·메일 탭과 구분되게 메일 쓰기 창처럼)
+const WIN = { page: "#3b5b8f", bar: "#1ea7f2", line: "#c9cfe3", text: "#3d4a66" };
+const ROW = {
+  display: "flex",
+  alignItems: "baseline",
+  gap: 12,
+  padding: "10px 0",
+  borderBottom: `1px solid ${WIN.line}`,
+  fontSize: 14,
+  flexWrap: "wrap",
+} as const;
+const KEY = { color: WIN.text, fontWeight: 700, minWidth: 72 } as const;
+const BTN = {
+  display: "inline-block",
+  padding: "9px 16px",
+  borderRadius: 999,
+  fontSize: 14,
+  fontWeight: 700,
+  textDecoration: "none",
+  color: WIN.text,
+  background: "#fff",
+  border: `1px solid ${WIN.line}`,
+} as const;
 const STATUS: Record<string, { tone: "muted" | "info" | "success"; word: string }> = {
   draft: { tone: "muted", word: "승인 전" },
   approved: { tone: "info", word: "승인됨" },
   sent: { tone: "success", word: "보냄" },
 };
+
+// 승인한 메일의 경고는 AI가 정리하고 확인한 것으로 본다 (12/11 HS: 이 탭은 승인까지 자동)
+function warned(d: MailDraft): boolean {
+  return d.status === "draft" && d.warnings.length > 0;
+}
 
 function dropped(d: MailDraft): boolean {
   return d.warnings.some((w) => w.startsWith(DROPPED));
@@ -69,61 +112,103 @@ export function MailResults({
     return <p style={{ color: color.muted }}>아직 만든 메일이 없어요. 위의 [메일 한 번에 만들기]를 눌러 주세요.</p>;
   }
   const current = drafts.find((d) => d.id === sel) ?? null;
-  const label = (d: MailDraft) =>
-    d.kind === "staff_summary" ? "담당자용 주간 요약" : `${names[d.customer_id ?? ""] ?? d.customer_id} 안내 메일`;
+  const who = (d: MailDraft) =>
+    d.kind === "staff_summary" ? "담당자" : (names[d.customer_id ?? ""] ?? d.customer_id ?? "고객사");
+  const label = (d: MailDraft) => (d.kind === "staff_summary" ? "담당자용 주간 요약" : `${who(d)} 안내 메일`);
 
   return (
     <>
-      <h2 style={{ fontSize: 17, margin: "0 0 10px", display: "flex", gap: 8, alignItems: "center" }}>
-        만든 메일 {drafts.length}통 <AiBadge />
+      <h2 style={{ fontSize: 17, margin: "0 0 10px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {TEXT.title(drafts.length)} <AiBadge />
         {job?.tip_auto && <Badge tone="info">오늘의 팁: {job.tip_title} (무작위)</Badge>}
       </h2>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 300px) 1fr", gap: 14 }}>
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8, alignContent: "start" }}>
-          {drafts.map((d) => (
-            <li key={d.id}>
-              <button
-                type="button"
-                onClick={() => setSel(d.id)}
-                style={{
-                  width: "100%",
-                  textAlign: "left",
-                  padding: 12,
-                  borderRadius: 10,
-                  cursor: "pointer",
-                  background: d.id === sel ? color.primarySoft : color.surface,
-                  border: `1px solid ${d.id === sel ? color.primary : color.border}`,
-                }}
-              >
-                <div style={{ fontWeight: 700 }}>{label(d)}</div>
-                <div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <Badge tone={STATUS[d.status]?.tone ?? "muted"}>{STATUS[d.status]?.word ?? d.status}</Badge>
-                  {d.gmail_draft_id && <Badge tone="success">임시보관함에 있음</Badge>}
-                </div>
-                {d.warnings.length > 0 && (
-                  <div style={{ marginTop: 6, padding: 6, borderRadius: 8, background: "#fff8e1", fontSize: 12, color: color.warning }}>
-                    ⚠ {d.warnings.join(" · ")}
-                  </div>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div style={{ border: `1px solid ${color.border}`, borderRadius: 12, overflow: "auto", maxHeight: 760, background: "#fff" }}>
-          <div style={{ padding: "12px 16px", borderBottom: `1px solid ${color.border}`, fontSize: 14 }}>
-            <div><span style={{ color: color.muted }}>제목</span> <b>{current?.subject}</b></div>
-            <div style={{ marginTop: 4, color: color.muted, fontSize: 12 }}>
-              {current ? label(current) : ""} · 보고서·메일 탭의 메일 모양과 같아요
+      <p style={{ margin: "0 0 10px", fontSize: 12, color: color.muted }}>{TEXT.lead}</p>
+      {/* 받는 사람 고르기: 담당자용 1통 + 고객사별 */}
+      <div role="tablist" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        {drafts.map((d) => {
+          const on = d.id === sel;
+          return (
+            <button
+              key={d.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setSel(d.id)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "8px 14px",
+                borderRadius: 999,
+                cursor: "pointer",
+                fontSize: 14,
+                fontWeight: on ? 700 : 500,
+                background: on ? WIN.bar : "#fff",
+                color: on ? "#fff" : WIN.text,
+                border: `1px solid ${on ? WIN.bar : WIN.line}`,
+              }}
+            >
+              <span aria-hidden>{d.kind === "staff_summary" ? "👤" : "🏢"}</span>
+              {label(d)}
+              {warned(d) && <span title={TEXT.warnTitle} aria-label={TEXT.warnTitle}>⚠</span>}
+              {d.gmail_draft_id && <span title={TEXT.inGmail} aria-label={TEXT.inGmail}>✉</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {current && (
+        <div style={{ background: WIN.page, borderRadius: 16, padding: 18 }}>
+          <div style={{ background: "#fff", borderRadius: 12, overflow: "hidden", boxShadow: "0 8px 24px rgba(20,40,90,.25)" }}>
+            {/* 메일 창 머리 */}
+            <div style={{ background: WIN.bar, color: "#fff", padding: "12px 18px", display: "flex", alignItems: "center", gap: 10 }}>
+              <span aria-hidden style={{ fontSize: 20 }}>✉</span>
+              <b style={{ fontSize: 16 }}>{TEXT.window}</b>
+              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                <Badge tone={STATUS[current.status]?.tone ?? "muted"}>{STATUS[current.status]?.word ?? current.status}</Badge>
+                {current.gmail_draft_id && <Badge tone="success">{TEXT.inGmail}</Badge>}
+              </span>
+            </div>
+            {/* 받는 사람 · 제목 */}
+            <div style={{ padding: "0 20px" }}>
+              <div style={ROW}>
+                <span style={KEY}>{TEXT.to}</span>
+                <span>{who(current)}</span>
+                <span style={{ color: color.muted, fontSize: 12 }}>
+                  {current.kind === "staff_summary" ? TEXT.toStaff : TEXT.toCustomer}
+                </span>
+              </div>
+              <div style={ROW}>
+                <span style={KEY}>{TEXT.subject}</span>
+                <b>{current.subject}</b>
+              </div>
+            </div>
+            {warned(current) && (
+              <div style={{ margin: "10px 20px 0", padding: "8px 10px", borderRadius: 8, background: "#fff8e1", fontSize: 12, color: color.warning }}>
+                ⚠ {current.warnings.join(" · ")}
+              </div>
+            )}
+            {/* 본문 (읽기 전용) */}
+            <style>{CSS}</style>
+            {/* 서버가 글자를 모두 막아(escape) 만든 메일 HTML (보고서·메일 탭과 같은 /drafts/{id}/html) */}
+            <div
+              className="arv"
+              style={{ padding: "16px 20px", maxHeight: 640, overflow: "auto", borderBottom: `1px solid ${WIN.line}` }}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+            {/* 아래 줄: 고치기는 다른 탭에서 */}
+            <div style={{ padding: "12px 20px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <a href={`/drafts/?step=draft&draft=${current.id}`} style={{ ...BTN, background: WIN.bar, color: "#fff", border: "none" }}>
+                ✏ {TEXT.editMail}
+              </a>
+              <a href="/collect/" style={BTN}>
+                ⚖ {TEXT.editJudge}
+              </a>
+              <span style={{ marginLeft: "auto", color: color.muted, fontSize: 12 }}>{TEXT.readOnly}</span>
             </div>
           </div>
-          <style>{CSS}</style>
-          {/* 서버가 글자를 모두 막아(escape) 만든 메일 HTML (보고서·메일 탭과 같은 /drafts/{id}/html) */}
-          <div className="arv" style={{ padding: 16 }} dangerouslySetInnerHTML={{ __html: html }} />
         </div>
-      </div>
-      <p style={{ fontSize: 12, color: color.muted }}>
-        본문을 고치려면 <a href="/drafts/">보고서·메일</a> 탭에서 고쳐 주세요.
-      </p>
+      )}
     </>
   );
 }

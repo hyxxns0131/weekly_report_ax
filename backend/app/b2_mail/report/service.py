@@ -24,6 +24,7 @@ from app.b2_mail.input import (
     load_selection,
 )
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
+from app.core.auto_report import reannounce_pick
 from app.core.config import REPO_ROOT
 from app.core.period import shown_period
 from app.core.schema import Category, Label, SelectedItem, WeeklyReport, WeeklySelection
@@ -220,6 +221,10 @@ def _law_who(
     ids = {
         str(r["law_name"]): str(r["law_id"]) for r in rows if r.get("law_name") and r.get("law_id")
     }
+    # 보고서 자동 생성이 만든 재안내면 고객사마다 AI가 고른 법령만 남긴다 (KHS, 12/11 HS)
+    law_customers = reannounce_pick.narrow(
+        repo.get_report(run_id) or {}, law_customers, {v: k for k, v in ids.items()}
+    )
     return section2_law.LawWho(law_customers=law_customers, names=names, reannounce_ids=ids)
 
 
