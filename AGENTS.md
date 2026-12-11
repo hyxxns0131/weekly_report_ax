@@ -653,6 +653,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/b2/runs/{run_id}/report/reannounce/options | 재안내 칸 고르기 목록: b1 재안내 후보(`/api/b1/runs/{id}/law/reannounce/candidates`, #165: 예전에 안내한 법령 중 시행일이 마감일 기준 앞뒤 6개월 안, 정렬은 b1)를 메일 양식 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)로. 조문 원문은 화면 [원문 보기] 전용, 메일에 넣지 않음 | B2-01 |
 | GET | /api/b2/runs/{run_id}/report/reannounce/past | [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글(지금 주 제외, 같은 글은 최신 주 한 줄, 보낸 날 참고 표시) | B2-01 |
 | GET | /api/b2/runs/{run_id}/tip/past | 오늘의 팁 [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글(직접 쓴 글 포함) | B2-07 |
+| GET | /api/b2/runs/{run_id}/tips/board | 'AI활용 주간 검역 정보 만들기'의 [이번 주 게시판 글에서 고르기] (12/12 KHW): b1 결과(관련으로 정한 글) 중 정보마루 관련법령·정책소식·경인청 뉴스레터 글만, 최근 글 먼저. 고르면 글 상자·출처가 채워져 팁 재료로 요약. 식약처 공고 등 법령 글은 넣지 않음(법령 섹션은 법제처 법령만). 검토 필요가 남으면 b1의 409 문구 그대로 | B2-07 |
 | POST | /api/b2/runs/{run_id}/tips/summarize | 'AI활용 주간 검역 정보 만들기'(SAMC 12/10): 올린 글·PDF·사진·hwpx·txt를 AI가 '주간 검역 정보 안내' 모양으로 요약한 초안 (저장 안 함, 파일도 안 남김). 글은 고객사 이름을 가리고, PDF는 pypdf로 검사해 이름이 있으면 원본 대신 이름을 가린 글로만 보냄, 사진·스캔 PDF는 `no_customer_ack` 없으면 400, AI 꺼짐 409 | B2-07 |
 | POST | /api/b2/runs/{run_id}/drafts | 메일 초안 생성 | B2-02,03 |
 | GET | /api/b2/runs/{run_id}/drafts | 초안 목록 | B2-04 |

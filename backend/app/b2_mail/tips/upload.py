@@ -282,5 +282,6 @@ def summarize(body: SummarizeIn, names: masking.NameMap) -> TipDraft:
         text="\n".join([body_text, *basis]),
         by_ai=True,
         prompt_version=version,
-        warnings=warnings + more,
+        # 같은 경고는 한 번만 (12/12: 게시판 글처럼 같은 숫자가 여러 번 나오면 겹쳤다)
+        warnings=list(dict.fromkeys(warnings + more)),
     )

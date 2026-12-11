@@ -1,6 +1,6 @@
 // B2-07 오늘의 팁 API (KHW)
 import { apiFetch } from "../client";
-import type { PastTips, TipDraft, TipTopic, TipTopicInput, TipTopics } from "../../types/b2";
+import type { BoardPosts, PastTips, TipDraft, TipTopic, TipTopicInput, TipTopics } from "../../types/b2";
 
 export const getTopics = (runId: number) => apiFetch<TipTopics>(`/b2/runs/${runId}/tips/topics`);
 
@@ -24,6 +24,10 @@ export type SummarizeBody = {
 };
 export const summarizeUpload = (runId: number, body: SummarizeBody) =>
   apiFetch<TipDraft>(`/b2/runs/${runId}/tips/summarize`, { method: "POST", body: JSON.stringify(body) });
+
+// [이번 주 게시판 글에서 고르기] (12/12 KHW): 자료 선별에서 '관련'으로 정한 정책소식·뉴스레터 글.
+// 검토 필요가 남아 있으면 409(b1 문구 그대로)
+export const getBoardPosts = (runId: number) => apiFetch<BoardPosts>(`/b2/runs/${runId}/tips/board`);
 
 // [지난 팁 불러오기]: 예전 주에 저장한 팁 글 + 과거 메일 10통의 팁 글 (분야 → 주제 순, 같은 주제는 최신 글 먼저)
 export const getPastTips = (runId: number) => apiFetch<PastTips>(`/b2/runs/${runId}/tip/past`);
