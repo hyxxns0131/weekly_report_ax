@@ -448,6 +448,8 @@ weekly_report/
 
 **예외 — 비공개 표 (PM 결정, 2026-11-25):** 과거 주간 보고서 원문과 관련 화주(검증 B2-06 정답)는 Supabase의 `past_report`, `past_report_match`에만 둔다. RLS를 켜고 정책을 두지 않아 publishable 키로는 읽을 수 없고, secret 키(PM)로만 읽고 쓴다. 화주는 보고서에 적힌 가명 표기만 둔다. 정의: `supabase/migrations/202611250100_private_past_report.sql`. 이 표는 규칙 위반이 아니니 지우지 않는다.
 
+**예외 — 팀 작업 공유 표 (PM 결정, 2026-12-12):** PC끼리 같은 화면을 보도록 각 PC의 로컬 DB 줄(수집 원문·선별·추출·고객사 판단·법령·보고서·메일 초안·승인·이력·마감·알림)과 공유 설정 파일(재안내·법령 고객사·요약·감시·대상·공휴일·마감일·팁 주제)을 Supabase `team_sync` 한 표에 맞춘다(`backend/app/core/sync/`, 10초마다). **고객사 이름은 가명 ID 표기(`[C001]`)로 바꿔 올리고**, 받을 때 각 PC가 드라이브 고객사 목록으로 되돌린다. 고객사 목록을 못 읽으면 그 회차는 올리지 않는다. publishable 키로 읽기·넣기·고치기, 지우기는 막고 지운 줄은 `deleted = true`. 끄기: `.env`의 `TEAM_SYNC=off`. 이 PC만의 것(AI 설정·연결 검사·자동 작업 상태·공휴일 캐시)과 드라이브로 이미 공유하는 직접 넣은 화주는 올리지 않는다. 정의: `supabase/migrations/202612120000_team_sync.sql`.
+
 ### 5-2. DB 관리 권한 (PM만)
 - 로컬 테이블 정의 `backend/app/core/storage/schema.sql`, Supabase `supabase/migrations/`는 **KHS만** 만들고 고친다.
 - LSH·KHW는 테이블·칸이 필요하면 PR 설명 "변경 요청" 칸에 적는다. KHS가 반영한 뒤 그 칸을 쓴다.
@@ -463,7 +465,7 @@ weekly_report/
 | 쓰기 (KHS만) | secret 키(`sb_secret_…`, 예전 이름 service_role) → `.env`의 `SUPABASE_SERVICE_ROLE_KEY`. RLS를 우회하므로 KHS PC 밖으로 내보내지 않는다 |
 | 읽기 (팀원) | publishable 키(`sb_publishable_…`, 예전 이름 anon) → `.env`의 `SUPABASE_ANON_KEY` |
 | 권한 | 모든 테이블 RLS 켬. 정책은 `SELECT`만(anon·authenticated). INSERT·UPDATE·DELETE 정책 없음 → publishable 키로는 쓰기 불가 |
-| 테이블 정의 | `supabase/migrations/202611250000_public_info_tables.sql` (5-3의 4개, 공개 읽기) · `202611250100_private_past_report.sql` (비공개 2개, secret 키만) |
+| 테이블 정의 | `supabase/migrations/202611250000_public_info_tables.sql` (5-3의 4개, 공개 읽기) · `202611250100_private_past_report.sql` (비공개 2개, secret 키만) · `202612110000`·`202612110100` (law_sent) · `202612120000_team_sync.sql` (팀 작업 공유, 5-1 예외) |
 | 올리지 않는 것 | 고객사 서류 원본·고객사 목록·매칭 결과·메일 본문. 고객사 원본은 기업 보안 조건 확인 후 **HS가 따로 승인하기 전까지** 어떤 클라우드에도 올리지 않는다 |
 | 변수 이름 | declaration_list와 같게 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 

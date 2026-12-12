@@ -84,3 +84,25 @@ def test_old_rows_outside_rule_are_hidden(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(notices.repo, "list_law", lambda run_id: [new, soon, old, notice])
     monkeypatch.setattr(notices.repo, "get_selection", lambda i: None)
     assert [c.id for c in notices.live_laws(1)] == ["law:new"]  # 곧 시행·공지 행도 뺀다
+
+
+def test_deadline_day_law_already_in_last_week_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12-12 KHW: 지난 마감일(12/4) 법령은 지난주에 이미 받았으면 이번 주가 아니다.
+    예전 규칙(월~일, 끝날 12/6)으로 저장된 지난주도 같은 주(금요일)로 찾는다.
+    화면엔 없는데 '법령 1건 고객사 확인 전'으로 메일을 막던 것."""
+    from types import SimpleNamespace
+
+    old = LawChange(id="law:old", promulgated_at=date(2026, 12, 4))  # 지난주에 받음
+    late = LawChange(id="law:late", promulgated_at=date(2026, 12, 4))  # 마감 뒤에 올라옴
+    new = LawChange(id="law:new", promulgated_at=date(2026, 12, 8))
+    now = SimpleNamespace(id=2, period_start="2026-12-05", period_end="2026-12-11")
+    last = SimpleNamespace(id=1, period_start="2026-11-30", period_end="2026-12-06")
+    laws = {1: [old], 2: [old, late, new]}
+    monkeypatch.setattr(notices.local_db, "get_run", lambda run_id: now)
+    monkeypatch.setattr(
+        notices.local_db,
+        "run_for_week",
+        lambda end: last if end == date(2026, 12, 4) else None,
+    )
+    monkeypatch.setattr(notices.repo, "list_law", lambda run_id: laws[run_id])
+    assert [c.id for c in notices.live_laws(2)] == ["law:late", "law:new"]

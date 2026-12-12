@@ -182,3 +182,18 @@ CREATE TABLE IF NOT EXISTS notice_state (
     dismissed_by  TEXT,
     dismissed_at  TEXT
 );
+
+-- PC끼리 작업 공유 (core/sync, 12/12 HS). 줄마다 마지막으로 맞춘 내용의 지문(hash).
+-- 지문이 지금 줄과 다르면 이 PC에서 고친 것 → Supabase team_sync에 올린다. '×'는 지운 줄.
+CREATE TABLE IF NOT EXISTS sync_state (
+    tbl   TEXT NOT NULL,
+    gkey  TEXT NOT NULL,
+    hash  TEXT NOT NULL,
+    PRIMARY KEY (tbl, gkey)
+);
+
+-- 공유 상태 값 (pc_id: PC 구분용 임의 id, cursor: 마지막으로 받은 Supabase 시각)
+CREATE TABLE IF NOT EXISTS sync_meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);

@@ -131,3 +131,41 @@ def test_pick_deadline_rules(client: TestClient, auth_headers: H) -> None:
     res = client.put(url, json={"date": "2026-12-10"}, headers=auth_headers)
     assert res.status_code == 409
     assert client.get(url, headers=auth_headers).json()["closed"] is True
+
+
+def test_old_runs_from_friday_rule_week_follow_new_rule(
+    client: TestClient, auth_headers: H, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """12/12 KHW: 같은 주가 PC마다 12/5~11·12/7~13으로 달리 보이던 것.
+    금요일 마감 규칙이 생긴 주(12/11 금)부터는 마감 전 옛 실행(월~일)도 토~금으로 맞춘다.
+    그 전 주(시연용 11월 주차)와 마감한 주는 그대로 둔다."""
+    from app.core import holidays
+    from app.core.storage import local_db
+
+    monkeypatch.setattr(holidays, "fetch_year", lambda year: {})
+    monkeypatch.setattr(holidays, "_write_cache", lambda year, d: None)
+    rows = [
+        ("2026-11-23", "2026-11-29"),  # 11월 4주차 옛 실행 (시연용)
+        ("2026-12-07", "2026-12-13"),  # 12월 2주차 옛 실행
+        ("2026-12-14", "2026-12-20"),  # 12월 3주차 옛 실행, 마감함
+    ]
+    ids = []
+    with local_db.connect() as conn:
+        for start, end in rows:
+            cur = conn.execute(
+                "INSERT INTO weekly_run (reference_date, period_start, period_end, week_label,"
+                " created_at) VALUES (?, ?, ?, '가상', '2026-12-07T00:00:00+09:00')",
+                (start, start, end),
+            )
+            ids.append(cur.lastrowid)
+    local_db.close_run(ids[2], "test_admin")
+    changed = local_db.refresh_open_periods()
+    assert ids[1] in changed and ids[0] not in changed and ids[2] not in changed
+    with local_db.connect() as conn:
+        got = {
+            r[0]: (r[1], r[2])
+            for r in conn.execute("SELECT id, period_start, period_end FROM weekly_run")
+        }
+    assert got[ids[0]] == ("2026-11-23", "2026-11-29")
+    assert got[ids[1]] == ("2026-12-05", "2026-12-11")
+    assert got[ids[2]] == ("2026-12-14", "2026-12-20")
