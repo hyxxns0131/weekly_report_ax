@@ -294,6 +294,26 @@ def test_no_reannounce_when_new_law_this_week(monkeypatch: pytest.MonkeyPatch) -
     assert step.state == "skipped" and "새 개정 1건" in step.message
 
 
+def test_new_law_without_customers_does_not_block_reannounce(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """관련 고객사 0곳인 새 법령은 고객사 메일에 안 가니 재안내를 막지 않는다 (12/12 팀원 요청)."""
+    from app.b2_mail import input as b2_input
+
+    rid = _run("2026-12-10")
+    calls: list[str] = []
+    _fake_b1_b2(monkeypatch, rid, calls)
+    new = LawChange(id="law:1", law_name="가상 고시", effective_at=date(2026, 12, 9))
+    monkeypatch.setattr(b2_input, "load_selection", lambda r, t, source="api": _ws(r, [new]))
+    monkeypatch.setattr(b2_input, "load_law_customers", lambda r, t, source="api": {"law:1": []})
+    picked: list[int] = []
+    monkeypatch.setattr(reannounce_pick, "pool", lambda *a: picked.append(1) or [])
+    job = service.Job(steps=[service.Step(id=i, name=n) for i, n in service.STEPS])
+    service.run_steps(job, "tok", NOW)
+    step = next(s for s in job.steps if s.id == "reannounce")
+    assert "새 개정" not in step.message
+
+
 # ── 버튼 2: 승인 + Gmail 초안함 ─────────────────────────────
 
 
@@ -588,6 +608,77 @@ def test_ai_review_leaves_review_needed_when_ai_off(monkeypatch: pytest.MonkeyPa
     assert res.decided == 0 and res.failed == 1
     s = repo.get_selection("u:9")
     assert s is not None and s.ai_label == Label.review_needed
+
+
+def _law_setup(monkeypatch: pytest.MonkeyPatch) -> tuple[int, Any]:
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.match import customers as mc
+
+    _fake_customers(monkeypatch)
+    monkeypatch.setattr(law_customers, "load_customers", mc.load_customers)
+    rid = _run("2026-12-10")
+    run = local_db.get_run(rid)
+    assert run is not None
+    law = LawChange(
+        id="law:g1",
+        law_name="가상 증류주 표시 고시",
+        promulgated_at=date.fromisoformat(run.period_end[:10]),
+        ai_summary="위스키 등 증류주의 표시 기준을 바꾼다.",
+    )
+    repo.save_law(rid, law)
+    return rid, law
+
+
+def test_ai_review_decides_law_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """법령 △ 고객사도 AI가 정한다 (12-12 팀원 요청). 정하면 자동 생성이 멈추지 않는다."""
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.result import laws_unconfirmed
+    from app.core.auto_report import ai_review
+    from app.core.schema import Confidence, Label
+
+    rid, law = _law_setup(monkeypatch)
+    people = law_customers.load_customers()
+    before = law_customers.matches(rid, law, people)
+    assert any(m.confidence == Confidence.medium for m in before)
+    assert laws_unconfirmed(rid) == 1
+    sent: list[str] = []
+
+    def fake(system: str, user: str, version: str, **_: Any) -> dict[str, Any]:
+        sent.append(version)
+        assert "A사" not in user  # 고객사 이름은 가린다
+        return {"customers": [{"customer_id": "C001", "related": True, "reason": "위스키 수입"}]}
+
+    monkeypatch.setattr(ai_review.llm, "call_json", fake)
+    res = ai_review.review(rid)
+    assert sent == [ai_review.LAW_PROMPT_VERSION] and res.laws == 1 and res.failed == 0
+    assert laws_unconfirmed(rid) == 0
+    assert law_customers.state(rid, law, people) == Label.relevant
+    m = next(x for x in law_customers.matches(rid, law, people) if x.customer_id == "C001")
+    assert m.ai_matched and m.confidence == Confidence.high and m.final_matched is None
+    assert "AI 판단" in m.reason
+    assert law_customers.for_mail(rid)["law:g1"] == ["C001"]
+
+    # 담당자 [제외]가 AI 값보다 우선
+    law_customers.set_staff(rid, "law:g1", ["C001"], False)
+    assert law_customers.for_mail(rid)["law:g1"] == []
+
+
+def test_ai_review_stops_on_law_with_unclear_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.b1_select.law import targets
+    from app.core.auto_report import ai_review
+
+    rid, law = _law_setup(monkeypatch)
+    monkeypatch.setattr(
+        targets, "get", lambda law_id: targets.LawTarget(law_id=law_id, unclear=True)
+    )
+    monkeypatch.setattr(
+        ai_review.llm,
+        "call_json",
+        lambda *a, **k: {"customers": [{"customer_id": "C001", "related": True}]},
+    )
+    res = ai_review.review(rid)
+    assert res.failed == 1 and res.unclear_laws == ["가상 증류주 표시 고시"]
+    assert "대상 제품 확인 필요" in res.message
 
 
 # ── AI가 경고 정리하기 (12/10 HS: 바로 보낼 수 있는 상태로) ─────────────

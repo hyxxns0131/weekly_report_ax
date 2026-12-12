@@ -423,6 +423,7 @@ export interface Freshness {
   has_drafts: boolean;
   stale: boolean;
   message: string;
+  blocked?: boolean; // 자료 선별에 정할 것이 남아 다시 만들 수 없음 (12/12)
 }
 // [AI가 고른 재안내] (12/11). b1 재안내 후보(안내한 법령, 시행 ±6개월) + 고객사마다 AI가 넣은 결과
 export type ReannounceWhen = "곧 시행" | "이미 시행"; // 시행일 없는 법령은 후보에서 뺀다

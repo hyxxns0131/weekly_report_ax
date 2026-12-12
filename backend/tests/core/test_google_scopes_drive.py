@@ -21,10 +21,12 @@ def _clear_cache() -> Any:
     get_settings.cache_clear()
 
 
-def test_login_scopes_include_gmail_compose_and_drive_file() -> None:
+def test_login_scopes_include_gmail_compose_and_full_drive() -> None:
+    """12/12 LSH 요청: drive.file → drive 전체 (다른 계정이 만든 고객사 등록 파일 저장 403)."""
     assert gmail_client.DRIVE_READ in gmail_client.SCOPES
     assert gmail_client.GMAIL_COMPOSE in gmail_client.SCOPES
-    assert gmail_client.DRIVE_FILE in gmail_client.SCOPES
+    assert gmail_client.DRIVE in gmail_client.SCOPES
+    assert gmail_client.DRIVE_FILE not in gmail_client.SCOPES
     assert not any("gmail.readonly" in s for s in gmail_client.SCOPES)  # 수신 기능 삭제 (#72)
 
 
@@ -68,7 +70,7 @@ def test_old_token_without_gmail_says_login_again(
 def test_new_token_has_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _token(tmp_path, monkeypatch, gmail_client.SCOPES)
     assert gmail_client.get_credentials([gmail_client.GMAIL_COMPOSE]).valid
-    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
+    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE]).valid
 
 
 def test_config_reads_report_folder_sender_staff(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,7 +87,8 @@ class _Call:
     def __init__(self, result: dict[str, Any]) -> None:
         self.result = result
 
-    def execute(self) -> dict[str, Any]:
+    def execute(self, **kw: Any) -> dict[str, Any]:
+        assert kw.get("num_retries") == drive.RETRIES  # 일시 오류는 저절로 다시 시도
         return self.result
 
 
@@ -194,7 +197,7 @@ def test_refresh_keeps_all_granted_scopes(tmp_path: Path, monkeypatch: pytest.Mo
     assert saved["scopes"] == gmail_client.SCOPES
     assert saved["token"] == "fake-new-access"
     # 그 뒤 드라이브 권한으로 불러도 된다
-    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
+    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE]).valid
 
 
 def test_refresh_requests_all_granted_scopes(
@@ -296,3 +299,127 @@ def test_locked_replace_relocks_when_upload_fails(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(drive.DriveError, match="403"):
         drive.upload_file("folder", "요약", "<p>새</p>", "text/html", replace=True, lock="잠금")
     assert files.restrictions == [("d7", False), ("d7", True)]
+
+
+# ── 12/12 drive 전체 권한: 다시 로그인 전 옛 토큰·403 이유별 안내 ─────────────
+
+
+def _http_error(status: int, reason: str | None) -> Exception:
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    body = {"error": {"code": status, "errors": [{"reason": reason}] if reason else []}}
+    return HttpError(httplib2.Response({"status": status}), json.dumps(body).encode())
+
+
+def test_full_drive_covers_read_and_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """동의 화면에서 drive.readonly 칸을 꺼도 drive 전체가 있으면 읽기·저장 모두 된다."""
+    _token(tmp_path, monkeypatch, [gmail_client.DRIVE, gmail_client.GMAIL_COMPOSE])
+    assert gmail_client.get_credentials().valid  # 읽기(DRIVE_READ)
+    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
+    assert gmail_client.drive_write_scope() == gmail_client.DRIVE
+    # 거꾸로는 아니다: drive.file만으로 drive 전체가 생기지 않는다
+    assert not gmail_client.has_scopes([gmail_client.DRIVE_FILE], [gmail_client.DRIVE])
+
+
+def test_old_drive_file_token_still_uploads_own_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """다시 로그인 전 옛 토큰(drive.file): 막지 않고 drive.file로 올린다(새 파일·자기 파일은 됨)."""
+    old = [gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE, gmail_client.GMAIL_COMPOSE]
+    _token(tmp_path, monkeypatch, old)
+    assert gmail_client.drive_write_scope() == gmail_client.DRIVE_FILE
+    assert gmail_client.get_credentials([gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE]).valid
+
+
+def test_no_or_broken_token_asks_full_drive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GOOGLE_TOKEN_FILE", str(tmp_path / "none.json"))
+    assert gmail_client.token_scopes() is None
+    assert gmail_client.drive_write_scope() == gmail_client.DRIVE
+    (tmp_path / "none.json").write_text("{깨진", encoding="utf-8")
+    assert gmail_client.token_scopes() is None
+
+
+def test_other_accounts_file_with_old_token_says_login_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LSH 12/12 증상: 남이 만든 등록 파일 + drive.file → 403(appNotAuthorizedToFile) → 재로그인."""
+    _token(tmp_path, monkeypatch, [gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE])
+    files = _fake(monkeypatch, [{"id": "c1", "name": "등록.json"}])
+
+    def denied(fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        raise _http_error(403, "appNotAuthorizedToFile")
+
+    monkeypatch.setattr(files, "update", denied)
+    with pytest.raises(drive.DriveError) as e:
+        drive.upload_file("folder", "등록.json", "{}", "application/json", replace=True)
+    assert "403" in str(e.value) and "다시 로그인" in str(e.value)
+    assert files.created == []  # 같은 이름 파일을 새로 만들어 둘로 갈라지지 않는다
+
+
+def test_viewer_share_with_full_drive_says_share_as_editor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """drive 전체가 있어도 폴더가 '뷰어'로만 공유되면 403 → 편집자 공유 안내(다시 로그인 아님)."""
+    _token(tmp_path, monkeypatch, gmail_client.SCOPES)
+    files = _fake(monkeypatch, [{"id": "c1", "name": "등록.json"}])
+
+    def denied(fileId: str, **kw: Any) -> _Call:  # noqa: N803 (구글 API 인자 이름)
+        raise _http_error(403, "insufficientFilePermissions")
+
+    monkeypatch.setattr(files, "update", denied)
+    with pytest.raises(drive.DriveError) as e:
+        drive.upload_file("folder", "등록.json", "{}", "application/json", replace=True)
+    assert "편집자" in str(e.value) and "다시 로그인" not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "words"),
+    [
+        (401, None, "로그인이 풀렸"),
+        (403, "insufficientPermissions", "다시 로그인"),
+        (403, "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "다시 로그인"),
+        (403, "userRateLimitExceeded", "1~2분 뒤"),
+        (429, None, "1~2분 뒤"),
+        (403, "storageQuotaExceeded", "저장 공간"),
+        (403, "domainPolicy", "회사 구글 관리자"),
+        (404, "notFound", "폴더 ID"),
+        (503, None, "잠시 뒤"),
+    ],
+)
+def test_explain_each_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, reason: str | None, words: str
+) -> None:
+    _token(tmp_path, monkeypatch, gmail_client.SCOPES)
+    assert words in drive.explain(_http_error(status, reason))
+
+
+def test_explain_unreadable_body_does_not_break(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    _token(tmp_path, monkeypatch, gmail_client.SCOPES)
+    e = HttpError(httplib2.Response({"status": 403}), b"<html>not json</html>")
+    assert drive.error_reasons(e) == set()
+    assert "편집자" in drive.explain(e)
+    # 읽기 실패는 '공유돼 있는지'로 안내 (읽기는 뷰어로 충분)
+    assert "공유돼 있는지" in drive.explain(e, write=False)
+
+
+def test_find_picks_newest_of_same_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    """같은 이름 파일이 여럿이면 가장 최근 것을 고친다(읽기 list_folder와 같은 순서)."""
+    files = _fake(monkeypatch, [{"id": "c1", "name": "등록.json"}])
+    seen: list[dict[str, Any]] = []
+    real_list = files.list
+
+    def spy(**kw: Any) -> _Call:
+        seen.append(kw)
+        return real_list(**kw)
+
+    monkeypatch.setattr(files, "list", spy)
+    drive.upload_file("folder", "등록.json", "{}", "application/json", replace=True)
+    assert seen[0]["orderBy"] == "modifiedTime desc"

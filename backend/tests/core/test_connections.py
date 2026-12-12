@@ -114,3 +114,102 @@ def test_data_go_kr_missing_key(
     get_settings.cache_clear()
     r = client.post("/api/core/connections/data_go_kr/test", headers=auth_headers).json()
     assert r["state"] == "no_key" and "DATA_GO_KR_SERVICE_KEY" in r["last_test"]["message"]
+
+
+# ── 드라이브 검사: 저장 권한(drive 전체)·저장 폴더 편집 권한까지 (12/12) ─────────────
+
+
+class _DriveCall:
+    def __init__(self, result: object) -> None:
+        self.result = result
+
+    def execute(self) -> object:
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+class _DriveFiles:
+    def __init__(self, folders: dict[str, object]) -> None:
+        self.folders = folders  # 폴더 ID → capabilities 또는 오류
+
+    def list(self, **_: object) -> _DriveCall:
+        return _DriveCall({"files": []})
+
+    def get(self, fileId: str, **_: object) -> _DriveCall:  # noqa: N803 (구글 API 인자 이름)
+        return _DriveCall(self.folders[fileId])
+
+
+def _fake_drive(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object, scopes: list[str], folders: dict[str, object]
+) -> None:
+    import json
+    from pathlib import Path
+
+    import googleapiclient.discovery
+
+    token = Path(str(tmp_path)) / "token.json"
+    token.write_text(json.dumps({"scopes": scopes, "account": "a@example.com"}), encoding="utf-8")
+    monkeypatch.setenv("GOOGLE_TOKEN_FILE", str(token))
+    monkeypatch.setenv("DRIVE_CUSTOMERS_FOLDER_ID", "cust")
+    monkeypatch.setenv("DRIVE_REPORTS_FOLDER_ID", "")
+    get_settings.cache_clear()
+    monkeypatch.setattr(service, "_google_creds", lambda scopes=None: object())
+    files = _DriveFiles(folders)
+    svc = type("Svc", (), {"files": lambda self: files})()
+    monkeypatch.setattr(googleapiclient.discovery, "build", lambda *a, **k: svc)
+
+
+def test_drive_check_ok_with_full_drive_and_editor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from app.core import gmail_client
+
+    _fake_drive(
+        monkeypatch,
+        tmp_path,
+        gmail_client.SCOPES,
+        {"cust": {"capabilities": {"canAddChildren": True}}},
+    )
+    assert "읽기·저장 권한 확인" in service._check_drive()
+
+
+def test_drive_check_old_token_says_login_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    """다시 로그인 전 옛 토큰(drive.file): 저장 전에 연결 설정에서 미리 알려 준다."""
+    from app.core import gmail_client
+
+    old = [gmail_client.DRIVE_READ, gmail_client.DRIVE_FILE, gmail_client.GMAIL_COMPOSE]
+    _fake_drive(monkeypatch, tmp_path, old, {"cust": {"capabilities": {"canAddChildren": True}}})
+    with pytest.raises(service.CheckFailed, match="다시 로그인"):
+        service._check_drive()
+
+
+def test_drive_check_viewer_folder_says_share_as_editor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from app.core import gmail_client
+
+    _fake_drive(
+        monkeypatch,
+        tmp_path,
+        gmail_client.SCOPES,
+        {"cust": {"capabilities": {"canAddChildren": False}}},
+    )
+    with pytest.raises(service.CheckFailed, match="고객사 폴더.*편집자"):
+        service._check_drive()
+
+
+def test_drive_check_unshared_folder_counts_as_not_editable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    from app.core import gmail_client
+
+    err = HttpError(httplib2.Response({"status": 404}), b"{}")
+    _fake_drive(monkeypatch, tmp_path, gmail_client.SCOPES, {"cust": err})
+    with pytest.raises(service.CheckFailed, match="고객사 폴더"):
+        service._check_drive()
