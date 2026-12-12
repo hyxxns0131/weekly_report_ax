@@ -48,6 +48,37 @@ export interface AnalyzeResult {
   cross_check?: string; // AI 교차검증 결과 한 줄 (12-12, 못 쓰면 그 이유)
 }
 
+/** AI 교차검증 (12-12): 고객사 하나에 대한 두 AI 답 비교 (backend cross_check/compare.py) */
+export interface CrossCheckVerdict {
+  customer_id: string;
+  verdict: "agree_related" | "agree_unrelated" | "split" | "failed";
+  openai_reason: string;
+  claude_reason: string;
+  openai_related: boolean | null;
+  claude_related: boolean | null;
+}
+
+/** 정보 하나의 교차검증 기록 (data/b1_cross_check.json) */
+export interface CrossCheckRecord {
+  at: string;
+  prompt_version: string;
+  sent_customers: string[];
+  result: {
+    item_id: string;
+    reasked: boolean;
+    target: "agree_target" | "agree_not_target" | "split" | "failed" | "";
+    customers: CrossCheckVerdict[];
+    errors: string[];
+    warnings: string[];
+  };
+}
+
+/** GET /b1/runs/{id}/cross-check */
+export interface CrossCheckLog {
+  off_reason: string; // 못 쓰는 이유 (비면 켜짐)
+  records: Record<string, CrossCheckRecord>; // item_id → 기록
+}
+
 export interface MatchRow extends CustomerMatch {
   customer_name: string;
   item_title: string;

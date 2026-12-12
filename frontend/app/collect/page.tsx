@@ -21,6 +21,7 @@ import { useRunStatus } from "../../components/ui/RunStatusContext";
 import type { AiSummary, CustomerSetting, OneClickData } from "../../lib/types/b1";
 import type { Run } from "../../lib/types/core";
 import { CustomerListBox, type WeekCounts } from "./_components/CustomerListBox";
+import { CrossCheckBox } from "./_components/CrossCheckBox";
 import { CustomerPopupGate } from "./_components/CustomerPopup";
 import { countByCustomer, CustomerSummary } from "./_components/CustomerSummary";
 import { Modal } from "./_components/Modal";
@@ -41,10 +42,11 @@ const TEXT = {
     "① 자료 수집: 공식 API로 받고, API가 없는 정보마루·식약처·경인청 게시판은 화면을 읽어서 가져와요. 받지 못한 출처는 맨 아래 [자료 올리기]로 넣어요.",
     "② 선별: 순서형 규칙(Q1~Q4)으로 관련·무관·검토 필요를 나눠요.",
     "③ 고객사 매칭: 같은 제조사 → HS 코드 → 원산지+식품유형 → 식품유형 순서로 관련 고객사를 찾아요.",
+    "③-2 AI 교차검증: 규칙이 확정 못 한 정보(△·✖)를 OpenAI와 Claude가 따로 본문을 보고 판단해요. 둘이 다르면 한 번 다시 묻고, 그래도 다르면 '검토 필요'로 둬요. 둘 다 무관이면 무관으로 내려요. 확정(✔)과 담당자가 고친 값은 건드리지 않아요.",
     "④ 법령 확인: 법제처에서 이번 주에 공포·고시된 개정을 가져와요.",
   ],
   period: (r: Run) => `${r.shown_start} ~ ${r.shown_end} (수집 ${r.period_start} ~ ${r.period_end})`,
-  stepNow: ["자료 수집 중", "선별·고객사 매칭 중", "법령 확인 중", "결과 정리 중"],
+  stepNow: ["자료 수집 중", "선별·고객사 매칭·AI 교차검증 중", "법령 확인 중", "결과 정리 중"],
   source: (name: string, i: number, n: number) => ` · ${name} (${i}/${n})`,
   failedSoFar: (n: number) => `⚠ ${n}곳 실패`,
   doneLine: (failed: number) => (failed ? `수집·분석 완료 · ⚠ 실패 ${failed}곳` : "✔ 수집·분석 완료"),
@@ -61,7 +63,8 @@ const TEXT = {
   failedLaw: "법제처 수집 실패 → 등록 IP·OC를 확인한 뒤 [다시 수집·분석]을 눌러 주세요",
   details: "담당자용 도구 (자료 올리기)",
   analyzing: "분석하는 중…",
-  analyzed: (t: number, r: number, v: number, i: number) => `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}`,
+  analyzed: (t: number, r: number, v: number, i: number, cc?: string) =>
+    `올린 자료까지 분석했습니다: 전체 ${t} · 관련 ${r} · 검토 필요 ${v} · 무관 ${i}${cc ? ` · ${cc}` : ""}`,
   custTitle: "👥 고객사별 이번 주 소식",
   reviewTitle: "📝 이번 주 항목",
   needRun: "위 [▶ 자동 수집·분석]을 누르면 이번 주 항목이 여기에 나와요.",
@@ -82,7 +85,7 @@ function UploadTool({ run, onChanged }: { run: Run; onChanged: () => void }) {
     setMsg(`${m.split(".")[0]}. ${TEXT.analyzing}`);
     try {
       const r = await analyze(run.id);
-      setMsg(TEXT.analyzed(r.total, r.relevant, r.review_needed, r.irrelevant));
+      setMsg(TEXT.analyzed(r.total, r.relevant, r.review_needed, r.irrelevant, r.cross_check));
       onChanged();
     } catch (e) {
       setMsg(e instanceof Error ? e.message : TEXT.unknownError);
@@ -105,13 +108,13 @@ type View =
 
 /** 수집·분석 진행 (12-08). step 0~3 = TEXT.stepNow. pct = 막대 0~100 */
 type Progress = { step: number; pct: number; note: string; failed: number };
-// 막대 비율: 출처 수집이 가장 오래 걸려서 넓게 잡는다 (대략값)
-const SPAN = { collect: [0, 60], analyze: [60, 85], law: [85, 97], read: [97, 100] } as const;
+// 막대 비율: 출처 수집과 AI 교차검증(30건에 1분 남짓)이 오래 걸려서 넓게 잡는다 (대략값)
+const SPAN = { collect: [0, 45], analyze: [45, 88], law: [88, 97], read: [97, 100] } as const;
 
 async function runAll(
   current: Run | null,
   onProgress: (p: Progress) => void = () => undefined,
-): Promise<{ run: Run; data: OneClickData }> {
+): Promise<{ run: Run; data: OneClickData; crossCheck: string }> {
   // ① 열린 주차에만 수집한다 (12-07 KHW 요청). 수집 버튼은 새 주차를 만들지 않는다.
   //    주차는 "메일 발송 → 마감"으로만 다음 주가 열린다(core, KHW). 그래서 월요일 발송 전에 눌러도
   //    지난주에, 마감 뒤에 누르면 이번 주에 들어간다. 주차가 하나도 없을 때(처음 쓸 때)만 새로 만든다.
@@ -136,9 +139,9 @@ async function runAll(
     collected.push(...res);
     failedCount += res.filter((c) => c.status === "failed").length;
   }
-  // ② 선별 → 추출 → 고객사 판단 (서버 한 번)
+  // ② 선별 → 추출 → 고객사 판단 → AI 교차검증 (서버 한 번)
   onProgress({ step: 1, pct: SPAN.analyze[0], note: "", failed: failedCount });
-  await analyze(run.id);
+  const analyzed = await analyze(run.id);
   // ③ 법령 개정
   onProgress({ step: 2, pct: SPAN.law[0], note: "", failed: failedCount });
   const law = await fetchLaw(run.id);
@@ -148,7 +151,7 @@ async function runAll(
   const failed = collected
     .filter((c) => c.status === "failed")
     .map((c) => `${names.get(c.source) ?? c.source}(${c.message})`);
-  return { run, data: await readResults(run, failed) };
+  return { run, data: await readResults(run, failed), crossCheck: analyzed.cross_check ?? "" };
 }
 
 // 로컬 DB에 저장된 결과 읽기 (수집·분석은 다시 하지 않는다).
@@ -195,7 +198,19 @@ function errorText(e: unknown): string {
 }
 
 /** 맨 위 얇은 수집 줄 (12-10 A안): 주차·기간 · 상태 · [자동 수집·분석]. 진행 중에만 막대가 보인다. */
-function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; onRun: () => void; progress: Progress | null }) {
+function RunBar({
+  run,
+  view,
+  onRun,
+  progress,
+  crossMsg,
+}: {
+  run: Run | null;
+  view: View;
+  onRun: () => void;
+  progress: Progress | null;
+  crossMsg: string;
+}) {
   const [showSources, setShowSources] = useState(false);
   const done = view.kind === "ok";
   const failed = done ? view.data.failed : [];
@@ -257,6 +272,7 @@ function RunBar({ run, view, onRun, progress }: { run: Run | null; view: View; o
         </small>
       )}
       {showSources && <SourceStatus rows={sources} compact />}
+      {run && view.kind === "ok" && <CrossCheckBox runId={run.id} data={view.data} message={crossMsg} />}
       {view.kind === "loading" && !progress && <Loading />}
       {view.kind === "error" && <ErrorState message={view.message} onRetry={onRun} />}
       {run?.closed_at && <small style={{ color: color.muted }}>{TEXT.closed}</small>}
@@ -290,6 +306,7 @@ export default function CollectPage() {
   const [pickCustomer, setPickCustomer] = useState(""); // 고객사 이름을 눌러 연 고객사별 요약 팝업
   const [judgeErr, setJudgeErr] = useState(""); // 고객사 목록을 못 읽어 다시 판단을 멈춤 (12-09)
   const [stale, setStale] = useState(false); // 메일을 만든 뒤 자료가 바뀜 (12/11 KHS)
+  const [crossMsg, setCrossMsg] = useState(""); // 방금 분석의 AI 교차검증 한 줄 (12-12)
   const closePopup = useCallback(() => setPickCustomer(""), []);
 
   const checkFresh = useCallback(async (runId: number) => {
@@ -356,6 +373,8 @@ export default function CollectPage() {
       setCustomers(res.data.customers);
       setView({ kind: "ok", data: res.data });
       setDetailsKey((k) => k + 1);
+      setCrossMsg(res.crossCheck);
+      if (res.crossCheck) showToast(res.crossCheck);
       void loadSummaries(res.run.id);
       void checkFresh(res.run.id);
     } catch (e) {
@@ -415,7 +434,7 @@ export default function CollectPage() {
       <Suspense fallback={null}>
         <CustomerPopupGate customers={customers} onChanged={() => void customersChanged()} />
       </Suspense>
-      <RunBar run={run} view={view} onRun={onRun} progress={progress} />
+      <RunBar run={run} view={view} onRun={onRun} progress={progress} crossMsg={crossMsg} />
 
       {/* 넓으면 왼쪽 이번 주 항목(크게) | 오른쪽 고객사, 좁으면 위아래로 */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg, alignItems: "flex-start", marginTop: space.md }}>
