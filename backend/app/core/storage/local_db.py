@@ -373,11 +373,22 @@ def run_mails(run_id: int) -> list[RunMail]:
 
 
 def notice_laws(run_id: int) -> list[dict[str, object]]:
+    """홈 '이번 주 알림'의 법령: 이번 주 새 법령만 (12/12 KHW).
+
+    b1은 예전 규칙으로 저장한 행을 재안내 기록용으로 남겨 두고 읽을 때 거른다(law/notices.py
+    live_laws). 알림도 같은 기준: 공포·고시일(없으면 시행일)이 지난 마감일(수집 시작 전날)
+    ~ 이번 마감일 안, 둘 다 없으면 이번 주 (b1 result.in_period). 식약처 공지 행은 뺀다.
+    """
+    day = "COALESCE(l.promulgated_at, l.effective_at)"
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, law_name, change_type, number, effective_at, ai_summary, final_summary,"
-            " source_url, crosscheck, related_food_types FROM law_change_work"
-            " WHERE run_id = ? ORDER BY effective_at DESC, id",
+            "SELECT l.id, l.law_name, l.change_type, l.number, l.effective_at, l.ai_summary,"
+            " l.final_summary, l.source_url, l.crosscheck, l.related_food_types"
+            " FROM law_change_work l JOIN weekly_run w ON w.id = l.run_id"
+            " WHERE l.run_id = ? AND COALESCE(l.kind, '') != '식약처 공지'"
+            f" AND ({day} IS NULL OR substr({day}, 1, 10) BETWEEN"
+            " date(substr(w.period_start, 1, 10), '-1 day') AND substr(w.period_end, 1, 10))"
+            " ORDER BY l.effective_at DESC, l.id",
             (run_id,),
         ).fetchall()
     return [dict(r) for r in rows]
