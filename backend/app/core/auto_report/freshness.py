@@ -24,6 +24,9 @@ class Freshness(BaseModel):
     has_drafts: bool
     stale: bool  # 메일을 만든 뒤 자료가 바뀜
     message: str
+    # 자료 선별에 정할 것(검토 필요·법령 고객사 확인 전)이 남아 메일을 다시 못 만듦 (12/12).
+    # 화면은 [메일 다시 만들기]를 숨기고 자료 선별 탭으로 안내한다.
+    blocked: bool = False
 
 
 def fingerprint(ws: WeeklySelection, saved: dict[str, Any]) -> str:
@@ -66,7 +69,7 @@ def check(run_id: int, token: str | None, source_mode: str = "api") -> Freshness
         ws = load_selection(run_id, token, source_mode)
     except B1Unavailable as e:
         # 검토 필요가 다시 생겼거나 b1을 못 읽으면 메일과 자료가 다르다고 본다
-        return Freshness(has_drafts=True, stale=True, message=str(e))
+        return Freshness(has_drafts=True, stale=True, message=str(e), blocked=True)
     if fingerprint(ws, saved) == saved.get(BASIS):
         return Freshness(has_drafts=True, stale=False, message="")
     return Freshness(

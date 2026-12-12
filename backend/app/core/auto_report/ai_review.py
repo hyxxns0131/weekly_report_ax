@@ -13,6 +13,9 @@
   고객사 이름은 보내지 않고, 원문에 이름이 있으면 masking으로 가린다 (AGENTS.md 7장 4·5).
 - 애매하면 관련으로 (주간 보고서는 누락이 더 위험, AGENTS.md 원칙 4).
 - AI가 꺼져 있거나 실패한 항목은 그대로 '검토 필요'로 남는다 → 자동 생성은 그 단계에서 멈춘다.
+- 12-12: 보고 기간 안 법령의 △ 고객사 후보도 AI가 정한다(프롬프트 auto_review_law.v1).
+  값은 b1 law/customers.set_ai로 남기고(담당자 값이 늘 우선), 대상 제품이 '확인 필요'인 법령은
+  AI가 정하지 않고 멈춘다(원문을 봐야 해서).
 """
 
 import json
@@ -27,6 +30,8 @@ from app.core.storage import repo
 
 PROMPT_VERSION = "auto_review.v1"
 PROMPT = REPO_ROOT / "backend" / "prompts" / "core" / f"{PROMPT_VERSION}.md"
+LAW_PROMPT_VERSION = "auto_review_law.v1"
+LAW_PROMPT = REPO_ROOT / "backend" / "prompts" / "core" / f"{LAW_PROMPT_VERSION}.md"
 BODY_CHARS = 1200
 AI_MARK = " (AI 판단: "
 
@@ -43,11 +48,17 @@ class _AiOut(BaseModel):
     customers: list[_AiCustomer] = Field(default_factory=list)
 
 
+class _AiLawOut(BaseModel):
+    customers: list[_AiCustomer] = Field(default_factory=list)
+
+
 class ReviewResult(BaseModel):
     decided: int = 0  # AI가 정한 항목 수
     relevant: int = 0
     irrelevant: int = 0
     failed: int = 0  # AI가 못 정해 '검토 필요'로 남은 항목
+    laws: int = 0  # AI가 △ 고객사를 정한 법령 수
+    unclear_laws: list[str] = Field(default_factory=list)  # 대상 제품 확인 필요라 못 정한 법령
     message: str = ""
 
 
@@ -135,6 +146,77 @@ def _apply(item_id: str, out: _AiOut, pending_ids: list[str]) -> Label | None:
     return sel.ai_label
 
 
+def _law_user(law: Any, pending_ids: list[str], names: masking.NameMap) -> str:
+    from app.b1_select.law import targets
+
+    t = targets.get(law.id)
+    data: dict[str, Any] = {
+        "law": {
+            "law_name": law.law_name,
+            "summary": law.final_summary or law.ai_summary,
+            "articles": (law.articles or "")[:BODY_CHARS],
+            "target_products": t.products,
+            "related_food_types": law.related_food_types,
+        },
+        "candidate_customers": _profiles(pending_ids),
+    }
+    return masking.mask(json.dumps(data, ensure_ascii=False), names)
+
+
+def _ask_law(user: str) -> _AiLawOut:
+    system = LAW_PROMPT.read_text(encoding="utf-8")
+    for _ in range(2):  # 형식이 틀리면 1번만 다시 (AGENTS.md 7장 2)
+        try:
+            return _AiLawOut.model_validate(llm.call_json(system, user, LAW_PROMPT_VERSION))
+        except ValidationError:
+            continue
+    raise llm.AiError("AI 결과 형식 오류")
+
+
+def review_laws(run_id: int, res: ReviewResult, name_map: masking.NameMap) -> None:
+    """보고 기간 안 법령의 △ 고객사 후보를 AI가 정한다.
+
+    12-12, b1 result.laws_unconfirmed와 같은 기준."""
+    from app.b1_select.classify.by_customer import pending
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.law import notices, targets
+    from app.b1_select.match.customers import known
+    from app.b1_select.result import in_period
+    from app.core.storage import local_db
+
+    run = local_db.get_run(run_id)
+    if run is None:
+        return
+    customers = law_customers.load_customers()
+    for law in notices.live_laws(run_id):
+        if not in_period(law, run.period_start, run.period_end):
+            continue
+        if law_customers.state(run_id, law, customers) != Label.review_needed:
+            continue
+        rows = known(law_customers.matches(run_id, law, customers))
+        maybe = [m.customer_id for m in pending(rows)]
+        if maybe:
+            try:
+                out = _ask_law(_law_user(law, maybe, name_map))
+            except llm.AiError as e:
+                res.failed += 1
+                res.message = f"AI를 쓰지 못한 항목이 있어요: {e}"
+                continue
+            said = {c.customer_id: c for c in out.customers}
+            values: dict[str, tuple[bool, str]] = {}
+            for cid in maybe:
+                got = said.get(cid)
+                values[cid] = (got.related if got else True, got.reason if got else "")
+            law_customers.set_ai(run_id, law.id, values)
+        if law_customers.state(run_id, law, customers) == Label.review_needed:
+            # △를 다 정해도 대상 제품이 '확인 필요'면 사람이 원문을 봐야 한다
+            if targets.get(law.id).unclear:
+                res.unclear_laws.append(law.law_name or law.id)
+            res.failed += 1
+            continue
+        res.laws += 1
+
+
 def review(run_id: int) -> ReviewResult:
     """이 회차에서 담당자가 정하지 않은 '검토 필요'(△ 후보 포함)를 AI가 정한다."""
     from app.b1_select.classify.by_customer import pending
@@ -150,9 +232,6 @@ def review(run_id: int) -> ReviewResult:
         maybe = [m.customer_id for m in pending(known(repo.list_matches_for_item(raw.id)))]
         if label == Label.review_needed or (label == Label.relevant and maybe):
             todo.append((raw.id, maybe))
-    if not todo:
-        res.message = "AI가 정할 '검토 필요'가 없어요"
-        return res
     name_map = names()
     for item_id, maybe in todo:
         try:
@@ -168,6 +247,17 @@ def review(run_id: int) -> ReviewResult:
         res.decided += 1
         res.relevant += got == Label.relevant
         res.irrelevant += got == Label.irrelevant
-    if not res.message:
-        res.message = f"AI가 {res.decided}건 정함 (관련 {res.relevant} · 무관 {res.irrelevant})"
+    review_laws(run_id, res, name_map)
+    if res.unclear_laws:
+        names_txt = ", ".join(res.unclear_laws[:3])
+        res.message = (
+            f"법령 대상 제품 확인 필요: {names_txt} (법령 개정 탭에서 대상 제품을 적어 주세요)"
+        )
+    elif not res.message:
+        if not todo and not res.laws:
+            res.message = "AI가 정할 '검토 필요'가 없어요"
+        else:
+            res.message = f"AI가 {res.decided}건 정함 (관련 {res.relevant} · 무관 {res.irrelevant})"
+            if res.laws:
+                res.message += f" · 법령 {res.laws}건 고객사 정함"
     return res
