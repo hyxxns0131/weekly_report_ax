@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/Badge";
 import { ErrorState } from "../../components/ui/ErrorState";
 import { Loading } from "../../components/ui/Loading";
+import { useRunStatus } from "../../components/ui/RunStatusContext";
 import { color } from "../../components/ui/tokens";
 import { ApiError } from "../../lib/api/client";
 import { autoReportToGmail, getAutoReport, getMailFreshness, remakeAutoMail, runAutoReport } from "../../lib/api/core";
@@ -61,15 +62,19 @@ export default function AutoReportPage() {
   const [mailSel, setMailSel] = useState<SelectedMail | null>(null); // 섹션 칸 1~4를 고른 메일 기준으로
   const [freshTick, setFreshTick] = useState(0); // 재안내를 다시 고르면 freshness를 다시 읽는다
   const timer = useRef<number | null>(null);
+  // 맨 위 '보고 주차'에서 고른 주차로 수집·메일을 만든다 (12/12 HS)
+  const { state: runState } = useRunStatus();
+  const pickedRun = runState.kind === "ok" ? runState.status.run.id : null;
 
   const load = useCallback(() => {
-    getAutoReport()
+    if (pickedRun === null) return;
+    getAutoReport(pickedRun)
       .then((s) => {
         setSt(s);
         setErr(null);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
-  }, []);
+  }, [pickedRun]);
 
   useEffect(() => load(), [load]);
 
@@ -100,7 +105,7 @@ export default function AutoReportPage() {
     setStarting(true);
     setGmail(null);
     try {
-      await remakeAutoMail();
+      await remakeAutoMail(pickedRun);
       load();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -113,7 +118,7 @@ export default function AutoReportPage() {
     setStarting(true);
     setGmail(null);
     try {
-      await runAutoReport();
+      await runAutoReport(pickedRun);
       load();
     } catch (e: unknown) {
       setErr(e instanceof ApiError || e instanceof Error ? e.message : String(e));
