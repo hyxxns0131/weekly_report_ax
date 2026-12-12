@@ -736,6 +736,36 @@ def test_polish_fills_from_source_and_masks(monkeypatch: pytest.MonkeyPatch) -> 
     assert sent and "A사" not in sent[0] and "B사" not in sent[0]  # AI에게 이름은 안 간다
 
 
+def test_polish_keeps_table_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12/12 KHW: 표 칸의 '확인 필요'를 채우라 했더니 AI가 제목+표를 통째로 돌려줘
+    표가 두 번 보였음. 한 줄 자리에는 칸 수가 같은 표 줄만 넣고, 아니면 그대로 둔다(지우지 않음)."""
+    from app.core import llm
+    from app.core.auto_report import ai_polish
+
+    block = [
+        "   # 가상 검사강화",
+        "     2) 검사 대상 및 항목",
+        "     | 원산지 | 대상식품 | 검사항목 |",
+        "     |---|---|---|",
+        "     | 일본 | 카레 | 확인 필요 |",
+    ]
+
+    def whole_table(system: str, user: str, version: str, **_: Any) -> Any:
+        return {"lines": [{"n": 4, "text": "2) 검사 대상 및 항목\n| a | b | c |\n|---|---|---|"}]}
+
+    monkeypatch.setattr(llm, "call_json", whole_table)
+    body, filled, removed = ai_polish.fix_body("\n".join(block), "", {}, True, use_ai=True)
+    assert body.splitlines() == block and (filled, removed) == (0, 0)
+    assert body.count("검사 대상 및 항목") == 1
+
+    def row(system: str, user: str, version: str, **_: Any) -> Any:
+        return {"lines": [{"n": 4, "text": "| 일본 | 카레 | 정밀검사 |"}]}
+
+    monkeypatch.setattr(llm, "call_json", row)
+    body, filled, removed = ai_polish.fix_body("\n".join(block), "", {}, True, use_ai=True)
+    assert body.splitlines()[4] == "     | 일본 | 카레 | 정밀검사 |" and filled == 1
+
+
 def test_polish_leaves_lines_when_ai_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core import llm
     from app.core.auto_report import ai_polish
