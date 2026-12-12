@@ -128,7 +128,8 @@ def test_candidates_need_announcement_and_window(client: TestClient, h: dict[str
 def test_real_seed_on_dec_14(
     client: TestClient, h: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """인수인계 예: 12/14 발송 주 → 학명 서류·주류 경고문구·GMO 표시가 후보, 기능성 광고는 아직."""
+    """인수인계 예: 12/14 발송 주 → 주류 경고문구·GMO 표시가 후보, 기능성 광고는 아직.
+    학명 서류는 근거 고시를 못 찾아 시드에서 뺐다 (12-12 KHW)."""
     monkeypatch.setattr(
         announced, "SEED_FILE", announced.REPO_ROOT / "backend/config/b1/law_announced_seed.json"
     )
@@ -136,7 +137,7 @@ def test_real_seed_on_dec_14(
     names = [r.item.law_name or "" for r in announced.candidates(now)]
     assert any("유전자변형" in n for n in names)
     assert any("경고문구" in n for n in names)
-    assert any("학명" in n for n in names)
+    assert not any("학명" in n for n in names)
     assert not any("기능성 표시" in n for n in names)  # 시행 2028-01-01
     assert not any("건강기능식품의 표시기준" in n for n in names)  # 법제처 시행 2028-01-01
     # 출처를 못 찾은 2건(입법예고 시행규칙, ePhyto)은 시드에서 뺐다 (12-11 결정)
