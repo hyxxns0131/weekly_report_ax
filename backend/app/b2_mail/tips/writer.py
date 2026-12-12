@@ -25,6 +25,18 @@ PROMPTS = REPO_ROOT / "backend" / "prompts" / "b2"
 NUMBER = re.compile(r"\d+(?:[.,:/~-]\d+)*")
 LEAD = re.compile(r"^\s*(?:\d+[).]|[-#•*·])\s*")
 CHECK = "(확인 필요)"
+# 원문에 두 자리 연도로 쓴 날짜 ('17. 5. 23. · 26. 12. 11.)
+# AI는 2017년·2026년으로 풀어 쓴다
+SHORT_YEAR = re.compile(r"[’'‘](\d{2})(?!\d)|(?<!\d)(\d{2})\.\s*\d{1,2}\.\s*\d{1,2}(?!\d)")
+# 날짜 모양(2026.12.11 · 2026-12-11 · 2026/12/11)만 낱개로 쪼갠다. 2.2mg 같은 검출값은 쪼개지 않는다
+DATE = re.compile(r"\d{4}[./-]\d{1,2}[./-]\d{1,2}")
+PARTS = re.compile(r"[./-]")
+# 연도 없이 쓴 날짜(12.11 · 12/11(목)).
+# 뒤에 단위가 오면(2.2 mg) 날짜가 아니라 검출값이라 쪼개지 않는다
+MONTH_DAY = re.compile(
+    r"(?<![\d.])(1[0-2]|0?[1-9])[./](3[01]|[12]\d|0?[1-9])"
+    r"(?![\d.]?\d)(?!\s*[a-zA-Zμ%℃㎎㎏])"
+)
 
 
 class AiTip(BaseModel):
@@ -82,9 +94,28 @@ def _user(topic: Topic, cfg: dict[str, Any]) -> str:
     )
 
 
+def known_numbers(source: str) -> set[str]:
+    """원문에 있는 숫자. 같은 값을 다르게 쓴 것도 원문에 있는 것으로 본다 (12/12 KHW).
+
+    - '2026.12.11'처럼 이어 쓴 날짜는 2026·12·11 낱개로도 (AI가 2026년 12월 11일로 풀어 쓴다).
+      날짜 모양만 쪼갠다: 2.2mg 같은 검출값을 쪼개면 틀린 숫자를 못 잡는다
+    - '17. 5. 23.·'26.12.11처럼 두 자리로 쓴 연도는 2017·2026으로도
+    - 12.11처럼 연도 없이 쓴 날짜는 12·11 낱개로도 (AI가 12월 11일로 풀어 쓴다, #181 리뷰)
+    """
+    known: set[str] = set()
+    known.update(NUMBER.findall(source))
+    for d in DATE.findall(source):
+        known.update(p for p in PARTS.split(d) if p)
+    for m in SHORT_YEAR.finditer(source):
+        known.add(f"20{m.group(1) or m.group(2)}")
+    for m in MONTH_DAY.finditer(source):
+        known.update(m.groups())
+    return known
+
+
 def _flag_numbers(text: str, source: str, warn: str) -> tuple[str, list[str]]:
     """원문(source)에 없는 숫자가 있는 줄에 (확인 필요)를 붙인다."""
-    known = set(NUMBER.findall(source))
+    known = known_numbers(source)
     warnings: list[str] = []
     out: list[str] = []
     for line in text.splitlines():

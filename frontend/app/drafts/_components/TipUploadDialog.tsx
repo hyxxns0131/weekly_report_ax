@@ -3,11 +3,13 @@
 // 글·PDF·캡처 사진·hwpx·텍스트를 올리고 [요약하기] → AI가 '주간 검역 정보 안내' 모양으로 요약 → [글상자에 넣기].
 // 저장은 하지 않는다: 오늘의 팁 칸에서 담당자가 확인하고 [저장]을 눌러야 들어간다. 올린 파일도 서버에 남지 않는다.
 // 고객사 이름: 글은 서버가 가리고, PDF는 서버가 검사해 막고, 사진·스캔 PDF는 아래 체크가 있어야 보낸다.
-import { useState, type ClipboardEvent } from "react";
+// 12/12 KHW: 맨 위 [이번 주 게시판 글에서 고르기] — 정책소식·뉴스레터는 그 주 소식이라 팁 재료로 고른다.
+// 고르면 글 상자·출처 칸이 채워지고, 그다음은 올린 글과 똑같이 요약한다.
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { AiBadge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { summarizeUpload, type UploadFile } from "../../../lib/api/b2/tips";
-import type { TipDraft } from "../../../lib/types/b2";
+import { getBoardPosts, summarizeUpload, type UploadFile } from "../../../lib/api/b2/tips";
+import type { BoardPost, TipDraft } from "../../../lib/types/b2";
 
 const MAX_FILES = 5;
 const MAX_MB = 10;
@@ -35,7 +37,23 @@ const TEXT = {
   tooBig: (name: string) => `'${name}' 파일이 ${MAX_MB}MB를 넘어요. 필요한 쪽만 잘라 올려 주세요.`,
   pasted: (n: number) => `붙여넣은 사진 ${n}.png`,
   resultNote: "아래 글은 저장 전이에요. [글상자에 넣기] 뒤 오늘의 팁 칸에서 확인하고 [저장]을 눌러 주세요.",
+  board: "이번 주 게시판 글에서 고르기",
+  boardHint: "자료 선별에서 관련으로 정한 정책소식·뉴스레터 글이에요. 고르면 아래 글 상자와 출처가 채워져요.",
+  boardLoading: "불러오는 중…",
+  boardNone: "이번 주 게시판 글 없음",
+  boardSource: (p: BoardPost) => `${p.source_name} '${p.title}'`,
+  boardReplace: "글 상자에 쓴 글이 있어요. 고른 게시판 글로 바꿀까요? (지금 글은 사라져요)",
 };
+
+/** 게시판 글을 글 상자에 넣을 때의 글 */
+function postText(p: BoardPost): string {
+  return `${p.title}\n\n${p.body}`.trim();
+}
+
+/** "2026-12-10" → "12/10" */
+function md(iso: string | null): string {
+  return iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : "";
+}
 
 function readBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -69,6 +87,41 @@ export function TipUploadDialog({ runId, onPut, onClose }: {
   const [result, setResult] = useState<TipDraft | null>(null);
   const [pastedCount, setPastedCount] = useState(0);
   const [scanAsked, setScanAsked] = useState(false); // 서버가 스캔 PDF라 체크가 필요하다고 함
+  const [board, setBoard] = useState<BoardPost[] | null>(null); // null = 불러오는 중
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const resultBox = useRef<HTMLDivElement>(null);
+
+  // 요약이 나오면 결과·[글상자에 넣기]가 보이게 창 안에서 내려 준다 (12/12: 창 아래에 있어 안 보였다)
+  useEffect(() => {
+    if (result) resultBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [result]);
+
+  useEffect(() => {
+    let alive = true;
+    getBoardPosts(runId)
+      .then((r) => alive && setBoard(r.items))
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setBoard([]);
+        setBoardError(e instanceof Error ? e.message : "실패");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [runId]);
+
+  function pickPost(p: BoardPost) {
+    // 직접 쓴 글이 있으면 바꾸기 전에 묻는다. 게시판 글끼리 바꿀 때는 묻지 않는다 (#181 리뷰)
+    const fromBoard = (board ?? []).some((q) => postText(q) === text);
+    if (text.trim() && !fromBoard && !window.confirm(TEXT.boardReplace)) return;
+    setPicked(p.item_id);
+    setText(postText(p));
+    setSourceName(TEXT.boardSource(p));
+    setSourceUrl(p.url ?? "");
+    setResult(null);
+    setError(null);
+  }
 
   async function add(list: File[], pastedName = false) {
     setError(null);
@@ -124,6 +177,37 @@ export function TipUploadDialog({ runId, onPut, onClose }: {
         <h3 style={{ margin: "0 0 6px" }}>{TEXT.title}</h3>
         <p style={{ margin: "0 0 14px", color: color.muted, fontSize: 13 }}>{TEXT.lead}</p>
 
+        <div style={{ fontWeight: 600 }}>{TEXT.board}</div>
+        <div style={{ color: color.muted, fontSize: 12, margin: "2px 0 6px" }}>{TEXT.boardHint}</div>
+        {board === null ? (
+          <div style={{ color: color.muted, fontSize: 13, marginBottom: 12 }}>{TEXT.boardLoading}</div>
+        ) : boardError ? (
+          <div role="alert" style={{ color: color.warning, fontSize: 13, marginBottom: 12 }}>⚠ {boardError}</div>
+        ) : board.length === 0 ? (
+          <div style={{ color: color.muted, fontSize: 13, marginBottom: 12 }}>{TEXT.boardNone}</div>
+        ) : (
+          <ul role="listbox" aria-label={TEXT.board}
+            style={{ listStyle: "none", margin: "0 0 12px", padding: 6, maxHeight: 190, overflow: "auto", border: `1px solid ${color.border}`, borderRadius: 12 }}>
+            {board.map((p) => {
+              const on = p.item_id === picked;
+              return (
+                <li key={p.item_id} role="option" aria-selected={on}>
+                  <button type="button" disabled={busy} onClick={() => pickPost(p)}
+                    style={{ all: "unset", boxSizing: "border-box", width: "100%", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, background: on ? color.primarySoft : "transparent" }}
+                    onMouseEnter={(e) => { if (!on) e.currentTarget.style.background = color.frame; }}
+                    onMouseLeave={(e) => { if (!on) e.currentTarget.style.background = "transparent"; }}>
+                    <span style={{ width: 14, color: color.primary, fontWeight: 800 }}>{on ? "✓" : ""}</span>
+                    <span style={{ display: "grid", gap: 2, flex: 1, minWidth: 0 }}>
+                      <span style={{ fontWeight: 700, color: on ? color.primary : color.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.title}</span>
+                      <span style={{ fontSize: 12, color: color.muted }}>{[md(p.posted_at), p.source_name].filter(Boolean).join(" · ")}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
         <label style={{ fontWeight: 600 }}>{TEXT.textLabel}
           <textarea value={text} onChange={(e) => setText(e.target.value)} onPaste={onPaste} rows={6}
             placeholder={TEXT.textHint} style={field} />
@@ -169,11 +253,11 @@ export function TipUploadDialog({ runId, onPut, onClose }: {
         {error && <p style={{ color: color.danger, margin: "10px 0 0" }}>{error}</p>}
 
         {result && (
-          <div style={{ marginTop: 14, borderTop: `1px solid ${color.border}`, paddingTop: 12 }}>
+          <div ref={resultBox} style={{ marginTop: 14, borderTop: `1px solid ${color.border}`, paddingTop: 12 }}>
             <AiBadge />
             {result.warnings.length > 0 && (
               <ul style={{ color: color.warning, margin: "6px 0" }}>
-                {result.warnings.map((w) => <li key={w}>{w}</li>)}
+                {result.warnings.map((w, i) => <li key={`${i}-${w}`}>{w}</li>)}
               </ul>
             )}
             <textarea readOnly value={result.text} rows={10} style={field} aria-label={TEXT.title} />

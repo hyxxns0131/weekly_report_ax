@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.b2_mail.input import B1Unavailable, load_customer_names
+from app.b2_mail.input import B1Unavailable, load_customer_names, load_selection
 from app.b2_mail.report.past import PastText
 from app.b2_mail.report.service import set_tip
 from app.b2_mail.tips.past_list import past_tips, warn_text
@@ -33,6 +33,28 @@ from app.core.storage import repo
 from app.core.storage.local_db import get_run
 
 router = APIRouter()
+
+# 팁 재료로 고를 수 있는 이번 주 게시판 글 (12/12 KHW).
+# 정책소식·뉴스레터는 그 주 소식이라 팁 재료로 쓴다. 법령 글(식약처 제개정고시·공고)은
+# 넣지 않는다(법령 섹션은 법제처 법령만). 이름은 b1 sources.json과 같게.
+BOARD_SOURCES = {
+    "impfood_law_policy": "정보마루 관련법령·정책소식",
+    "gyeongin_newsletter": "경인청 수입검사 뉴스레터",
+}
+
+
+class BoardPost(BaseModel):
+    item_id: str
+    source: str
+    source_name: str
+    title: str
+    body: str
+    posted_at: date | None = None
+    url: str | None = None
+
+
+class BoardPostsOut(BaseModel):
+    items: list[BoardPost]
 
 
 class TopicsOut(BaseModel):
@@ -149,6 +171,38 @@ def summarize_upload(
         return summarize(body, names)
     except UploadProblem as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
+
+
+@router.get("/runs/{run_id}/tips/board", response_model=BoardPostsOut)
+def board_posts(
+    run_id: int,
+    token: Annotated[str | None, Depends(current_token)],
+    source: str = "api",
+) -> BoardPostsOut:
+    """'AI활용 주간 검역 정보 만들기'의 [이번 주 게시판 글에서 고르기] (12/12 KHW).
+
+    b1 결과(자료 선별에서 '관련'으로 정한 글)에서 정책소식·뉴스레터 글만, 최근 글이 먼저.
+    b1이 아직 넘길 수 없으면(검토 필요가 남음 등) 그 이유를 그대로 돌려준다.
+    """
+    try:
+        ws = load_selection(run_id, token, source)
+    except B1Unavailable as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+    posts = [
+        BoardPost(
+            item_id=i.raw.id,
+            source=i.raw.source.value,
+            source_name=BOARD_SOURCES[i.raw.source.value],
+            title=i.raw.title,
+            body=i.raw.body,
+            posted_at=i.raw.posted_at,
+            url=i.raw.url,
+        )
+        for i in ws.items
+        if i.raw.source.value in BOARD_SOURCES
+    ]
+    posts.sort(key=lambda p: p.posted_at or date.min, reverse=True)
+    return BoardPostsOut(items=posts)
 
 
 @router.get("/runs/{run_id}/tip", response_model=TipBody)

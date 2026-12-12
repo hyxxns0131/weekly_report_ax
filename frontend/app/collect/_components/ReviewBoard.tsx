@@ -113,7 +113,9 @@ type Show = "sure" | "off";
 
 /** 12-09 사용자 결정: 카드가 들어갈 묶음을 고객사로 정한다.
  *  - △ 고객사(담당자가 관련·무관을 안 정함)가 하나라도 있으면 → 검토 필요 (✔ 고객사가 있어도)
- *  - 관련 카드에 제외(무관)한 고객사가 있으면 → 관련(✔ 고객사만) + 보내지 않음(제외한 고객사만) 두 곳
+ *  - 12-12 KHW: 관련 카드에 제외(무관)한 고객사가 있어도 카드를 나누지 않는다. 같은 카드 안에 취소선 +
+ *    [✔ 관련으로]로 보인다(나누면 같은 제품을 아래 묶음에서 다시 찾아야 해서). 메일에서 그 고객사를 빼는
+ *    일은 서버가 고객사마다 한다. ✔ 고객사가 하나도 없으면 서버가 카드를 무관으로 옮긴다.
  *  backend result.review_left·classify/by_customer.label_from과 같은 기준. */
 function viewsOf(r: ItemRow, data: OneClickData): { label: Label; show?: Show }[] {
   const l = labelOf(r);
@@ -122,8 +124,7 @@ function viewsOf(r: ItemRow, data: OneClickData): { label: Label; show?: Show }[
   const ms = data.matches.filter((m) => m.item_id === r.raw.id);
   const pending = ms.some((m) => m.final_matched === null && m.ai_matched && m.confidence !== "high");
   if (pending || l === "review_needed") return [{ label: "review_needed" }];
-  const off = ms.some((m) => m.final_matched === false);
-  return off ? [{ label: "relevant", show: "sure" }, { label: "irrelevant", show: "off" }] : [{ label: "relevant" }];
+  return [{ label: "relevant" }];
 }
 
 function categoryOf(r: ItemRow): Category {

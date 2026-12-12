@@ -85,6 +85,20 @@ export interface TipTopicInput {
   basis_changed_on: string | null;
 }
 
+/** 팁 재료로 고르는 이번 주 게시판 글 (GET /b2/runs/{id}/tips/board, 12/12) */
+export interface BoardPost {
+  item_id: string;
+  source: string;
+  source_name: string; // 예: 정보마루 관련법령·정책소식
+  title: string;
+  body: string;
+  posted_at: string | null;
+  url: string | null;
+}
+export interface BoardPosts {
+  items: BoardPost[];
+}
+
 export interface TipDraft {
   topic_id: string;
   text: string;

@@ -147,7 +147,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | B1-12 | 법령 개정 수집(법제처 API) | P0 | [재사용] | `law_api.py` (`search_admrul`, `admrul_detail`) |
 | B1-13 | 법령 개정 요약(법령명·조항·시행일·요지·출처) | P0 | [개선] | `drive_export.build_weekly` 2절 |
 | B1-14 | 법령 API ↔ 식약처 주간 공문 대조(crosscheck) | P1 | [신규] | 없음 (미팅 11/24 요청) |
-| B1-15 | 출처·고객사 키워드 설정 화면 | P1 | [신규] | 없음 |
+| B1-15 | 출처·고객사 키워드 설정 (화면은 12/12 지움: 고객사 키워드는 `/collect`, 출처는 `sources.json`에서 직접) | P1 | [신규] | 없음 |
 
 ### 1-2. 제안서 6번 — 안내 메일 작성 및 결과 검증 (KHW, `b2_mail`)
 
@@ -374,13 +374,12 @@ weekly_report/
 ├─ frontend/                                   Next.js, 정적 export
 │  ├─ package.json  package-lock.json  next.config.ts                   KHS
 │  ├─ app/
-│  │  ├─ layout.tsx                            KHS  사이드바 4개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
+│  │  ├─ layout.tsx                            KHS  사이드바 4개 + 연결 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
 │  │  ├─ auto-report/  page.tsx  _components/   KHS  보고서 자동 생성 (12/10, 버튼 2개: 메일 한 번에 만들기 · Gmail 임시보관함)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
 │  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
-│  │  ├─ settings/     page.tsx  _components/   LSH  설정 (B1-15)
 │  │  ├─ drafts/       page.tsx  _components/   KHW  보고서·메일 (B2-01~05)
 │  │  └─ evaluate/     page.tsx  _components/   KHW  검증 (B2-06)
 │  ├─ components/ui/                           KHS  Badge · Table · StatusBadge · EmptyState · ErrorState · Loading · tokens.ts · StepBar · steps.ts · NoticeBell · NoticePopup · RunStatusContext
@@ -413,7 +412,7 @@ weekly_report/
 | B1-10 | `b1_select/food_type/` | `tests/b1/food_type/` | — | — |
 | B1-11 | `b1_select/match/` | `tests/b1/match/` | `app/collect/` | `lib/api/b1/match.ts` |
 | B1-12~14 | `b1_select/law/` | `tests/b1/law/` | `app/collect/` | `lib/api/b1/law.ts` |
-| B1-15 | `b1_select/settings/` | `tests/b1/settings/` | `app/settings/` | `lib/api/b1/settings.ts` |
+| B1-15 | `b1_select/settings/` | `tests/b1/settings/` | `app/collect/` (설정 탭 12/12 지움) | `lib/api/b1/settings.ts` |
 | B2-01 | `b2_mail/report/` | `tests/b2/report/` | `app/drafts/` | `lib/api/b2/report.ts` |
 | B2-02~04 | `b2_mail/draft/` | `tests/b2/draft/` | `app/drafts/` | `lib/api/b2/drafts.ts` |
 | B2-05·08 | `b2_mail/send/` | `tests/b2/send/` | `app/drafts/` | `lib/api/b2/send.ts` |
@@ -653,6 +652,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET | /api/b2/runs/{run_id}/report/reannounce/options | 재안내 칸 고르기 목록: b1 재안내 후보(`/api/b1/runs/{id}/law/reannounce/candidates`, #165: 예전에 안내한 법령 중 시행일이 마감일 기준 앞뒤 6개월 안, 정렬은 b1)를 메일 양식 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)로. 조문 원문은 화면 [원문 보기] 전용, 메일에 넣지 않음 | B2-01 |
 | GET | /api/b2/runs/{run_id}/report/reannounce/past | [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글(지금 주 제외, 같은 글은 최신 주 한 줄, 보낸 날 참고 표시) | B2-01 |
 | GET | /api/b2/runs/{run_id}/tip/past | 오늘의 팁 [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글(직접 쓴 글 포함) | B2-07 |
+| GET | /api/b2/runs/{run_id}/tips/board | 'AI활용 주간 검역 정보 만들기'의 [이번 주 게시판 글에서 고르기] (12/12 KHW): b1 결과(관련으로 정한 글) 중 정보마루 관련법령·정책소식·경인청 뉴스레터 글만, 최근 글 먼저. 고르면 글 상자·출처가 채워져 팁 재료로 요약. 식약처 공고 등 법령 글은 넣지 않음(법령 섹션은 법제처 법령만). 검토 필요가 남으면 b1의 409 문구 그대로 | B2-07 |
 | POST | /api/b2/runs/{run_id}/tips/summarize | 'AI활용 주간 검역 정보 만들기'(SAMC 12/10): 올린 글·PDF·사진·hwpx·txt를 AI가 '주간 검역 정보 안내' 모양으로 요약한 초안 (저장 안 함, 파일도 안 남김). 글은 고객사 이름을 가리고, PDF는 pypdf로 검사해 이름이 있으면 원본 대신 이름을 가린 글로만 보냄, 사진·스캔 PDF는 `no_customer_ack` 없으면 400, AI 꺼짐 409 | B2-07 |
 | POST | /api/b2/runs/{run_id}/drafts | 메일 초안 생성 | B2-02,03 |
 | GET | /api/b2/runs/{run_id}/drafts | 초안 목록 | B2-04 |
@@ -679,7 +679,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 6. **숫자·날짜:** LLM 출력의 숫자·날짜·고시번호가 원문에 없으면 경고(`warnings`)를 단다.
 7. **끄기:** `LLM_ENABLED=false`면 LLM을 부르지 않고 규칙 결과만 쓴다.
 8. **기록:** 호출마다 모델, 프롬프트 버전, 토큰 수, 소요 시간을 로컬 로그에 남긴다(비용 확인용).
-9. **화면에 AI 상태 표시:** AI 회사·모델 선택과 [연결 검사]는 **연결 설정 화면(`/connections`)에만** 둔다. AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일, 설정)에는 상태 배지만 보여 준다. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다(#62).
+9. **화면에 AI 상태 표시:** AI 회사·모델 선택과 [연결 검사]는 **연결 설정 화면(`/connections`)에만** 둔다. AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일)에는 상태 배지만 보여 준다. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다(#62).
 10. **AI 회사·모델 선택:** 우선순위는 화면에서 고른 값(`data/ai_settings.json`, 커밋 안 함) > `.env`의 `AI_PROVIDER`·`OPENAI_MODEL`·`CLAUDE_MODEL` > `backend/config/ai_models.json` 첫 항목. 모델 목록은 `ai_models.json` 기본 목록에 연결 검사 때 받아 온 실제 목록을 더한다. 목록에 없는 모델은 "직접 입력"으로 넣는다.
 11. **키:** `OPENAI_API_KEY`·`ANTHROPIC_API_KEY`는 `.env`에만 둔다. 화면·API 응답·로그에 키 값을 내보내지 않는다("키 있음/없음"만).
 12. **연결 설정 화면(`/connections`):** AI와 다른 외부 연결(Supabase·구글 드라이브·Gmail·법제처)을 한 화면에 모은다. 연결마다 상태 배지 + [연결 검사], AI는 회사·모델 선택까지. 키를 넣거나 고친 뒤 [연결 검사]로 다시 확인한다. 검사는 읽기만 하고 쓰기·발송·토큰 소모를 하지 않는다.

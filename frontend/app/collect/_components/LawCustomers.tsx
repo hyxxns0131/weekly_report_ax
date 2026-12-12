@@ -51,7 +51,9 @@ export function LawCustomers({
   const off = busy || locked;
   const [error, setError] = useState<string | null>(null);
   const linked = new Set(rows.map((m) => m.customer_id));
-  const addable = customers.filter((c) => !linked.has(c.customer_id));
+  // 12-12 KHW: 제외(무관)한 고객사도 다시 고를 수 있게 둔다(고르면 관련으로 넣기와 같다)
+  const offIds = new Set(rows.filter((m) => stateOf(m) === "off").map((m) => m.customer_id));
+  const addable = customers.filter((c) => !linked.has(c.customer_id) || offIds.has(c.customer_id));
   // 고객사 전체: 이미 ✔ 관련인 곳만 빼고 모두 관련으로 확정. 실제 고객사가 있으면 [가상]은 넣지 않는다.
   const real = customers.some((c) => !c.virtual);
   const sureIds = new Set(rows.filter((m) => stateOf(m) === "sure").map((m) => m.customer_id));
