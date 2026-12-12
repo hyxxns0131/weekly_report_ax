@@ -1,6 +1,12 @@
 // B1-15 설정 화면 API (LSH)
 import { apiFetch } from "../client";
-import type { CustomerSetting, CustomerStoreStatus, ManualCustomerInput, SourceSetting } from "../../types/b1";
+import type {
+  CustomerReloadResult,
+  CustomerSetting,
+  CustomerStoreStatus,
+  ManualCustomerInput,
+  SourceSetting,
+} from "../../types/b1";
 
 export const getSources = () => apiFetch<SourceSetting[]>("/b1/settings/sources");
 
@@ -35,6 +41,10 @@ export const getManualStatus = () => apiFetch<CustomerStoreStatus>(`${MANUAL}/st
 
 /** [다시 올리기]: 대기 중이면 드라이브에 올리고, 아니면 드라이브에서 다시 읽는다 */
 export const syncManualCustomers = () => apiFetch<CustomerStoreStatus>(`${MANUAL}/sync`, { method: "POST" });
+
+/** [드라이브에서 다시 받기] (12-12 KHS): 5분 기다리지 않고 바로 받고, 목록이 바뀌면 열린 주를 다시 판단 */
+export const reloadCustomers = () =>
+  apiFetch<CustomerReloadResult>("/b1/settings/customers/reload", { method: "POST" });
 
 /** [키워드 추가] 팝업: 그 고객사 등록에 키워드를 더한다 (없으면 새로 만든다) */
 export const addManualCustomer =(body: ManualCustomerInput) =>

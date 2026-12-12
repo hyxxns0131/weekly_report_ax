@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.b1_select import closed
 from app.b1_select.classify.by_customer import pending, relabel
+from app.b1_select.match import customer_sync
 from app.b1_select.match.cross_check import service as cross_check_service
 from app.b1_select.match.cross_check import store as cross_check_store
 from app.b1_select.match.customers import known, load_customers, names, typed_words
@@ -31,6 +32,7 @@ class MatchPatch(BaseModel):
 
 @router.get("/runs/{run_id}/matches", response_model=list[MatchRow])
 def list_matches(run_id: int) -> list[MatchRow]:
+    customer_sync.check()  # 화주 목록이 바뀌었으면 열린 주를 먼저 다시 판단 (12-12 KHS)
     n = names()
     raws = {r.id: r for r in repo.list_raw(run_id)}
     by_id = {c.customer_id: c for c in load_customers()}

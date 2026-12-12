@@ -5,7 +5,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.b1_select.match import manual_customers
+from app.b1_select.match import customer_sync, manual_customers
 from app.b1_select.match.customers import Customer, CustomerSource, Keyword
 from app.b1_select.match.customers import status as customer_status
 from app.b1_select.match.manual_customers import ManualError, ManualInput, StoreStatus
@@ -26,6 +26,7 @@ def put_sources(body: list[sources.SourceSetting]) -> list[sources.SourceSetting
 
 @router.get("/customers", response_model=list[Customer])
 def get_customers() -> list[Customer]:
+    customer_sync.check()  # 화주 목록이 바뀌었으면 열린 주를 다시 판단 (12-12 KHS)
     return customers.load()
 
 
@@ -45,6 +46,27 @@ def get_manual_customers() -> list[Customer]:
 def get_manual_status() -> StoreStatus:
     """보고서용 고객사 등록이 드라이브에 저장됐는지(대기 중인지)."""
     return manual_customers.status()
+
+
+class ReloadResult(StoreStatus):
+    rejudged_runs: int = 0  # 화주 목록이 바뀌어 다시 판단한 열린 주 수
+
+
+@router.post("/customers/reload", response_model=ReloadResult)
+def reload_customers() -> ReloadResult:
+    """[드라이브에서 다시 받기] (12-12 KHS 요청 3): 5분 기다리지 않고 바로 받는다.
+
+    계약 고객사(드라이브)·보고서용 고객사 등록을 다시 받고(못 올린 변경이 있으면 합쳐 올림),
+    화주 목록이 바뀌었으면 열린 주의 고객사 판단을 다시 한다.
+    """
+    from app.b1_select.match import drive_status
+    from app.b1_select.match.customers import clear_cache
+
+    clear_cache()
+    drive_status.clear()
+    manual_customers.refresh(force=True)
+    n = customer_sync.check()
+    return ReloadResult(**manual_customers.status().model_dump(), rejudged_runs=n)
 
 
 @router.post("/customers/manual/sync", response_model=StoreStatus)

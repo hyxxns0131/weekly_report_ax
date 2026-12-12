@@ -1,7 +1,7 @@
 "use client";
 // 🏢 고객사 관리 팝업 안 (LSH, /collect · 12-10 정리).
 // 오른쪽 "고객사" 칸([+ 추가]·[수정] 키워드 표)과 겹치는 기능은 뺐다. 여기에는 그 칸에 없는 것만 둔다.
-//   ① 드라이브 저장 상태 + [드라이브에 다시 올리기]
+//   ① 드라이브 연결 상태 (DriveStatusBox, 12-12 KHS: 폴더·받은 시각·못 올린 화주 + [드라이브에서 다시 받기])
 //   ② 해외 제조사 고치기 (같은 제조사 규칙, 1순위)
 //   ③ 삭제: 직접 등록한 고객사 지우기 / 계약 고객사에 더한 것 모두 지우기(드라이브 원본으로)
 // 계약 고객사의 드라이브 원본 제조사는 고치지 않는다(원본 파일은 그대로, 더한 것만 기록).
@@ -11,12 +11,11 @@ import {
   addManualCustomer,
   deleteManualCustomer,
   getManualCustomers,
-  getManualStatus,
-  syncManualCustomers,
   updateManualCustomer,
 } from "../../../lib/api/b1/settings";
-import type { CustomerSetting, CustomerStoreStatus, ManualCustomerInput } from "../../../lib/types/b1";
+import type { CustomerSetting, ManualCustomerInput } from "../../../lib/types/b1";
 import { SearchBox, usePaged } from "./customerSearch";
+import { DriveStatusBox } from "./DriveStatusBox";
 
 const TEXT = {
   hint: "키워드는 오른쪽 고객사 칸의 [수정]에서 고칩니다. 여기서는 해외 제조사와 삭제만 합니다.",
@@ -36,31 +35,9 @@ const TEXT = {
     `${n}에 더한 키워드·제조사·제외를 모두 지우고 드라이브 원본으로 돌아갈까요?`,
   saved: "✔ 저장했습니다. 이번 주 고객사 판단에 바로 반영됩니다.",
   kind: { contract: "계약", manual: "직접", virtual: "가상" },
-  driveOk: (at: string | null) => `✔ 구글 드라이브에 저장됨${at ? ` (${at.replace("T", " ").slice(0, 16)})` : ""}`,
-  pending: "△ 이 PC에만 저장됨 · 드라이브 저장 대기",
-  localOnly: "ⓘ 드라이브 고객사 폴더가 설정되지 않아 이 PC에만 저장됩니다.",
-  noFile: "ⓘ 직접 등록한 고객사가 없습니다 (첫 등록 때 드라이브에 파일이 만들어집니다).",
-  retry: "드라이브에 다시 올리기",
 };
 
 const lines = (s: string) => s.split(/[,\n;]/).map((x) => x.trim()).filter(Boolean);
-
-/** 저장 위치 한 줄: 드라이브 저장됨 / 이 PC에만(대기) + [다시 올리기] */
-function StoreLine({ store, onRetry }: { store: CustomerStoreStatus | null; onRetry: () => void }) {
-  if (!store) return null;
-  if (store.where === "local") return <small style={{ color: color.muted }}>{TEXT.localOnly}</small>;
-  if (!store.pending && !store.synced_at) return <small style={{ color: color.muted }}>{TEXT.noFile}</small>;
-  if (!store.pending) return <small style={{ color: color.success }}>{TEXT.driveOk(store.synced_at)}</small>;
-  return (
-    <div role="alert" style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", color: color.warning }}>
-      <strong>{TEXT.pending}</strong>
-      <small style={{ color: color.muted }}>{store.message}</small>
-      <button type="button" onClick={onRetry} style={{ fontSize: 12 }}>
-        {TEXT.retry}
-      </button>
-    </div>
-  );
-}
 
 function Kind({ c }: { c: CustomerSetting }) {
   const [text, fg] = c.virtual ? [TEXT.kind.virtual, color.muted] : c.manual ? [TEXT.kind.manual, color.info] : [TEXT.kind.contract, color.success];
@@ -163,7 +140,6 @@ function Row({
 
 export function CustomerManage({ customers, onChanged }: { customers: CustomerSetting[]; onChanged: () => void }) {
   const [regs, setRegs] = useState<CustomerSetting[]>([]); // 화면 등록 (직접 등록 + 계약 고객사에 덧붙인 것)
-  const [store, setStore] = useState<CustomerStoreStatus | null>(null);
   const [query, setQuery] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -171,7 +147,6 @@ export function CustomerManage({ customers, onChanged }: { customers: CustomerSe
 
   const load = useCallback(() => {
     getManualCustomers().then(setRegs).catch(() => setRegs([]));
-    getManualStatus().then(setStore).catch(() => setStore(null));
   }, []);
   useEffect(load, [load, customers]);
 
@@ -194,11 +169,8 @@ export function CustomerManage({ customers, onChanged }: { customers: CustomerSe
 
   return (
     <div style={{ display: "grid", gap: space.sm, minWidth: 0 }}>
+      <DriveStatusBox watch={customers} onChanged={onChanged} />
       <small style={{ color: color.muted }}>{TEXT.hint}</small>
-      <StoreLine
-        store={store}
-        onRetry={() => void syncManualCustomers().then(setStore).then(onChanged).catch((e: unknown) => setErr(e instanceof Error ? e.message : "오류"))}
-      />
       <SearchBox value={query} onChange={setQuery} />
       {err && (
         <small role="alert" style={{ color: color.danger, fontWeight: 700 }}>

@@ -73,8 +73,14 @@ class StoreStatus(BaseModel):
     where: str  # "drive" | "local" (드라이브 폴더가 설정되지 않음)
     pending: bool  # 이 PC에만 있고 드라이브에 아직 못 올림
     message: str = ""
-    synced_at: str | None = None
+    synced_at: str | None = None  # 마지막으로 드라이브에서 받은(또는 올린) 시각
     file_name: str = customer_drive.FILE_NAME
+    # 12-12 KHS 요청: 고객사 화면 위 드라이브 연결 상태
+    folder_name: str | None = None
+    folder_tail: str = ""  # 폴더 ID 끝 4자리 (PC마다 폴더가 다른지 보려고)
+    pending_count: int = 0  # 이 PC에만 있고 드라이브에 못 올린 화주 수
+    cause: str = ""  # no_folder · not_found · no_permission · not_logged_in · other
+    cause_text: str = ""
 
 
 class ManualError(ValueError):
@@ -394,12 +400,27 @@ def _write(rows: list[ManualCustomer], used: int = 0) -> None:
 
 
 def status() -> StoreStatus:
+    from app.b1_select.match import drive_status
+    from app.b1_select.match.customers import load_error
+
     st = _state()
+    fid = folder_id()
+    pending = bool(st.get("pending"))
+    message = str(st.get("message", ""))
+    ch = _changes(st)
+    # 문제 글: 등록 파일 대기 이유, 없으면 계약 고객사(드라이브) 읽기 실패
+    problem = (message if pending else "") or load_error()
+    drv = drive_status.state(fid, problem)
     return StoreStatus(
-        where="drive" if folder_id() else "local",
-        pending=bool(st.get("pending")),
-        message=str(st.get("message", "")),
+        where="drive" if fid else "local",
+        pending=pending,
+        message=message,
         synced_at=st.get("synced_at"),
+        folder_name=drv.folder_name,
+        folder_tail=drv.folder_tail,
+        pending_count=len({x for k in CHANGE_KEYS for x in ch[k]}),
+        cause=drv.cause,
+        cause_text=drv.cause_text,
     )
 
 

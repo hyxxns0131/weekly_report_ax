@@ -120,8 +120,19 @@ export interface CustomerStoreStatus {
   where: "drive" | "local";
   pending: boolean; // 드라이브에 아직 못 올림
   message: string;
-  synced_at: string | null;
+  synced_at: string | null; // 마지막으로 드라이브에서 받은(또는 올린) 시각
   file_name: string;
+  // 12-12 KHS 요청: 드라이브 연결 상태
+  folder_name: string | null; // 폴더 이름 (못 읽으면 null)
+  folder_tail: string; // 폴더 ID 끝 4자리
+  pending_count: number; // 이 PC에만 있고 드라이브에 못 올린 화주 수
+  cause: "" | "no_folder" | "not_found" | "no_permission" | "not_logged_in" | "other";
+  cause_text: string;
+}
+
+/** [드라이브에서 다시 받기] 결과: 상태 + 다시 판단한 열린 주 수 */
+export interface CustomerReloadResult extends CustomerStoreStatus {
+  rejudged_runs: number;
 }
 
 export type ExtractedPatch = Partial<Omit<ExtractedInfo, "item_id" | "edited_fields">>;

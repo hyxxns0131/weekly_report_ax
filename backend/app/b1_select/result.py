@@ -173,6 +173,9 @@ def get_result(run_id: int) -> WeeklySelection:
     # 마감한 주는 다시 판단하지 않아 목록이 필요 없다 (12-10, closed.py)
     if why and not closed.is_closed(run_id):
         raise HTTPException(status_code=503, detail=why)
+    from app.b1_select.match import customer_sync
+
+    customer_sync.check()  # 화주 목록이 바뀌었으면 열린 주를 먼저 다시 판단 (12-12 KHS)
     try:
         result = build(run_id)
     except KeyError as e:

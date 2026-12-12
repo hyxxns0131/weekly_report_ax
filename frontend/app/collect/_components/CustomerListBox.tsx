@@ -9,6 +9,7 @@ import { color, space } from "../../../components/ui/tokens";
 import { addManualCustomer } from "../../../lib/api/b1/settings";
 import type { CustomerSetting } from "../../../lib/types/b1";
 import { CUSTOMER_PARAM } from "./CustomerPopup";
+import { DriveStatusBox } from "./DriveStatusBox";
 import { SearchBox, usePaged } from "./customerSearch";
 import { HelpTip } from "./HelpTip";
 import { KeywordTableEdit } from "./KeywordTableEdit";
@@ -208,6 +209,7 @@ export function CustomerListBox({
           {TEXT.add}
         </button>
       </div>
+      <DriveStatusBox watch={customers} onChanged={onChanged} />
       <SearchBox value={query} onChange={setQuery} />
       {msg && <small style={{ color: color.success, fontWeight: 700 }}>{msg}</small>}
       {customers.length === 0 ? (
