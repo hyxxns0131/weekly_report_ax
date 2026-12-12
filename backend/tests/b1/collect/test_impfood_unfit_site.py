@@ -123,6 +123,15 @@ def test_url_finds_whole_card_text() -> None:
     assert U.page_url(1, "6", "site-202600000009").endswith("#202600000009")
 
 
+def test_truncated_violation_drops_half_word() -> None:
+    """#181 리뷰: 화면 위반내역이 '…'로 잘려 끝 낱말이 반쪽이면 그 낱말을 빼고 찾는다."""
+    assert U._whole_words("고무제 총휘발량 부적…") == "고무제 총휘발량"
+    assert U._whole_words("총휘발량 부적합[기준:0.5% 이하...") == "총휘발량 부적합[기준:0.5%"
+    # 안 잘린 글은 그대로
+    assert U._whole_words("고무제 총휘발량 부적합") == "고무제 총휘발량 부적합"
+    assert U._whole_words("총휘발량…") == "총휘발량"  # 낱말이 하나뿐이면 그대로
+
+
 def test_material_words_found_in_notice_text() -> None:
     text = "「기구 및 용기·포장의 기준 및 규격」 일부개정: 불소수지 및 폴리프로필렌 용출 규격 개정"
     assert {"불소수지", "폴리프로필렌"} <= set(find_food_types(text))

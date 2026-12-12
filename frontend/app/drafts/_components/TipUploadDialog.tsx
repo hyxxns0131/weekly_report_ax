@@ -42,7 +42,13 @@ const TEXT = {
   boardLoading: "불러오는 중…",
   boardNone: "이번 주 게시판 글 없음",
   boardSource: (p: BoardPost) => `${p.source_name} '${p.title}'`,
+  boardReplace: "글 상자에 쓴 글이 있어요. 고른 게시판 글로 바꿀까요? (지금 글은 사라져요)",
 };
+
+/** 게시판 글을 글 상자에 넣을 때의 글 */
+function postText(p: BoardPost): string {
+  return `${p.title}\n\n${p.body}`.trim();
+}
 
 /** "2026-12-10" → "12/10" */
 function md(iso: string | null): string {
@@ -106,8 +112,11 @@ export function TipUploadDialog({ runId, onPut, onClose }: {
   }, [runId]);
 
   function pickPost(p: BoardPost) {
+    // 직접 쓴 글이 있으면 바꾸기 전에 묻는다. 게시판 글끼리 바꿀 때는 묻지 않는다 (#181 리뷰)
+    const fromBoard = (board ?? []).some((q) => postText(q) === text);
+    if (text.trim() && !fromBoard && !window.confirm(TEXT.boardReplace)) return;
     setPicked(p.item_id);
-    setText(`${p.title}\n\n${p.body}`.trim());
+    setText(postText(p));
     setSourceName(TEXT.boardSource(p));
     setSourceUrl(p.url ?? "");
     setResult(null);

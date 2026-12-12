@@ -75,7 +75,7 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
             if name and value:
                 fields[name] = value
             if name == "위반내역":
-                shown_violation = impfood_site.to_text(text).rstrip("…. ").strip()
+                shown_violation = _whole_words(impfood_site.to_text(text))
         title = impfood_site.to_text(ko.group(1)) if ko else fields.get("제품명(영문)", "")
         day = fields.get("부적합일자")
         if not title or not day:
@@ -93,6 +93,18 @@ def parse_rows(html: str) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _whole_words(shown: str) -> str:
+    """화면 위반내역 글자에서 '…'로 잘린 끝 낱말을 뺀다 (#181 리뷰).
+
+    낱말 반쪽은 글자 찾기(:~:text=)가 못 찾아 링크가 카드 대신 행 번호로만 간다.
+    """
+    text = shown.strip()
+    if not text.endswith(("…", "...")):
+        return text
+    cut = text.rstrip("…. ").strip()
+    return cut.rsplit(" ", 1)[0] if " " in cut else cut
 
 
 def _fragment_text(s: str) -> str:

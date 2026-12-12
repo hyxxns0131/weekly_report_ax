@@ -27,3 +27,15 @@ def test_measured_values_not_split() -> None:
 def test_unknown_year_still_flagged() -> None:
     _, warnings = _flag_numbers("2025년부터 시행", "'26. 12. 11. 기준", WARN)
     assert warnings == [WARN.format(value="2025")]
+
+
+def test_month_day_without_year_split() -> None:
+    """연도 없이 쓴 날짜(12.11)를 AI가 '12월 11일'로 풀어도 확인 필요를 붙이지 않는다."""
+    src = "12.11(목)부터 신청 접수, 마감 12/24"
+    out, warnings = _flag_numbers("12월 11일부터 접수, 12월 24일 마감", src, WARN)
+    assert warnings == [] and "확인 필요" not in out
+
+
+def test_measured_value_with_space_unit_not_split() -> None:
+    """'2.2 mg'처럼 단위가 띄어 써 있어도 날짜로 보지 않는다."""
+    assert "2" not in known_numbers("결과: 2.2 mg/kg")
