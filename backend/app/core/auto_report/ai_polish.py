@@ -65,6 +65,17 @@ def _target(line: str) -> bool:
     return CHECK in line and "출처: 확인 필요" not in line and LINK_MISSING not in line
 
 
+def _is_row(line: str) -> bool:
+    """표 한 줄 (| 칸 | 칸 |)."""
+    s = line.strip()
+    return s.startswith("|") and s.endswith("|")
+
+
+def _same_row_shape(old: str, new: str) -> bool:
+    """AI가 고친 줄이 원래 표 줄과 칸 수가 같은 표 줄인지."""
+    return _is_row(new) and new.strip().count("|") == old.strip().count("|")
+
+
 def _has_source_link(lines: list[str]) -> bool:
     return any(ln.strip().startswith("출처:") and URL.search(ln) for ln in lines)
 
@@ -144,11 +155,17 @@ def fix_body(
                     continue
                 text = masking.unmask((got.text or "").strip(), names) if got else ""
                 ctx = _context(lines, i)
-                if text and CHECK not in text and _numbers_ok(text, source + "\n" + ctx):
+                row = _is_row(lines[i])
+                # 한 줄 자리에는 한 줄만 (12/12 KHW: 표 칸 하나를 채우라 했더니 제목+표를 통째로
+                # 끼워 넣어 표가 두 번 보였음). 표 줄은 칸 수가 같은 표 줄로만 바꾼다.
+                fits = "\n" not in text and (not row or _same_row_shape(lines[i], text))
+                if text and fits and CHECK not in text and _numbers_ok(text, source + "\n" + ctx):
                     lines[i] = f"{pad}{text}"
                     filled += 1
-                elif got is not None:
-                    drop.add(i)  # 원문으로 못 채움 → 줄을 지운다
+                elif got is not None and not row:
+                    drop.add(
+                        i
+                    )  # 원문으로 못 채움 → 줄을 지운다 (표 줄은 지우면 표가 깨져 그대로 둔다)
     new = "\n".join(ln for i, ln in enumerate(lines) if i not in drop)
     if body.endswith("\n"):
         new += "\n"
