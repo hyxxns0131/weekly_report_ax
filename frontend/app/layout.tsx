@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { NoticeBell } from "../components/ui/NoticeBell";
+import { SyncPill } from "../components/ui/SyncPill";
 import { RunStatusProvider, useRunStatus } from "../components/ui/RunStatusContext";
 import { StepBar } from "../components/ui/StepBar";
 import { WeekPicker } from "../components/ui/WeekPicker";
@@ -143,6 +144,7 @@ function TopBar({ refreshKey }: { refreshKey: string }) {
         {today()}
       </div>
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
+        <SyncPill />
         {run && <span className="top-rule">{run.closed_at ? TEXT.closed : TEXT.open}</span>}
         <NoticeBell runId={run?.id ?? null} refreshKey={refreshKey} />
       </div>
