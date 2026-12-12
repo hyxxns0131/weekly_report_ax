@@ -17,6 +17,9 @@
 - 메일(b2)로 넘기는 것: 기간 안 + 관련, 기간 밖 + [재안내 허용] + 관련인 법령만,
   담당자가 제외하지 않은 고객사(AI 후보 + 담당자 추가). 요지 [확인]은 더 이상 조건이 아니다
   (요지는 담당자 수정본이 있으면 그것, 없으면 AI 요약을 b2가 쓴다).
+- 12-12: 보고서 자동 생성 탭(core/auto_report/ai_review)이 △ 후보를 AI로 정한 값은
+  data/b1_law_customers_ai.json에 {회차: {법령 id: {고객사 id: {"matched": bool, "reason": str}}}}로
+  둔다. △ 후보(신뢰도 중간)에만 덮어 ai_matched·신뢰도 high로 바꾸고, 담당자 값이 늘 우선이다.
 """
 
 import json
@@ -43,6 +46,7 @@ from app.core.schema import (
 from app.core.storage import law_sent, local_db
 
 MANUAL_REASON = "담당자가 직접 추가"
+AI_MARK = " (AI 판단: "
 
 
 def _file() -> Path:
@@ -68,6 +72,39 @@ def set_staff(run_id: int, law_id: str, customer_ids: list[str], matched: bool) 
     for cid in customer_ids:
         values[cid] = matched
     f = _file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _ai_file() -> Path:
+    return get_settings().data_dir / "b1_law_customers_ai.json"
+
+
+def _ai_load() -> dict[str, dict[str, dict[str, dict[str, object]]]]:
+    try:
+        raw = json.loads(_ai_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def ai_values(run_id: int, law_id: str) -> dict[str, tuple[bool, str]]:
+    """자동 생성 탭 AI가 △ 후보를 정한 값 {고객사 id: (관련 여부, 사유)}."""
+    rows = _ai_load().get(str(run_id), {}).get(law_id, {})
+    return {
+        cid: (bool(v.get("matched")), str(v.get("reason") or ""))
+        for cid, v in rows.items()
+        if isinstance(v, dict)
+    }
+
+
+def set_ai(run_id: int, law_id: str, values: dict[str, tuple[bool, str]]) -> None:
+    data = _ai_load()
+    laws = data.setdefault(str(run_id), {})
+    cur = laws.setdefault(law_id, {})
+    for cid, (matched, reason) in values.items():
+        cur[cid] = {"matched": matched, "reason": reason}
+    f = _ai_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -157,6 +194,14 @@ def matches(run_id: int, law: LawChange, customers: list[Customer]) -> list[Cust
     if ids is not None:  # 지운 고객사에 담당자가 정한 값은 뺀다 (12-09)
         staff = {cid: v for cid, v in staff.items() if cid in ids}
     out: dict[str, CustomerMatch] = {m.customer_id: m for m in judge_law(law, customers)}
+    # 자동 생성 탭 AI가 정한 △ 후보 (12-12). 담당자 값은 아래에서 final_matched로 늘 우선
+    for cid, (related, why) in ai_values(run_id, law.id).items():
+        m = out.get(cid)
+        if m is None or m.confidence != Confidence.medium:
+            continue
+        m.ai_matched = related
+        m.confidence = Confidence.high
+        m.reason = f"{m.reason}{AI_MARK}{why or ('관련' if related else '무관')})"
     for cid in staff:
         out.setdefault(
             cid,

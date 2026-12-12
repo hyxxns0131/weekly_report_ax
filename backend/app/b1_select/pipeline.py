@@ -4,6 +4,8 @@
   부적합·검사지시는 고객사 판단 뒤 AI 라벨을 고객사 기준으로 다시 정한다(classify/by_customer.py).
 - 선별을 바꾸면: 그 항목의 추출 → 고객사 판단을 다시. 무관이 되면 AI 판단을 지운다.
 - 추출 칸을 바꾸면: 그 항목의 고객사 판단만 다시.
+- AI 교차검증(match/cross_check, 12-12): 분석 끝에서 규칙 판단 바로 다음에 돈다.
+  추출 칸을 바꾸면 그 항목만 다시 묻고, 규칙만 다시 돌 때는 저장해 둔 AI 답을 다시 붙인다.
 - final_*는 어떤 재실행에서도 덮어쓰지 않는다.
 """
 
@@ -15,6 +17,7 @@ from app.b1_select.classify.by_customer import MARK, TARGET, relabel
 from app.b1_select.classify.service import classify_item
 from app.b1_select.collect import auto
 from app.b1_select.extract.service import extract_item
+from app.b1_select.match.cross_check import service as cross_check
 from app.b1_select.match.customers import load_customers, load_error
 from app.b1_select.match.service import clear_item, match_item
 from app.core.schema import Label
@@ -29,6 +32,7 @@ class AnalyzeResult(BaseModel):
     review_needed: int
     irrelevant: int
     matches: int
+    cross_check: str = ""  # AI 교차검증 결과 한 줄 (못 쓰면 그 이유)
 
 
 def _effective(item_id: str) -> Label | None:
@@ -57,6 +61,8 @@ def analyze(run_id: int) -> AnalyzeResult:
             extract_item(raw)
             match_item(raw.id, customers)
             relabel(raw.id)
+    ai = cross_check.after_analyze(run_id)  # 규칙 판단 바로 다음 (사람·ai_review 확정 전)
+    for raw in raws:
         counts[_effective(raw.id) or Label.review_needed] += 1
     return AnalyzeResult(
         total=len(raws),
@@ -64,6 +70,7 @@ def analyze(run_id: int) -> AnalyzeResult:
         review_needed=counts[Label.review_needed],
         irrelevant=counts[Label.irrelevant],
         matches=len(repo.list_matches(run_id)),
+        cross_check=ai,
     )
 
 
@@ -77,11 +84,14 @@ def after_selection(run_id: int, item_id: str) -> None:
     extract_item(raw)
     match_item(item_id)
     relabel(item_id)
+    cross_check.replay(run_id, {item_id})
 
 
 def after_extracted(run_id: int, item_id: str) -> None:
     match_item(item_id)
     relabel(item_id)
+    if not cross_check.run(run_id, {item_id}).ok:  # 입력이 바뀌었으니 다시 묻고, 못 쓰면 옛 답
+        cross_check.replay(run_id, {item_id})
 
 
 class RejudgeResult(BaseModel):
@@ -115,12 +125,14 @@ def rejudge(run_id: int) -> RejudgeResult:
                 if repo.get_extracted(raw.id) is None:
                     extract_item(raw)
                 match_item(raw.id, customers)
+                cross_check.replay(run_id, {raw.id})
                 checked += 1
             continue
         before = sel.ai_label
         if repo.get_extracted(raw.id) is None:
             extract_item(raw)
         match_item(raw.id, customers)
+        cross_check.replay(run_id, {raw.id})
         checked += 1
         if relabel(raw.id) != before:
             changed += 1

@@ -45,6 +45,7 @@ export interface AnalyzeResult {
   review_needed: number;
   irrelevant: number;
   matches: number;
+  cross_check?: string; // AI 교차검증 결과 한 줄 (12-12, 못 쓰면 그 이유)
 }
 
 export interface MatchRow extends CustomerMatch {

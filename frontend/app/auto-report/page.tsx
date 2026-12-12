@@ -194,7 +194,17 @@ export default function AutoReportPage() {
         </div>
         <div style={{ color: color.muted, fontSize: 13, marginTop: 8 }}>{TEXT.flow}</div>
         {runId !== null && <div style={{ color: color.muted, fontSize: 12, marginTop: 2 }}>{TEXT.gmailNote}</div>}
-        {fresh?.stale && !running && (
+        {/* 자료 선별에 정할 것이 남았으면(blocked) 다시 만들어도 같은 곳에서 멈춘다 (12/12):
+            버튼은 숨기고, 아래 '확인 필요' 상자가 있으면 그것 하나만 보여 준다 */}
+        {fresh?.stale && fresh.blocked && !running && job?.state !== "needs_review" && (
+          <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: "#fff4e5", fontSize: 14 }}>
+            <b style={{ color: color.warning }}>⚠ {fresh.message}</b>
+            <div style={{ marginTop: 4 }}>
+              {TEXT.reviewGo} <a href="/collect/">{TEXT.reviewLink}</a>
+            </div>
+          </div>
+        )}
+        {fresh?.stale && !fresh.blocked && !running && (
           <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: "#fff4e5", fontSize: 14 }}>
             <b style={{ color: color.warning }}>⚠ {fresh.message}</b>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, flexWrap: "wrap" }}>

@@ -207,7 +207,7 @@ def run_steps(job: Job, token: str | None, now: datetime, mail_only: bool = Fals
     # 순서상 불러오기를 늦춘다: b1·b2 모듈이 core를 불러와서 서로 불러오는 고리를 피한다
     from app.b1_select.collect import auto as b1_auto
     from app.b2_mail.draft import service as draft_service
-    from app.b2_mail.input import B1Unavailable, load_selection
+    from app.b2_mail.input import B1Unavailable, load_law_customers, load_selection
     from app.b2_mail.report import section2_law
     from app.b2_mail.report import service as report_service
     from app.b2_mail.tips.writer import ai_draft, has_placeholder
@@ -262,6 +262,14 @@ def run_steps(job: Job, token: str | None, now: datetime, mail_only: bool = Fals
     _set(job, "reannounce", "running")
     saved = repo.get_report(run_id) or {}
     new = section2_law.order_new(ws.law_changes)
+    # 12/12 팀원 요청: 관련 고객사가 0곳인 새 법령은 담당자용 요약에만 가고 고객사 메일엔 안 간다
+    # → 그런 법령만 있으면 고객사 메일 법령 칸이 비므로 재안내를 건너뛰지 않는다.
+    try:
+        who = load_law_customers(run_id, token)
+    except B1Unavailable:
+        who = None
+    if who is not None:
+        new = [c for c in new if who.get(c.id)]
     if new:
         _set(job, "reannounce", "skipped", f"이번 주 새 개정 {len(new)}건이 있어 재안내 안 함")
     elif saved.get("reannounce") and saved.get("reannounce") != saved.get(reannounce_pick.TEXT):

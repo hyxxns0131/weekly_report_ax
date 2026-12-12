@@ -73,12 +73,18 @@ FILES: tuple[str, ...] = (
     "b1_law_targets.json",
     "b1_law_customers.json",
     "b1_law_customers_kept.json",
+    "b1_law_customers_ai.json",
     "holidays_manual.json",
     "deadline_manual.json",
     "b2_tip_topics.json",
 )
 # 맨 위 열쇠가 주차 번호(run_id)인 파일
-RUN_KEYED = {"b1_reannounce.json", "b1_law_customers.json", "b1_law_customers_kept.json"}
+RUN_KEYED = {
+    "b1_reannounce.json",
+    "b1_law_customers.json",
+    "b1_law_customers_kept.json",
+    "b1_law_customers_ai.json",
+}
 PERIOD_PREFIX = "p:"
 
 
