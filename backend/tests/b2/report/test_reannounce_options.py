@@ -33,7 +33,7 @@ def test_form_follows_past_mail() -> None:
         "# [「식품등의 표시기준」 일부개정 (제2026-10호 · 공포·고시 2026.06.30. · "
         "시행 2026.12.31.)](https://www.law.go.kr/x)"
     )
-    assert lines[1:3] == ["1. 대상 제품: 확인 필요", "2. 조건: 확인 필요"]
+    assert lines[1:3] == ["1. 대상 제품: 확인 필요", "2. 조건 및 방법: 확인 필요"]
     assert lines[3] == "==# 요약 : 최종 제품에 유전자변형 DNA가 남아 있지 않아도 표시해야 한다.=="
     assert len(lines) == 4 and "출처:" not in opt.text
     assert not opt.ai_used
@@ -249,7 +249,7 @@ def test_target_and_conditions_from_b1() -> None:
     ).text.splitlines()
     assert text[1] == "1. 대상 제품: 위스키, 브랜디"
     assert text[2:5] == [
-        "2. 조건:",
+        "2. 조건 및 방법:",
         "  - 신청서를 새 서식으로 낼 것.",
         "  - 수수료는 민원 방식에 따라 다름.",
     ]
@@ -262,4 +262,4 @@ def test_single_condition_stays_on_one_line() -> None:
         {"law_id": "law:2", "law_name": "가상 고시", "conditions": "표시를 고칠 것."}
     ).text
     assert "1. 대상 제품: 확인 필요" in text
-    assert "2. 조건: 표시를 고칠 것." in text
+    assert "2. 조건 및 방법: 표시를 고칠 것." in text

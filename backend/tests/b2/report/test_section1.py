@@ -45,8 +45,9 @@ def test_staff_body_has_related_only_and_same_maker_first() -> None:
     assert "| 출처 |" not in body
     assert "부적합일자 |" not in body  # 과거 메일처럼 칸 없음 (섹션 제목에 기간)
     assert (
-        "| 영국 | [가상 증류소 X](https://example.com/sample/unfit/1) | [위스키] 샘플 위스키 12년"
-        " | 메탄올 기준 초과 (가상 값) | A사 【같은 제조사】 |"
+        "| **영국** | [가상 증류소 X](https://example.com/sample/unfit/1)"
+        " | [위스키] 샘플 위스키 12년"
+        " | 메탄올 기준 초과 (가상 값) | **A사 【같은 제조사】** |"
     ) in body
     assert "수입 이력:" not in body and "키워드)" not in body  # 관련 화주는 이름만, 근거 문장 없음
     assert "통관단계 검사지시" not in body  # 검사지시는 별도 섹션
@@ -160,7 +161,7 @@ def test_final_values_override_ai() -> None:
     rice.selection.final_label = Label.relevant  # 담당자가 검토 필요 → 관련으로 확정
     rice.matches[0].final_matched = True  # b1 고객사 판단 화면에서 B사 [유지]
     body, check = _both(items, names)
-    assert "[과자] 샘플 쌀과자 | 산가 기준 초과 (가상 값) | B사 |" in body
+    assert "[과자] 샘플 쌀과자 | 산가 기준 초과 (가상 값) | **B사** |" in body
     assert "샘플 위스키" in check and "■ 고객사와 맞지 않은 부적합 (1건)" in check
     assert "■ 검토 필요" not in check
 
@@ -193,7 +194,7 @@ def test_confirmed_and_pending_on_same_item() -> None:
     wine.matches.append(extra)
     body, check = _both(items, names)
     wine_line = next(ln for ln in body.splitlines() if "샘플 레드와인" in ln)
-    assert "| A사 |" in wine_line and "B사" not in wine_line
+    assert "| **A사** |" in wine_line and "B사" not in wine_line
     assert "샘플 레드와인 / 확인 전 후보: B사 (가상 후보)" in check
 
 

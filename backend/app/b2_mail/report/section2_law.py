@@ -468,8 +468,9 @@ def _bullets(text: str) -> list[str]:
 
 
 def _target_lines(form: list[str], raw: dict[str, Any]) -> list[str]:
-    """1. 대상 제품 / 2. 조건 줄 (12/10 KHW). b1이 준 값(담당자 수정본 → AI 초안)을 쓰고,
-    없으면 "확인 필요". 조건이 여러 개면 "2. 조건:" 아래에 "- " 줄로 나눈다."""
+    """1. 대상 제품 / 2. 조건 및 방법 줄 (12/10 KHW, 이름은 12/12 정답지 메일처럼).
+    b1이 준 값(담당자 수정본 → AI 초안)을 쓰고, 없으면 "확인 필요".
+    조건이 여러 개면 "2. 조건 및 방법:" 아래에 "- " 줄로 나눈다."""
     products_label, conditions_label = form[0], form[1]
     products = _s(raw, "target_products") or MISSING
     out = [f"{products_label}: {products}"]
@@ -488,7 +489,7 @@ def reannounce_option(raw: dict[str, Any]) -> ReannounceOption:
 
     # [「법령명」 구분 (번호 · 공포·고시 날짜 · 시행 날짜)](링크)  ← 제목에 원문 링크 (12/8)
     1. 대상 제품: 위스키      ← b1 target_products (담당자 수정본 → AI 초안), 없으면 확인 필요
-    2. 조건: …               ← b1 conditions, 여러 개면 "  - " 줄로 (12/10)
+    2. 조건 및 방법: …       ← b1 conditions, 여러 개면 "  - " 줄로 (12/10)
     # 요약 : 확인한 요지 (없으면 AI 발췌)
 
     첫 안내 문장("이번주는 … 재안내드립니다.")은 render()가 붙이므로 여기서 쓰지 않는다.
