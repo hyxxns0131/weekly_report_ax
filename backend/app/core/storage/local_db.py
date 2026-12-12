@@ -163,6 +163,9 @@ def close_run(run_id: int, closed_by: str) -> None:
         )
 
 
+FRIDAY_RULE_FROM = date(2026, 12, 11)  # 금요일 마감 규칙(12/7 결정)이 처음 적용된 주의 금요일
+
+
 def refresh_open_periods() -> list[int]:
     """공휴일이 바뀌면 마감 전 주의 수집 기간을 다시 계산한다 (12/10 KHW).
 
@@ -170,7 +173,8 @@ def refresh_open_periods() -> list[int]:
     마감 칸 읽기(deadline). 그래서 달력을 늦게 받았거나 임시공휴일이 새로 생겨도 맞춰진다.
 
     예: 금요일을 공휴일로 넣으면 그 주 수집 끝이 금 → 목, 다음 주 수집 시작이 토 → 금으로 바뀐다.
-    마감한 주는 보낸 기록이라 그대로 둔다. 12/7 이전 옛 실행(일요일 끝)도 건드리지 않는다.
+    마감한 주는 보낸 기록이라 그대로 둔다. 옛 실행(일요일 끝)은 금요일 마감 규칙이 생긴 주
+    (FRIDAY_RULE_FROM) 전이면 건드리지 않고, 그 주부터는 새 규칙으로 맞춘다(12/12 KHW).
     바뀐 실행 id를 돌려준다.
     """
     changed: list[int] = []
@@ -181,7 +185,11 @@ def refresh_open_periods() -> list[int]:
         ).fetchall()
         for row in rows:
             end = date.fromisoformat(row["period_end"][:10])
-            if end.weekday() > 4:  # 옛 실행(월~일 저장)
+            # 옛 실행(월~일 저장)은 그대로 둔다. 다만 금요일 마감 규칙(12/7)이 생긴 주부터는
+            # 마감 전이면 새 규칙으로 맞춘다: PC마다 같은 주가 12/5~11·12/7~13으로 달리 보이던 것
+            # (팀 공유는 기간을 PC마다 계산한다, 12/12 KHW).
+            # 시연용 11월 주차(월~일)는 건드리지 않는다.
+            if end.weekday() > 4 and friday_of(end) < FRIDAY_RULE_FROM:
                 continue
             period = report_period(friday_of(end))
             new = (period.period_start.isoformat(), period.period_end.isoformat())
