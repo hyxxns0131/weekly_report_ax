@@ -133,6 +133,28 @@ def test_missing_scopes_notice_and_keep_refresh(
     assert json.loads(g.read_text(encoding="utf-8"))["refresh_token"] == "old"
 
 
+def test_full_drive_without_readonly_box_has_no_notice(
+    client: TestClient, g: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """drive 전체가 있으면 drive.readonly 칸을 꺼도 모자라지 않다 (12/12)."""
+    scopes = ["openid", gmail_client.DRIVE, gmail_client.GMAIL_COMPOSE]
+    _fake_exchange(monkeypatch, ALLOWED, scopes)
+    q = _callback(client, _start(client), code="google-code")
+    body = client.post("/api/core/auth/google/finish", json={"code": q["google_code"][0]}).json()
+    assert body["notice"] is None
+
+
+def test_unchecking_full_drive_gives_notice(
+    client: TestClient, g: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """drive 전체 칸만 끄면(읽기·Gmail은 켬) 다른 PC 파일 저장이 안 되니 안내한다."""
+    scopes = ["openid", gmail_client.DRIVE_READ, gmail_client.GMAIL_COMPOSE]
+    _fake_exchange(monkeypatch, ALLOWED, scopes)
+    q = _callback(client, _start(client), code="google-code")
+    body = client.post("/api/core/auth/google/finish", json={"code": q["google_code"][0]}).json()
+    assert "일부 권한" in body["notice"]
+
+
 def test_return_to_must_be_our_screen(client: TestClient, g: Path) -> None:
     res = client.get("/api/core/auth/google/start", params={"return_to": "https://evil.example/"})
     assert res.status_code == 400

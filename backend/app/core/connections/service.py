@@ -225,12 +225,66 @@ def _check_drive() -> str:
     try:
         svc = build("drive", "v3", credentials=creds, cache_discovery=False)
         svc.files().list(pageSize=1, fields="files(id)").execute()
+        not_editable = _folders_not_editable(svc)
     except HttpError as e:
         status = getattr(e.resp, "status", "?")
         raise CheckFailed(f"드라이브 오류 (HTTP {status})") from e
     except Exception as e:  # 네트워크 등
         raise CheckFailed(f"드라이브에 접속하지 못했습니다: {type(e).__name__}") from e
-    return f"드라이브 읽기 성공{_account_note()}"
+    _check_drive_save_scope()
+    if not_editable:
+        names = ", ".join(not_editable)
+        raise CheckFailed(
+            f"드라이브 읽기는 되지만 {names}에 저장할 수 없습니다. 폴더 주인에게 지금 구글 계정을 "
+            "그 폴더의 '편집자'로 공유해 달라고 해 주세요(폴더 ID가 맞는지도 확인)."
+        )
+    return f"드라이브 읽기·저장 권한 확인{_account_note()}"
+
+
+# 저장하는 폴더 (.env 이름 → 화면에 보일 이름). 고객사 등록 파일(B1-15)·보고서 보관(B2-08)
+DRIVE_SAVE_FOLDERS = {
+    "DRIVE_CUSTOMERS_FOLDER_ID": "고객사 폴더",
+    "DRIVE_REPORTS_FOLDER_ID": "보고서 보관 폴더",
+}
+
+
+def _check_drive_save_scope() -> None:
+    """드라이브 저장 권한이 drive 전체인지 (12/12~). 다시 로그인 전 옛 토큰(drive.file)은
+    다른 PC가 만든 파일(고객사 등록 파일 등)을 고치지 못해 403이 난다."""
+    from app.core.gmail_client import DRIVE, RELOGIN_FOR_DRIVE, has_scopes, token_scopes
+
+    granted = token_scopes()
+    if granted is not None and not has_scopes(granted, [DRIVE]):
+        raise CheckFailed(f"드라이브 읽기는 되지만 저장 권한이 모자랍니다. {RELOGIN_FOR_DRIVE}")
+
+
+def _folders_not_editable(svc: Any) -> list[str]:
+    """.env에 적힌 저장 폴더 중 지금 계정이 파일을 넣을 수 없는 폴더 이름. 읽기만 한다.
+
+    폴더를 못 찾으면(ID 틀림·공유 안 됨) 그것도 저장 불가로 본다.
+    """
+    from googleapiclient.errors import HttpError
+
+    get_settings()  # .env를 읽어 os.environ에 올린다 (core/config.py)
+    out: list[str] = []
+    for env, label in DRIVE_SAVE_FOLDERS.items():
+        fid = os.environ.get(env, "").split("#")[0].strip()
+        if not fid:
+            continue
+        try:
+            meta = (
+                svc.files()
+                .get(fileId=fid, fields="capabilities(canAddChildren)", supportsAllDrives=True)
+                .execute()
+            )
+        except HttpError as e:
+            if getattr(e.resp, "status", None) in (403, 404):
+                out.append(label)
+                continue
+            raise
+        if not (meta.get("capabilities") or {}).get("canAddChildren"):
+            out.append(label)
+    return out
 
 
 def _check_gmail() -> str:

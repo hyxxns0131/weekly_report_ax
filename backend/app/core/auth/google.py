@@ -52,7 +52,8 @@ ERRORS: dict[str, str] = {
 }
 MISSING_NOTICE = (
     "구글 동의 화면에서 일부 권한을 끄셨어요. "
-    "드라이브 저장이나 Gmail 임시보관함 저장이 안 될 수 있어요. "
+    "드라이브 저장(다른 PC가 만든 고객사 등록 파일 포함)이나 Gmail 임시보관함 저장이 "
+    "안 될 수 있어요. "
     "로그아웃한 뒤 다시 로그인해 모든 칸에 동의해 주세요."
 )
 
@@ -190,8 +191,9 @@ def callback(state: str, code: str | None, error: str | None) -> str:
             raise GoogleLoginError("not_allowed")
         info["account"] = email  # 연결 설정 화면에 "○○ 계정"으로 보인다
         _save_token(info)
-        need = set(gmail_client.SCOPES)
-        notice = None if need.issubset(set(info.get("scopes") or [])) else MISSING_NOTICE
+        # drive 전체가 있으면 drive.readonly 칸을 꺼도 읽기가 된다 (gmail_client.IMPLIES)
+        ok = gmail_client.has_scopes(info.get("scopes") or [], gmail_client.SCOPES)
+        notice = None if ok else MISSING_NOTICE
         token, expires_at = service.issue_token(email)
         one_time = secrets.token_urlsafe(16)
         _codes[one_time] = _Done(token, email, expires_at, notice, time.time())
