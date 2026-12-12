@@ -1,6 +1,6 @@
 // 공통 API (KHS): 상태 확인, 로그인(C-08), 주간 실행·현황(C-06)
 import { apiFetch, clearToken, setToken } from "./client";
-import type { AiProvider, AiStatus, AutoGmailOut, AutoJob, AutoStatus, AiTest, CloseCheck, ConnId, Freshness, ReannounceView, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus } from "../types/core";
+import type { AiProvider, AiStatus, AutoGmailOut, AutoJob, AutoStatus, AiTest, CloseCheck, ConnId, Freshness, ReannounceView, ConnStatus, Deadline, Health, Holiday, LoginOptions, LoginResponse, Me, NoticeAction, NoticeList, Run, RunStatus, SyncStatus } from "../types/core";
 
 export const getHealth = () => apiFetch<Health>("/core/health");
 
@@ -99,3 +99,7 @@ export const getAutoReannounce = (runId: number) =>
   apiFetch<ReannounceView>(`/core/auto-report/${runId}/reannounce`);
 export const redoAutoReannounce = (runId: number) =>
   apiFetch<ReannounceView>(`/core/auto-report/${runId}/reannounce/redo`, { method: "POST" });
+
+// PC끼리 작업 공유 (core/sync, 12/12 HS): 상태 보기, 지금 맞추기
+export const getSync = () => apiFetch<SyncStatus>("/core/sync");
+export const syncNow = () => apiFetch<SyncStatus>("/core/sync", { method: "POST" });

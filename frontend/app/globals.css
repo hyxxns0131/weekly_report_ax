@@ -320,3 +320,9 @@ a.button-link:hover { background: var(--primary-dark); }
 }
 /* 12/11 HS: 편지 칸 마감일 줄에서 [마감일·공휴일 바꾸기]가 둘째 줄로 내려가도 왼쪽 글자와 줄이 맞게 (왼쪽 여백 없이, 간격은 flex gap) */
 .airmail .letter-dline > div > div:first-child > button { margin-left: -4px !important; }
+
+/* 팀 공유 표시 (core/sync, 12/12 HS) */
+.app-top .sync-pill { font-size: 13px; color: var(--success, #1a7f4b); background: #e8f6ee; padding: 4px 10px; border-radius: 999px; white-space: nowrap; border: 0; }
+.app-top .sync-pill.error { color: #a15c00; background: #fff4e0; }
+.app-top button.sync-pill.changed { color: #fff; background: var(--primary); cursor: pointer; font-weight: 700; }
+.home-band .app-top .sync-pill:not(.changed) { color: #fff; background: rgba(255, 255, 255, 0.16); }

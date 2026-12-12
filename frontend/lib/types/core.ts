@@ -441,3 +441,14 @@ export interface ReannounceView {
   has_new_law: boolean;
   staff_text: boolean; // 보고서·메일 탭에서 담당자가 쓴 재안내 글을 쓰는 중
 }
+
+// PC끼리 작업 공유 (core/sync, 12/12 HS)
+export interface SyncStatus {
+  enabled: boolean;
+  message: string;
+  last_ok_at: string | null;
+  last_error: string | null;
+  pushed: number;
+  pulled: number;
+  version: number;
+}

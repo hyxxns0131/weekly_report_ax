@@ -24,6 +24,8 @@ from app.core.config import get_settings
 from app.core.connections.router import router as connections_router
 from app.core.runs.router import router as runs_router
 from app.core.storage.local_db import init_db
+from app.core.sync import engine as team_sync
+from app.core.sync.router import router as sync_router
 
 settings = get_settings()
 
@@ -34,11 +36,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # b1 자동 수집·분석 일꾼 (LSH #154): 수집일 오전 9시에 하루 한 번.
     # 테스트 중이거나 .env의 B1_AUTO_COLLECT=off면 띄우지 않는다(None). 서버가 꺼질 때 멈춘다.
     stop = b1_auto.start()
+    # PC끼리 작업 공유 (core/sync, 12/12 HS): 10초마다 Supabase team_sync와 맞춘다.
+    # 테스트 중이거나 .env의 TEAM_SYNC=off거나 Supabase 키가 없으면 띄우지 않는다(None).
+    sync_stop = team_sync.start()
     try:
         yield
     finally:
-        if stop is not None:
-            stop.set()
+        for ev in (stop, sync_stop):
+            if ev is not None:
+                ev.set()
 
 
 app = FastAPI(title="수입식품 주간 검역 보고서", version="0.1.0", lifespan=lifespan)
@@ -73,6 +79,7 @@ core_router.include_router(runs_router, dependencies=[Depends(require_login)])
 core_router.include_router(ai_router, dependencies=[Depends(require_login)])
 core_router.include_router(connections_router, dependencies=[Depends(require_login)])
 core_router.include_router(auto_report_router, dependencies=[Depends(require_login)])
+core_router.include_router(sync_router, dependencies=[Depends(require_login)])
 
 app.include_router(core_router, prefix="/api/core")
 app.include_router(b1_router, prefix="/api/b1", dependencies=[Depends(require_login)])
