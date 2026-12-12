@@ -211,14 +211,8 @@ def _from_supabase(errors: list[str]) -> list[LawChange]:
 
 
 def _known_last_week(run_id: int, start: date) -> set[str]:
-    """지난주(마감일 = 이번 수집 시작 전날) 회차에 이미 저장된 법령 id."""
-    deadline = new_in_force.last_deadline(start).isoformat()
-    return {
-        c.id
-        for r in local_db.list_runs()
-        if r.id != run_id and r.period_end[:10] == deadline
-        for c in repo.list_law(r.id)
-    }
+    """지난주(마감일 = 이번 수집 시작 전날) 회차에 이미 저장된 법령 id (notices와 같은 기준)."""
+    return notices.known_last_week(run_id, start)
 
 
 def only_after_deadline(
