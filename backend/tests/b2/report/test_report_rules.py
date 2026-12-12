@@ -114,7 +114,7 @@ def test_customer_added_by_staff_goes_to_body_and_mail(build: Build) -> None:
         )
     )
     out = build(ws)
-    assert "| A사, B사 |" in out.text  # 관련 화주 칸: 이름만
+    assert "| **A사** // **B사** |" in out.text  # 관련 화주 칸: 이름만, 한 줄씩 굵게
     assert "담당자 추가" not in out.text  # 판단 근거 문장은 메일 글에 넣지 않는다
     assert "샘플 레드와인" in customer.body(out, "C002")
 

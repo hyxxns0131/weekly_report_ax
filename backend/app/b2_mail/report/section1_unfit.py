@@ -155,6 +155,17 @@ def _customers(item: SelectedItem, names: dict[str, str]) -> str:
     )
 
 
+def _customers_cell(item: SelectedItem, names: dict[str, str]) -> str:
+    """표의 관련 화주 칸: 화주마다 한 줄씩 굵게 (12/11 담당자 메일 = 정답지, 12/12 KHW).
+
+    " // "는 칸 안 줄바꿈(send/mail_html.CELL_BR). 확정된 화주가 없으면 "없음".
+    """
+    text = _customers(item, names)
+    if text == "없음":
+        return text
+    return " // ".join(f"**{_cell(n)}**" for n in text.split(", "))
+
+
 def _cell(x: object) -> str:
     """표 칸 하나: 줄바꿈·'|'를 지워 표가 깨지지 않게 한다. 빈 칸은 "확인 필요"."""
     return " ".join(_v(x).replace("|", "/").split())
@@ -214,14 +225,16 @@ def _unfit_table(
     rows = [f"   | {' | '.join(head)} |", f"   |{'---|' * len(head)}"]
     for i in items:
         e = i.extracted
+        country = _cell(e.origin_country if e else None)
         cells = [
-            _cell(e.origin_country if e else None),
+            # 제조국가는 굵게 (12/11 담당자 메일 = 정답지, 12/12 KHW)
+            f"**{country}**" if country != MISSING else country,
             linked(_cell(e.maker if e else None), i.raw.url) + _own_mark(i, customer_id),
             _cell(_product(i)),
             _cell(e.violation if e else None),
         ]
         if show_customers:
-            cells.append(_cell(_customers(i, names)))
+            cells.append(_customers_cell(i, names))
         rows.append(f"   | {' | '.join(cells)} |")
     return rows
 
