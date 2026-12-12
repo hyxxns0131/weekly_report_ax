@@ -82,7 +82,30 @@ def _fits_rule(run_id: int) -> Callable[[LawChange], bool]:
     if run is None:
         return lambda c: True
     start, end = date.fromisoformat(run.period_start[:10]), date.fromisoformat(run.period_end[:10])
-    return lambda c: new_in_force.is_new(c, start, end)
+    # 지난 마감일 법령 중 지난주에 이미 받은 것은 이번 주가 아니다
+    # (받을 때 규칙 only_after_deadline과 같게, 12-12 KHW).
+    # 예전에 저장된 줄이 남아 화면엔 없는데 '법령 1건 고객사 확인 전'으로 막던 것.
+    deadline = new_in_force.last_deadline(start)
+    known = known_last_week(run_id, start)
+
+    def fits(c: LawChange) -> bool:
+        if (c.promulgated_at or c.effective_at) == deadline and c.id in known:
+            return False
+        return new_in_force.is_new(c, start, end)
+
+    return fits
+
+
+def known_last_week(run_id: int, start: date) -> set[str]:
+    """지난주(마감일 = 이번 수집 시작 전날이 든 주) 회차에 이미 저장된 법령 id.
+
+    같은 주는 금요일로 찾는다(run_for_week): 지난주가 예전 규칙(월~일)으로 저장돼 끝날이
+    마감일과 달라도 찾는다 (12-12 KHW).
+    """
+    last = local_db.run_for_week(new_in_force.last_deadline(start))
+    if last is None or last.id == run_id:
+        return set()
+    return {c.id for c in repo.list_law(last.id)}
 
 
 def live_laws(run_id: int) -> list[LawChange]:
