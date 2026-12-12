@@ -7,6 +7,7 @@ import type { SyncStatus } from "../../lib/types/core";
 
 const TEXT = {
   on: "팀 공유",
+  off: "이 PC만 (공유 꺼짐)",
   error: "공유 확인 필요",
   changed: "다른 PC에서 바뀐 내용이 있어요",
   reload: "새로 고침",
@@ -38,7 +39,14 @@ export function SyncPill() {
     };
   }, []);
 
-  if (!st || !st.enabled) return null;
+  if (!st) return null;
+  if (!st.enabled) {
+    return (
+      <span className="sync-pill off" title={st.message}>
+        {TEXT.off}
+      </span>
+    );
+  }
   if (changed) {
     return (
       <button type="button" className="sync-pill changed" onClick={() => window.location.reload()}>
