@@ -213,3 +213,70 @@ def test_off_without_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         assert engine.status().enabled is False
     finally:
         get_settings.cache_clear()
+
+
+def test_pull_even_without_customer_list(
+    fake: FakeRemote, pcs: tuple[Pc, Pc], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """고객사 목록을 못 읽는 PC도 받기는 한다. 올리기만 쉰다."""
+    a, b = pcs
+    with a.use():
+        run = local_db.create_run("2026-12-07", created_by="a")
+        repo.save_raw(_item(run.id))
+    _sync(a)
+
+    def broken() -> dict[str, str]:
+        raise RuntimeError("드라이브 로그인 필요")
+
+    monkeypatch.setattr(engine, "names_loader", broken)
+    st = _sync(b)
+    assert st.pulled > 0 and st.pushed == 0 and st.last_error
+    with b.use():
+        b_run = local_db.latest_run()
+        assert b_run is not None
+        assert [x.id for x in repo.list_raw(b_run.id)] == ["manual:1"]
+
+
+def _old_style_run(start: str, end: str) -> int:
+    """12/7 이전 방식(월~일)처럼 기간을 직접 넣은 실행."""
+    with local_db.connect() as c:
+        cur = c.execute(
+            "INSERT INTO weekly_run (reference_date, period_start, period_end, week_label,"
+            " created_by, created_at) VALUES (?,?,?,?,?,?)",
+            (start, start, end, "2026년 12월 2주차", "x", "2026-12-07T09:00:00+09:00"),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def test_same_week_with_different_start_is_one_week(fake: FakeRemote, pcs: tuple[Pc, Pc]) -> None:
+    """A는 12/7~12/13(옛 방식), B는 12/5~12/11로 만든 같은 주 → 공유하면 한 주로 본다."""
+    a, b = pcs
+    with a.use():
+        a_run = _old_style_run("2026-12-07", "2026-12-13")
+        repo.save_raw(_item(a_run))
+    with b.use():
+        b_run = local_db.create_run("2026-12-09", created_by="b")
+        assert b_run.period_start != "2026-12-07"
+    _sync(a)
+    _sync(b)
+    with b.use():
+        assert len(local_db.list_runs()) == 1
+        shown = local_db.list_runs()[0]
+        assert [x.id for x in repo.list_raw(shown.id)] == ["manual:1"]
+
+
+def test_split_week_is_merged_into_shown_run(fake: FakeRemote, pcs: tuple[Pc, Pc]) -> None:
+    """이미 같은 주가 둘로 갈라진 PC: 자료가 드롭다운에 보이는 실행으로 옮겨진다."""
+    a, _ = pcs
+    with a.use():
+        old = _old_style_run("2026-12-07", "2026-12-13")
+        repo.save_raw(_item(old))
+        (a.root / "b1_reannounce.json").write_text(json.dumps({str(old): ["law:1"]}), "utf-8")
+        shown = local_db.create_run("2026-12-09", created_by="a")
+        assert repo.list_raw(shown.id) == []
+    _sync(a)
+    with a.use():
+        assert local_db.list_runs()[0].id == shown.id
+        assert [x.id for x in repo.list_raw(shown.id)] == ["manual:1"]
+        data = json.loads((a.root / "b1_reannounce.json").read_text("utf-8"))
+        assert data[str(shown.id)] == ["law:1"]

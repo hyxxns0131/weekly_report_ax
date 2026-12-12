@@ -40,6 +40,7 @@ from app.core.sync.tables import (
     apply_upsert,
     keys_of,
     local_rows,
+    merge_duplicate_weeks,
     read_file,
     write_file,
 )
@@ -51,6 +52,8 @@ INTERVAL_SEC = 10.0
 OVERLAP_SEC = 60  # 늦게 들어간 줄을 놓치지 않게 지난 시각보다 조금 앞부터 다시 받는다
 NAMES_TTL_SEC = 300.0
 GONE = "×"
+FORMAT = "2"  # 12/12: 주차 열쇠를 시작일 → 그 주 금요일로 바꿈. 바뀌면 맞춘 기록을 새로 시작한다
+RETRY_SEC = 600  # 주차가 아직 없어 못 넣은 줄은 10분 안의 것만 다시 받는다
 FILE_TBL = "file"
 
 NameMap = Mapping[str, str | Sequence[str]]
@@ -255,7 +258,12 @@ def _pull(c: sqlite3.Connection, names: NameMap) -> int:
             _set_state(c, key[0], key[1], _hash(snap[key]) if key in snap else GONE)
         _after_files_changed({str(r["gkey"]) for r in done if r["tbl"] == FILE_TBL})
     # 못 넣은 줄(주차가 아직 없음 등)은 다음 회차에 다시 받는다
-    _set_meta(c, "cursor", min(failed_at) if failed_at else newest)
+    recent = [
+        t
+        for t in failed_at
+        if datetime.fromisoformat(newest) - datetime.fromisoformat(t) < timedelta(seconds=RETRY_SEC)
+    ]
+    _set_meta(c, "cursor", min(recent) if recent else newest)
     return changed
 
 
@@ -296,24 +304,36 @@ def _push(c: sqlite3.Connection, names: NameMap) -> int:
     return len(out)
 
 
+def _prepare(c: sqlite3.Connection) -> None:
+    """같은 주 실행을 하나로 합치고, 열쇠 방식이 바뀌었으면 맞춘 기록을 새로 시작한다."""
+    merge_duplicate_weeks(c)
+    if _meta(c, "format") != FORMAT:
+        c.execute("DELETE FROM sync_state")
+        c.execute("DELETE FROM sync_meta WHERE key = 'cursor'")
+        _set_meta(c, "format", FORMAT)
+
+
 def run_once() -> SyncStatus:
     """한 회차 받기 → 올리기. 다른 회차와 겹치지 않는다."""
     global _status
     if not enabled():
         return status()
     with _lock:
+        # 고객사 목록을 못 읽어도 받기는 한다(가명 그대로 보인다). 올리기만 쉰다(실명이 새지 않게).
+        names_error: str | None = None
         try:
             names = _names()
         except Exception as e:  # noqa: BLE001 (드라이브·설정 오류 종류가 많다)
-            _status = _status.model_copy(
-                update={"last_error": f"고객사 목록을 못 읽어 이번에는 건너뛰었어요: {e}"}
-            )
-            return status()
+            names, names_error = {}, str(e)
         try:
             with connect() as c:
-                pulled = _pull(c, names)
+                _prepare(c)
             with connect() as c:
-                pushed = _push(c, names)
+                pulled = _pull(c, names)
+            pushed = 0
+            if names_error is None:
+                with connect() as c:
+                    pushed = _push(c, names)
         except (httpx.HTTPError, sqlite3.Error, OSError, ValueError) as e:
             _status = _status.model_copy(update={"last_error": f"공유 실패: {e}"})
             log.warning("공유 실패: %s", e)
@@ -321,7 +341,12 @@ def run_once() -> SyncStatus:
         _status = _status.model_copy(
             update={
                 "last_ok_at": now_kst().isoformat(timespec="seconds"),
-                "last_error": None,
+                "last_error": (
+                    "고객사 목록(구글 드라이브)을 못 읽어 받기만 하고 올리기는 쉬고 있어요: "
+                    + names_error
+                    if names_error
+                    else None
+                ),
                 "pushed": pushed,
                 "pulled": pulled,
                 "version": _status.version + (1 if pulled else 0),
