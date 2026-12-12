@@ -155,10 +155,10 @@ def fix_body(
     return new, filled, len(drop)
 
 
-def _recheck(body: str, ws: Any, others: list[str], source: str) -> list[str]:
+def _recheck(body: str, ws: Any, others: list[str], source: str, run_id: int) -> list[str]:
     from app.b2_mail.draft import checks
 
-    found = checks.check(body, ws, others)
+    found = checks.check(body, ws, others, checks.saved_texts(run_id))
     out: list[str] = []
     for w in found:
         if w.startswith(checks.UNKNOWN_NUMBER):
@@ -194,7 +194,7 @@ def polish(run_id: int, token: str | None, source_mode: str = "api") -> PolishRe
         staff = d.kind == MailKind.staff_summary
         body, filled, removed = fix_body(d.ai_body, source, names, staff, use_ai)
         others = [n for k, n in names.items() if k != d.customer_id] if d.customer_id else []
-        warnings = _recheck(body, ws, others, source) + checks.other_warnings(d.warnings)
+        warnings = _recheck(body, ws, others, source, d.run_id) + checks.other_warnings(d.warnings)
         if body != d.ai_body or warnings != d.warnings:
             if body != d.ai_body and d.status == MailStatus.approved:
                 repo.revoke_approval(d.id)  # 본문이 바뀌면 승인을 푼다 (RULES.md 8-5)
