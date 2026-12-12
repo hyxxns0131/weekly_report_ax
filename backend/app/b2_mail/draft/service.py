@@ -74,7 +74,7 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
         )
         extra = customer.warnings(out, cid, cfg)
         drafts.append(_save(cdraft, extra, _checker(ws, others), prev, cfg))
-    drafts += _mark_dropped(run_id, set(customer.recipients(out)), cfg)
+    _remove_dropped(run_id, set(customer.recipients(out)))
     return drafts
 
 
@@ -171,21 +171,13 @@ def save_edit(
     return got
 
 
-def _mark_dropped(run_id: int, recipients: set[str], cfg: dict[str, Any]) -> list[MailDraft]:
-    """예전 고객사 초안 중 이번에 대상에서 빠진 것: 지우지 않고 [대상 제외] 경고 + 승인 풀기.
+def _remove_dropped(run_id: int, recipients: set[str]) -> None:
+    """예전 고객사 초안 중 이번에 대상에서 빠진 것은 지운다 (12/12 KHW).
 
-    발송한 초안은 기록이라 그대로 둔다. 화면에서 보이도록 결과 목록에도 넣는다.
+    예전에는 [대상 제외] 표시만 붙여 남겼는데, 옛 본문(빠진 부적합·재안내)이 그대로 보여 헷갈렸다.
+    보낸 초안은 기록이라 그대로 둔다. 다시 대상이 되면 초안을 새로 만든다.
     """
-    marked: list[MailDraft] = []
-    note = customer.dropped_warning(cfg)
     for d in repo.list_drafts(run_id):
         if d.kind != MailKind.customer or d.customer_id in recipients or d.status == "sent":
             continue
-        if not customer.is_dropped(d):
-            repo.update_draft(d.id, warnings=[note, *d.warnings])
-        if d.status == "approved":
-            repo.revoke_approval(d.id)
-        got = repo.get_draft(d.id)
-        if got:
-            marked.append(got)
-    return marked
+        repo.delete_draft(d.id)

@@ -179,49 +179,36 @@ def _lower_c(data: dict[str, Any]) -> None:
                 m["confidence"] = "medium"
 
 
-def test_dropped_customer_draft_is_marked_and_blocked(
+def test_dropped_customer_draft_is_removed(
     client: TestClient, auth_headers: dict[str, str], use_demo: Loader
 ) -> None:
-    """C사 초안 승인 뒤 C사가 대상에서 빠지면: 초안은 남고 [대상 제외] 경고·승인 풀림·승인 불가.
+    """C사 초안 승인 뒤 C사가 대상에서 빠지면: 다시 만들 때 옛 초안을 지운다 (12/12 KHW).
 
-    다시 대상이 되면 경고가 사라지고 승인할 수 있다.
+    다시 대상이 되면 초안을 새로 만들고 승인할 수 있다.
     """
     h = auth_headers
     run_id = _run(client, h)
     use_demo(None)
     c = _by_customer(_drafts(client, h, run_id))["C003"]
+    client.patch(f"/api/b2/drafts/{c['id']}", json={"final_body": "C사 수정본"}, headers=h)
     ok = client.post(
         f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
     )
     assert ok.json()["status"] == "approved"
-    client.patch(f"/api/b2/drafts/{c['id']}", json={"final_body": "C사 수정본"}, headers=h)
-    client.post(f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h)
 
-    # C사가 확인 전 후보로 바뀐 뒤 다시 만들기
+    # C사가 확인 전 후보로 바뀐 뒤 다시 만들기 → 옛 초안은 결과·목록 어디에도 없다
     use_demo(_lower_c)
-    again = _by_customer(_drafts(client, h, run_id))
-    d = again["C003"]  # 지우지 않고 결과 목록에도 보인다
-    assert d["id"] == c["id"]
-    assert d["warnings"][0].startswith("[대상 제외] 이번 주 안내 대상에서 빠진 고객사입니다")
-    assert d["status"] == "draft"  # 승인 풀림
-    assert d["final_body"] == "C사 수정본"  # 담당자가 고친 글은 그대로
-    blocked = client.post(
-        f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
-    )
-    assert blocked.status_code == 409
-    assert "대상에서 빠진" in blocked.json()["detail"]
-    assert client.post(f"/api/b2/drafts/{c['id']}/send", headers=h).status_code == 409
+    assert "C003" not in _by_customer(_drafts(client, h, run_id))
+    listed = client.get(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
+    assert all(d["customer_id"] != "C003" for d in listed)
+    assert client.post(f"/api/b2/drafts/{c['id']}/send", headers=h).status_code == 404
 
-    # 한 번 더 만들어도 경고는 1개만
-    third = _by_customer(_drafts(client, h, run_id))["C003"]
-    assert sum(w.startswith("[대상 제외]") for w in third["warnings"]) == 1
-
-    # 다시 대상이 되면 경고가 사라지고 승인할 수 있다
+    # 다시 대상이 되면 새 초안이 생기고 승인할 수 있다
     use_demo(None)
     back = _by_customer(_drafts(client, h, run_id))["C003"]
-    assert not any(w.startswith("[대상 제외]") for w in back["warnings"])
+    assert back["final_body"] is None
     ok = client.post(
-        f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
+        f"/api/b2/drafts/{back['id']}/approve", json={"acknowledge_warnings": True}, headers=h
     )
     assert ok.status_code == 200 and ok.json()["status"] == "approved"
 

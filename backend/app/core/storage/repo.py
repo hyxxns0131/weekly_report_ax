@@ -357,6 +357,14 @@ def approve_draft(draft_id: int, user: str) -> None:
         c.execute("UPDATE mail_draft SET status = 'approved' WHERE id = ?", (draft_id,))
 
 
+def delete_draft(draft_id: int) -> None:
+    """초안과 그 승인·수정 이력을 지운다 (대상에서 빠진 고객사 초안, 12/12 KHW)."""
+    with connect() as c:
+        c.execute("DELETE FROM mail_draft_history WHERE draft_id = ?", (draft_id,))
+        c.execute("DELETE FROM mail_approval WHERE draft_id = ?", (draft_id,))
+        c.execute("DELETE FROM mail_draft WHERE id = ?", (draft_id,))
+
+
 def revoke_approval(draft_id: int) -> None:
     with connect() as c:
         c.execute(
