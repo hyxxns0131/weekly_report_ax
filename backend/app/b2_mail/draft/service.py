@@ -61,7 +61,8 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
         subject=staff.subject(out, cfg["subject_staff"]),
         ai_body=sbody,
     )
-    drafts = [_save(staff_draft, sextra, _checker(ws, []), prev, cfg)]
+    known = checks.saved_texts(run_id)
+    drafts = [_save(staff_draft, sextra, _checker(ws, [], known), prev, cfg)]
     for cid in customer.recipients(out):
         others = [n for k, n in names.items() if k != cid]
         cdraft = MailDraft(
@@ -73,13 +74,13 @@ def generate(run_id: int, token: str | None, source: str = "api") -> list[MailDr
             ai_body=customer.body(out, cid, cfg, reannounce, law_customers, reannounce_ids),
         )
         extra = customer.warnings(out, cid, cfg)
-        drafts.append(_save(cdraft, extra, _checker(ws, others), prev, cfg))
+        drafts.append(_save(cdraft, extra, _checker(ws, others, known), prev, cfg))
     _remove_dropped(run_id, set(customer.recipients(out)))
     return drafts
 
 
-def _checker(ws: WeeklySelection, others: list[str]) -> Callable[[str], list[str]]:
-    return lambda body: checks.check(body, ws, others)
+def _checker(ws: WeeklySelection, others: list[str], known: str = "") -> Callable[[str], list[str]]:
+    return lambda body: checks.check(body, ws, others, known)
 
 
 def _save(
@@ -159,7 +160,7 @@ def save_edit(
         ws = load_selection(d.run_id, token, source)
         names = load_customer_names(token, source)
         others = [n for k, n in names.items() if k != d.customer_id] if d.customer_id else []
-        found = checks.check(body, ws, others)
+        found = checks.check(body, ws, others, checks.saved_texts(d.run_id))
     except B1Unavailable:
         found = [checks.not_checked("b1 결과를 읽지 못함")]
     if d.status == MailStatus.approved:
