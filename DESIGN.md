@@ -29,7 +29,6 @@
 | 보고서 자동 생성 (12/10 추가) | `/auto-report/` | KHS | 없음. 화면 내용 준비 중. 배지 없음 |
 | 자료 선별·고객사 매칭 | `/collect/` | LSH | 없음. 12/8 한 화면으로 합침(수집·선별·고객사 판단·법령 정리를 `/collect/` 한 곳에서) |
 | 보고서·메일 (조립 → 메일 확인·승인) | `/drafts/` | KHW | ① 보고서 조립 ② 메일 확인·승인 (12/8 메일 초안·승인·복사를 한 단계로 합침. 검증은 12/3 단계에서 뺌, 개발용) |
-| 설정 (사이드바 맨 아래 작은 링크) | `/settings/` | LSH | 없음 |
 | 연결 설정 (사이드바 맨 아래, 설정 옆) | `/connections/` | KHS | 없음. 외부 연결 상태·[연결 검사]·AI 모델 선택 (7-1) |
 
 - 사이드바 맨 아래: 설정·연결 설정 링크, 로그인한 사용자 이름, 로그아웃.
@@ -63,10 +62,9 @@
 | 자료 선별·고객사 매칭 | `/collect` | LSH | 자료 올리기·수집, 관련/무관/검토 필요 검토, 고객사별 판단, 법령 개정 요약·재안내 허용 (12/8 옛 고객사 판단·법령 개정 화면을 여기로 합침) | `/api/b1/runs/{id}/upload`, `/collect`, `/analyze`, `/items`, `/matches`, `/law` |
 | 보고서·메일 | `/drafts` | KHW | 보고서·메일 초안 수정, 승인, 발송 | `/api/b2/runs/{id}/report`, `/drafts` |
 | 검증 | `/evaluate` | KHW | 과거 보고서 대비 지표 | `/api/b2/eval` |
-| 설정 | `/settings` | LSH | 출처, 고객사 키워드(가상 확인용) | `/api/b1/settings/*` |
 | 연결 설정 | `/connections` | KHS | AI·Supabase·구글 드라이브·Gmail·법제처 연결 상태와 [연결 검사], AI 모델 선택 | `/api/core/connections`, `/api/core/ai/*` |
 
-사이드바·맨 위 줄·알림 종(`layout.tsx`)은 KHS가 1-0 구조로 만들어 두고 고정한다. 페이지는 위 표 7개이고(12/8 `/customers`·`/law` 화면은 `/collect`로 합쳐 지움), 사이드바에는 3개 + 설정만 보인다.
+사이드바·맨 위 줄·알림 종(`layout.tsx`)은 KHS가 1-0 구조로 만들어 두고 고정한다. 페이지는 위 표 7개이고(12/8 `/customers`·`/law` 화면은 `/collect`로 합쳐 지움), 사이드바에는 3개 + 연결 설정만 보인다(12/12 설정 탭 지움).
 
 ### 1-1. 화면 파일 나누기 (충돌 방지)
 
@@ -77,7 +75,6 @@
 | 모든 화면 공통 (`layout.tsx`) | KHS | `components/ui/StepBar.tsx`·`steps.ts` (단계 바), `components/ui/NoticeBell.tsx`·`NoticePopup.tsx` (알림, C-06) | `lib/api/core.ts` |
 | `/` 현황 | KHS | `RunHeader.tsx`, `LaneCard.tsx`(자료 선별·고객사 매칭, 보고서·메일 진행 칸), `TodoList.tsx`(사람이 확인할 일) (C-06) | `lib/api/core.ts` |
 | `/collect` | LSH | `SourceStatus.tsx`·`UploadPanel.tsx` (B1-01~07), `ReviewBoard.tsx`·`ReviewItem.tsx`·`BoardCard.tsx` (B1-08·09), `CustomerSummary.tsx`·`CustomerCard.tsx`·`CustomerPopup.tsx`·`LawCustomers.tsx` (B1-11·13), `CustomerKeywords.tsx`·`ManualCustomers.tsx`·`CustomerAdd.tsx` (B1-15) 등 | `b1/collect.ts`, `b1/classify.ts`, `b1/extract.ts`, `b1/match.ts`, `b1/law.ts`, `b1/settings.ts` |
-| `/settings` | LSH | `SourceSettings.tsx`, `CustomerKeywords.tsx` (B1-15) | `b1/settings.ts` |
 | `/drafts` | KHW | `ReportPreview.tsx` (B2-01), `DraftList.tsx`·`DraftEditor.tsx`·`WarningList.tsx`·`HistoryPanel.tsx` (B2-02~04), `SendPanel.tsx` (B2-05·08), `TipPanel.tsx` (B2-07) | `b2/report.ts`, `b2/drafts.ts`, `b2/send.ts`, `b2/tips.ts` |
 | `/evaluate` | KHW | `EvalRunner.tsx`, `MetricTable.tsx`, `MissTabs.tsx` (B2-06) | `b2/evaluate.ts` |
 
@@ -302,30 +299,9 @@
 
 - 법제처 API 실패("사용자 정보 검증에 실패")면 "법제처 API: 등록 IP·OC 확인 필요" 오류 상태 + [다시 시도].
 
-## 7. 설정 (`/settings`, LSH)
+## 7. 설정 (12/12 지움)
 
-```
-탭: [출처] [고객사 키워드]
-[출처]
-┌──────────────────┬──────┬──────────┬────────┬──────────┬──────────────┐
-│ 출처              │ 사용  │ 방식      │ 섹션    │ 약관 확인  │ 마지막 수집     │
-│ 정보마루 부적합     │ ☑    │ 자동/수동 │ 1      │ 확인 필요  │ 11/22 ✔ 42건  │
-│ 법제처 API        │ ☑    │ 자동      │ 2      │ ✔         │ 11/22 ✔ 3건   │
-└──────────────────────────────────────────────────────────────────────┘ [저장]
-[고객사 키워드]  고객사: [C001 (A사) ▾]
-┌──────────┬──────────────────────┬──────────┬─────────┐
-│ 원산지     │ 식품유형                │ 제조사     │ HS 코드  │
-│ 영국      │ 위스키, 일반증류주        │ —         │ —       │
-└──────────────────────────────────────────────────┘ (읽기 전용, 원본은 구글 드라이브)
-```
-
-| 버튼·동작 | API | 결과 |
-|---|---|---|
-| 출처 불러오기·저장 | `GET/PUT /api/b1/settings/sources` | `config/b1/sources.json` |
-| 고객사 키워드 보기 | `GET /api/b1/settings/customers` | 가명 ID + 키워드 |
-
-- **출처:** 출처별 사용 여부, 수집 방식(자동/수동), 보고서 섹션, 이용약관 확인 여부(`allowed`), 마지막 수집 결과. 저장 → `config/b1/sources.json`.
-- **고객사 키워드:** 가명 ID, 표시명, "원산지-식품유형" 키워드 표, 제조사·HS 코드 목록. 실제 고객사는 드라이브에서 읽고 화면에서만 보여 준다. 저장소에는 `sample_*.json`만.
+- **12/12 KHW: 설정 탭(`/settings`)을 지웠다.** 출처 표의 섹션·약관 확인 칸은 어디서도 쓰지 않았고, 고객사 키워드는 `/collect`로 옮겨 갔다. 출처 켜기·끄기(`enabled`)와 방식(`mode`)은 `config/b1/sources.json`에서 직접 고친다. 서버 API(`/api/b1/settings/*`)는 `/collect`가 쓰므로 남긴다.
 
 ### 7-1. 연결 설정 (`/connections`, KHS)
 
@@ -532,7 +508,7 @@ SAMC 통관검역1팀 ○○○입니다.
 
 ## 11. 공통 화면 규칙
 
-- **사이드바는 3개 + 설정, 세부 기능은 단계 바(1-0).** 화면 안에 탭을 더 만들지 않고 단계 바 칸으로 나눈다. 단계가 하나뿐인 탭은 단계 바 없이 한 화면으로 둔다(12/8 자료 선별·고객사 매칭).
+- **사이드바는 3개 + 연결 설정, 세부 기능은 단계 바(1-0).** 화면 안에 탭을 더 만들지 않고 단계 바 칸으로 나눈다. 단계가 하나뿐인 탭은 단계 바 없이 한 화면으로 둔다(12/8 자료 선별·고객사 매칭).
 - **단계마다 주 버튼 하나(0장 6).** 주 버튼은 단계 제목 줄 오른쪽에 둔다. 값 고치기는 바로 저장한다.
 - **알림 종은 모든 화면 맨 위 줄 오른쪽에 같은 모양으로 둔다(3-2).**
 - **색만으로 구분하지 않는다.** 배지에는 항상 글자(관련·무관·검토 필요·승인됨…)와 아이콘을 함께 쓴다.

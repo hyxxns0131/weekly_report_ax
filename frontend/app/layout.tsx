@@ -43,7 +43,6 @@ const MENU: { href: string; label: string; owner: string; group: StepGroup | "ho
 ];
 
 const BOTTOM: { href: string; label: string }[] = [
-  { href: "/settings/", label: "설정" },
   { href: "/connections/", label: "연결 설정" },
 ];
 
@@ -157,7 +156,6 @@ const ICON_PATHS: Record<string, string[]> = {
   "/auto-report/": ["M6 3h9l4 4v14H6z", "M14 3v5h5", "M9 13h7", "M9 17h5"],
   "/collect/": ["M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z", "m21 21-5.2-5.2"],
   "/drafts/": ["M3 6h18v12H3z", "m3 7 9 6 9-6"],
-  "/settings/": ["M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4"],
   "/connections/": ["M9 15 15 9", "M10.5 6.5 12 5a4.2 4.2 0 0 1 6 6l-1.5 1.5", "M13.5 17.5 12 19a4.2 4.2 0 0 1-6-6l1.5-1.5"],
 };
 

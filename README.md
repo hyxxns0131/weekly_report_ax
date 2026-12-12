@@ -30,7 +30,7 @@
 
 | 번호 | 담당 | 기능 (기능 ID) | 화면 | 폴더 |
 |---|---|---|---|---|
-| 5 | LSH | 수집(B1-01~07), 관련/무관/검토 필요 분류(B1-08), 정보 추출(B1-09), 식품유형 정규화(B1-10), 관련 고객사 판단(B1-11), 법령 개정 수집·요약·공문 대조(B1-12~14), 설정(B1-15) | 자료 선별·고객사 매칭(자료 선별·고객사 판단·법령 정리), 설정 | `backend/app/b1_select/<기능>/`, `frontend/app/{collect,customers,law,settings}` |
+| 5 | LSH | 수집(B1-01~07), 관련/무관/검토 필요 분류(B1-08), 정보 추출(B1-09), 식품유형 정규화(B1-10), 관련 고객사 판단(B1-11), 법령 개정 수집·요약·공문 대조(B1-12~14), 설정(B1-15) | 자료 선별·고객사 매칭(자료 선별·고객사 판단·법령 정리), 설정 | `backend/app/b1_select/<기능>/`, `frontend/app/collect` |
 | 6 | KHW | 보고서 조립(B2-01), 메일 초안·수정 이력(B2-02~04), 승인·Gmail 초안·발송·보관(B2-05·08), 검증(B2-06), 오늘의 팁(B2-07) | 보고서·메일(보고서 조립·메일 초안·승인·발송·검증) | `backend/app/b2_mail/<기능>/`, `frontend/app/{drafts,evaluate}` |
 | 공통 | KHS (PM) | 공통 스키마·라우터·사이드바·단계 바(C-01), LLM(C-02), 고객사명 가리기(C-03), DB·저장소(C-04), 구글 인증(C-05), 이번 주 현황·알림(C-06), exe(C-07) | 이번 주 현황, 모든 화면의 사이드바·단계 바·알림 종 | `backend/app/core/`, `frontend/app/page.tsx`, `supabase/` |
 
@@ -81,7 +81,7 @@ weekly_report/
 │  ├─ templates/ (KHW)   config/b1 (LSH) · config/b2 (KHW)
 │  └─ tests/core (KHS) · tests/b1/<기능> (LSH) · tests/b2/<기능> (KHW)
 ├─ frontend/                      Next.js (정적 export)
-│  ├─ app/layout.tsx (KHS 고정: 사이드바 3개 + 설정, 알림 종) · page.tsx 현황 (KHS)
+│  ├─ app/layout.tsx (KHS 고정: 사이드바 3개 + 연결 설정, 알림 종) · page.tsx 현황 (KHS)
 │  ├─ app/collect · customers · law · settings   LSH
 │  ├─ app/drafts · evaluate                      KHW
 │  ├─ components/ui/                             KHS
