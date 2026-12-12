@@ -81,10 +81,25 @@ def judge(
     return out
 
 
+def by_ai_review(m: CustomerMatch) -> bool:
+    """보고서 자동 생성 탭의 ai_review(KHS)가 정한 짝. 근거 끝에 " (AI 판단: …)"이 붙어 있다."""
+    from app.core.auto_report.ai_review import AI_MARK
+
+    return m.final_matched is None and AI_MARK in m.reason
+
+
 def match_item(item_id: str, customers: list[Customer] | None = None) -> None:
+    """규칙으로 다시 판단. 담당자 값(final_matched)과 ai_review가 정한 값은 남긴다.
+
+    12-12 KHS 확인: 자동 탭 ai_review가 '검토 필요'를 대신 정한 값은 화면을 열 때(rejudge)·
+    다시 분석할 때 지우지 않는다. 담당자가 직접 바꾼 값(final_*)이 가장 우선이다.
+    """
     if load_error():
         return  # 고객사 목록을 못 읽으면 있던 판단을 지우지 않는다 (12-09)
+    reviewed = [m for m in repo.list_matches_for_item(item_id) if by_ai_review(m)]
     repo.delete_ai_matches(item_id)
+    for m in reviewed:
+        repo.save_match(m)
     info = repo.get_extracted(item_id)
     if info is None:
         return
