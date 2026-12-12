@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 from app.b1_select import closed
 from app.b1_select.classify.by_customer import pending, relabel
+from app.b1_select.match.cross_check import service as cross_check_service
+from app.b1_select.match.cross_check import store as cross_check_store
 from app.b1_select.match.customers import known, load_customers, names, typed_words
 from app.b1_select.match.reason import words_in
 from app.core.auth.deps import require_login
@@ -102,3 +104,19 @@ def follow_customers(item_id: str, included: bool, user: str) -> None:
     sel.reviewed_by = user
     sel.reviewed_at = local_db.now_kst()
     repo.save_selection(sel)
+
+
+@router.post("/runs/{run_id}/cross-check")
+def run_cross_check(run_id: int) -> cross_check_service.CrossCheckResult:
+    """AI 교차검증: 규칙이 확정하지 않은 고객사(△·✖)를 두 AI가 원문을 읽고 다시 본다 (12-12)."""
+    closed.stop_if_closed(run_id)
+    return cross_check_service.run(run_id)
+
+
+@router.get("/runs/{run_id}/cross-check")
+def get_cross_check(run_id: int) -> dict[str, object]:
+    """지난 교차검증 기록(두 AI 원래 답)과 지금 쓸 수 있는지."""
+    return {
+        "off_reason": cross_check_service.off_reason(),
+        "records": cross_check_store.load_log().get(str(run_id), {}),
+    }
