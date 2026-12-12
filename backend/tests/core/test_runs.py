@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 
 from app.core.storage import local_db
@@ -188,6 +190,29 @@ def test_notices_read_and_dismiss(client: TestClient, auth_headers: dict[str, st
     data = client.get(url, headers=auth_headers).json()
     assert [n["id"] for n in data["items"]] == ["law:1"]
     assert data["unread"] == 0 and data["total"] == 2
+
+
+def test_notices_only_this_week_laws(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """12/12 KHW: 예전 규칙으로 저장돼 남은 지난 법령·식약처 공지 행은 알림에 보이지 않는다."""
+    run = client.post("/api/core/runs", json={}, headers=auth_headers).json()
+    start = date.fromisoformat(run["period_start"][:10])
+    end = date.fromisoformat(run["period_end"][:10])
+    rows = [
+        ("law:old", "지난 고시", (start - timedelta(days=5)).isoformat(), None),
+        ("law:edge", "마감일 고시", (start - timedelta(days=1)).isoformat(), None),
+        ("law:in", "이번 주 고시", end.isoformat(), None),
+        ("law:nodate", "날짜 없는 고시", None, None),
+        ("notice:1", "공지 글", end.isoformat(), "식약처 공지"),
+    ]
+    with local_db.connect() as conn:
+        for lid, name, prom, kind in rows:
+            conn.execute(
+                "INSERT INTO law_change_work (id, run_id, law_name, promulgated_at, kind)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (lid, run["id"], name, prom, kind),
+            )
+    data = client.get(f"/api/core/runs/{run['id']}/notices", headers=auth_headers).json()
+    assert sorted(n["id"] for n in data["items"]) == ["law:edge", "law:in", "law:nodate"]
 
 
 def test_notices_need_login(client: TestClient) -> None:
