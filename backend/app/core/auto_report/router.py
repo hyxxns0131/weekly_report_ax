@@ -12,19 +12,31 @@ router = APIRouter(prefix="/auto-report", tags=["core: auto-report"])
 
 
 @router.get("/status", response_model=service.Status)
-def get_status() -> service.Status:
-    """이번 주 주차·마감 상태와 마지막 작업 진행 상황 (화면이 몇 초마다 읽는다)."""
-    return service.status()
+def get_status(run_id: int | None = None) -> service.Status:
+    """주차·마감 상태와 마지막 작업 진행 상황 (화면이 몇 초마다 읽는다).
+
+    run_id: 화면 맨 위 '보고 주차'에서 고른 주차 (12/12 HS). 없으면 오늘 날짜의 주차.
+    """
+    try:
+        return service.status(run_id=run_id)
+    except service.NoRun as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.post("/run", response_model=service.Job)
 def run(
     user: Annotated[str, Depends(require_login)],
     token: Annotated[str | None, Depends(current_token)],
+    run_id: int | None = None,
 ) -> service.Job:
-    """[메일 한 번에 만들기]: 뒤에서 시작하고 바로 돌려준다. 진행은 /status로 본다."""
+    """[메일 한 번에 만들기]: 뒤에서 시작하고 바로 돌려준다. 진행은 /status로 본다.
+
+    run_id: 고른 보고 주차 (12/12 HS). 그 주 수집 기간으로 수집하고 그 주 메일을 만든다.
+    """
     try:
-        return service.start(user, token)
+        return service.start(user, token, run_id=run_id)
+    except service.NoRun as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except (service.Busy, service.Closed) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -33,10 +45,13 @@ def run(
 def remake(
     user: Annotated[str, Depends(require_login)],
     token: Annotated[str | None, Depends(current_token)],
+    run_id: int | None = None,
 ) -> service.Job:
     """[메일 다시 만들기] (12/11): 수집은 건너뛰고 지금 자료로 메일까지 다시 만든다."""
     try:
-        return service.start(user, token, mail_only=True)
+        return service.start(user, token, mail_only=True, run_id=run_id)
+    except service.NoRun as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
     except (service.Busy, service.Closed) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 

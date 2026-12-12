@@ -88,11 +88,16 @@ export const testConnection = (id: ConnId) =>
   apiFetch<ConnStatus>(`/core/connections/${id}/test`, { method: "POST" });
 
 // 보고서 자동 생성 (12/10): [메일 한 번에 만들기]는 뒤에서 돌고, 진행은 상태를 몇 초마다 읽는다
-export const getAutoReport = () => apiFetch<AutoStatus>("/core/auto-report/status");
-export const runAutoReport = () => apiFetch<AutoJob>("/core/auto-report/run", { method: "POST" });
+// runId: 맨 위 '보고 주차'에서 고른 주차 (12/12 HS). 없으면 오늘 날짜의 주차
+const runQuery = (runId?: number | null) => (runId ? `?run_id=${runId}` : "");
+export const getAutoReport = (runId?: number | null) =>
+  apiFetch<AutoStatus>(`/core/auto-report/status${runQuery(runId)}`);
+export const runAutoReport = (runId?: number | null) =>
+  apiFetch<AutoJob>(`/core/auto-report/run${runQuery(runId)}`, { method: "POST" });
 export const autoReportToGmail = (runId: number) =>
   apiFetch<AutoGmailOut>(`/core/auto-report/${runId}/to-gmail`, { method: "POST" });
-export const remakeAutoMail = () => apiFetch<AutoJob>("/core/auto-report/remake", { method: "POST" });
+export const remakeAutoMail = (runId?: number | null) =>
+  apiFetch<AutoJob>(`/core/auto-report/remake${runQuery(runId)}`, { method: "POST" });
 // 메일을 만든 뒤 자료가 바뀌었는지 (2번 보고서 자동 생성·4번 보고서·메일 탭 공용, 12/11)
 export const getMailFreshness = (runId: number) => apiFetch<Freshness>(`/core/auto-report/${runId}/freshness`);
 export const getAutoReannounce = (runId: number) =>

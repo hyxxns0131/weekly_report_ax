@@ -135,10 +135,26 @@ def _save(job: Job) -> None:
     p.write_text(job.model_dump_json(indent=1), encoding="utf-8")
 
 
-def status(now: datetime | None = None) -> Status:
+class NoRun(Exception):
+    pass
+
+
+def _week_day(run: local_db.RunRow) -> date:
+    """그 주차 안의 평일 하루 (표기 끝날 = 마감일). 옛 실행(일요일 끝)도 같은 주를 가리킨다."""
+    return date.fromisoformat(run.shown_end or run.period_end)
+
+
+def status(now: datetime | None = None, run_id: int | None = None) -> Status:
+    """run_id를 주면 화면 맨 위 '보고 주차'에서 고른 주차 (12/12 HS), 안 주면 오늘 날짜의 주차."""
     now = now or local_db.now_kst()
-    period = report_period(now.date())
-    run = local_db.run_for_week(period.period_end)
+    if run_id is not None:
+        run = local_db.get_run(run_id)
+        if run is None:
+            raise NoRun("고른 보고 주차를 찾을 수 없어요. 주차를 다시 골라 주세요.")
+        period = report_period(_week_day(run))
+    else:
+        period = report_period(now.date())
+        run = local_db.run_for_week(period.period_end)
     job = load_job()
     if run is not None and job.run_id not in (None, run.id):
         job = Job()  # 지난 주차 작업은 보여 주지 않는다
@@ -160,7 +176,11 @@ def _set(job: Job, sid: str, state: StepState, message: str = "") -> None:
 
 
 def start(
-    user: str, token: str | None, now: datetime | None = None, mail_only: bool = False
+    user: str,
+    token: str | None,
+    now: datetime | None = None,
+    mail_only: bool = False,
+    run_id: int | None = None,
 ) -> Job:
     """작업을 뒤에서 시작한다. 이미 도는 중이면 Busy, 마감한 주면 Closed.
 
@@ -168,7 +188,7 @@ def start(
     AI 판단 → 재안내 → 팁 → 보고서 조립 → 메일 → 정리 → 승인을 다시 한다.
     """
     now = now or local_db.now_kst()
-    st = status(now)
+    st = status(now, run_id)
     if st.closed:
         raise Closed("마감한 주차예요. 마감을 풀어야 다시 만들 수 있어요.")
     if not _lock.acquire(blocking=False):
@@ -221,11 +241,20 @@ def run_steps(job: Job, token: str | None, now: datetime, mail_only: bool = Fals
     else:
         # ① 수집·분석 (b1 자동 수집과 같은 자물쇠: 두 번 겹쳐 돌지 않게)
         _set(job, "collect", "running")
+        # 화면에서 고른 주차가 오늘 주차가 아니면 (12/12 HS) 그 주 마감일 기준으로 수집한다.
+        # b1 매일 자동 수집 기록(오늘 했는지)은 그대로 둔다: 지난 주차 수집이 오늘 기록을 덮지 않게.
+        picked = local_db.get_run(job.run_id) if job.run_id is not None else None
+        today_run = local_db.run_for_week(report_period(now.date()).period_end)
+        past = picked is not None and (today_run is None or today_run.id != picked.id)
+        when = datetime.combine(_week_day(picked), time(12, 0), tzinfo=now.tzinfo) if past else now
         if not b1_auto._lock.acquire(blocking=False):  # noqa: SLF001 - b1 자동 수집과 같은 자물쇠
             raise RuntimeError(b1_auto.BUSY)
+        kept = b1_auto.load_state() if past else None
         try:
-            got = b1_auto.run_once(now)
+            got = b1_auto.run_once(when)
         finally:
+            if kept is not None:
+                b1_auto._save_state(kept)  # noqa: SLF001
             b1_auto._lock.release()  # noqa: SLF001
         if not got.ok or got.run_id is None:
             raise RuntimeError(got.message or "자료 수집·분석에 실패했어요")
@@ -275,7 +304,12 @@ def run_steps(job: Job, token: str | None, now: datetime, mail_only: bool = Fals
     elif saved.get("reannounce") and saved.get("reannounce") != saved.get(reannounce_pick.TEXT):
         _set(job, "reannounce", "skipped", "담당자가 메일 탭에 저장한 재안내 글을 그대로 씀")
     else:
-        msg, by_ai = make_reannounce(run_id, now.date().isoformat())
+        # 고른 주차가 지난 주면 그 주 마감일 기준으로 재안내 후보를 고른다 (12/12 HS)
+        run_row = local_db.get_run(run_id)
+        day = now.date()
+        if run_row is not None and _week_day(run_row) < report_period(now.date()).period_start:
+            day = _week_day(run_row)
+        msg, by_ai = make_reannounce(run_id, day.isoformat())
         if by_ai is None:
             _set(job, "reannounce", "skipped", msg)
         else:
