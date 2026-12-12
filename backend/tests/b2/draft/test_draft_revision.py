@@ -145,6 +145,10 @@ def test_approved_ai_body_change_revokes(
     a = next(d for d in again if d["id"] == did)
     assert a["status"] == "draft"
     assert any(w.startswith(REVOKED) for w in a["warnings"])
+    # 다시 승인하면 '승인이 풀렸습니다' 안내는 지워진다 (12/12 KHW: '승인됨'인데 남아 있던 것)
+    ok = _approve(client, h, did)
+    assert ok["status"] == "approved"
+    assert not any(w.startswith(REVOKED) for w in ok["warnings"])
 
 
 def test_history_newest_first_with_body(

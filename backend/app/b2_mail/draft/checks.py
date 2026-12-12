@@ -44,7 +44,22 @@ def corpus(ws: WeeklySelection) -> str:
     return text + "\n" + ISO_DATE.sub(r"\1.\2.\3.", text)
 
 
-def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> list[str]:
+def saved_texts(run_id: int) -> str:
+    """담당자가 보고서·메일 탭에 저장한 재안내·팁 글 (12/12 KHW).
+
+    재안내는 지난주 법령(번호·시행일 등)이라 이번 주 b1 원문에 없고, 팁은 올린 자료로 만들어
+    요약 때 따로 숫자를 검사했다. 담당자가 확인하고 저장한 글이므로 그 숫자는 원문으로 본다.
+    """
+    from app.core.storage import repo  # 화면 검사 함수들이 이 모듈을 가볍게 부르도록 늦게
+
+    saved = repo.get_report(run_id) or {}
+    return "\n".join(str(saved.get(k) or "") for k in ("reannounce", "tip"))
+
+
+def check(
+    body: str, ws: WeeklySelection, other_customer_names: list[str], extra: str = ""
+) -> list[str]:
+    """extra: 원문으로 함께 볼 글 (saved_texts, 담당자가 저장한 재안내·팁)."""
     warnings: list[str] = []
     # "출처: 확인 필요" 줄 + 링크를 걸 주소가 없던 제조사명·검사지시 제목 (12/8 미팅)
     missing = body.count("출처: 확인 필요") + body.count(LINK_MISSING)
@@ -63,7 +78,7 @@ def check(body: str, ws: WeeklySelection, other_customer_names: list[str]) -> li
     for name in other_customer_names:
         if name and name in body:
             warnings.append(f"{OTHER_CUSTOMER}: {name}")
-    src = corpus(ws)
+    src = corpus(ws) + "\n" + extra
     unknown = sorted({n for n in NUM.findall(URL.sub(" ", body)) if len(n) >= 2 and n not in src})
     if unknown:
         warnings.append(f"{UNKNOWN_NUMBER}: " + ", ".join(unknown[:5]))
