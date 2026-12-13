@@ -6,7 +6,12 @@ Vercel은 이 파일의 app을 띄운다(vercel.json services.backend). 로컬 �
 시연용 한계 (12-13 HS 결정, 실제 업무용 아님):
 - 서버 파일은 /tmp에만 쓸 수 있고 서버가 바뀌면 사라진다 → 작업 데이터(SQLite)가 유지되지 않는다.
 - 응답을 돌려준 뒤의 뒤쪽 작업(보고서 자동 생성, 매일 자동 수집)은 끝까지 돌지 않을 수 있다.
-- 구글 로그인은 데스크톱용 OAuth라 배포 주소로는 돌아오지 못한다 → 아이디·비밀번호 로그인만.
+- 구글 로그인: PC는 데스크톱용 OAuth 클라이언트(127.0.0.1로 돌아옴)를 쓴다. 배포 주소로 돌아오려면
+  구글 콘솔에서 '웹 애플리케이션' 클라이언트를 따로 만들고 승인된 리디렉션 URI에
+  https://<배포 주소>/api/core/auth/google/callback 을 넣은 뒤, 그 ID·보안 비밀을 Vercel 환경 변수
+  GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET에 넣는다. 기다리는 로그인은 서버 메모리에 있어서
+  서버가 바뀌면 "로그인 시간이 지났어요"가 뜰 수 있다(다시 누르면 된다). token.json도 /tmp라
+  드라이브·Gmail 연결은 오래 유지되지 않는다.
 """
 
 import os
@@ -43,5 +48,24 @@ from app.core.storage.local_db import init_db  # noqa: E402
 from app.main import app  # noqa: E402
 
 init_db()  # 서버리스는 lifespan이 늦거나 안 돌 수 있어 테이블을 먼저 만든다
+
+_inner = app
+
+
+async def app(scope, receive, send):  # type: ignore[no-redef]
+    """Vercel 앞단이 https를 풀고 넘겨서 서버는 http로 알고 있다. 구글 로그인 돌아올 주소가
+    http://…로 만들어져 redirect_uri_mismatch가 났다 → 앞단이 알려 준 https·주소로 바꾼다."""
+    if scope["type"] in ("http", "websocket"):
+        headers = dict(scope.get("headers") or [])
+        proto = (
+            headers.get(b"x-forwarded-proto", b"https").decode().split(",")[0].strip()
+        )
+        scope = dict(scope, scheme=proto or "https")
+        host = headers.get(b"x-forwarded-host")
+        if host:
+            headers[b"host"] = host.split(b",")[0].strip()
+            scope["headers"] = list(headers.items())
+    await _inner(scope, receive, send)
+
 
 __all__ = ["app"]
