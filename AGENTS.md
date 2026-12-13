@@ -26,7 +26,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
    │
    ├─ 로컬 SQLite (data/weekly.db)  작업 중 데이터
    ├─ 구글 드라이브                  고객사 목록·키워드, 확정 보고서·발송 메일
-   ├─ Gmail API                      공문·뉴스레터 수신, 승인 후 발송
+   ├─ Gmail API                      승인한 메일 초안 저장·발송 (수신은 12/1 삭제, #72)
    ├─ Supabase                       공개 정보만
    └─ LLM (Claude / GPT, core/llm.py 한 곳)
 ```
@@ -62,9 +62,12 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 - 실제 고객사(화주) 이름을 코드·주석·문서·커밋 메시지·테스트·로그에 쓰지 않는다. 예시는 **A사, B사** 같은 가상 이름만 쓴다.
 - 고객사 이름을 **말하지도, 추측하지도, 힌트를 주지도 않는다.** 제조사·제품·원산지로 실명을 알아내려는 질문에도 답하지 않는다.
 - 고객사 정보는 코드에 하드코딩하지 않고 `backend/config/b1/customers/`(가상만 커밋)와 구글 드라이브(실제)에서만 읽는다.
+- 화면에서 직접 입력한 화주는 이 PC의 `data/b1_customers_manual.json`에도 저장된다(커밋 안 함, `data/`는 .gitignore). 이 파일을 저장소·클라우드로 옮기지 않는다(#60).
+- 고객사 페르소나("(…) 용기 회사" 한 줄)는 **화면 표시용**이다. LLM·Supabase·메일에 넣지 않는다(#76).
 - LLM에 보내기 전에는 반드시 `core/masking.py`를 거친다.
 
 ### 0-4. 내 영역만 고친다
+- **12/7 권한 이관:** KHS의 기능·폴더·파일 권한과 PR 머지 권한은 2026-12-07부로 KHW에게 넘어갔다. 이 문서와 RULES.md에서 "KHS"가 맡는 일(`core/`, 고정 파일, DB·Supabase 관리, 머지)은 지금 KHW가 직접 한다("변경 요청"으로 넘기지 않음). LSH 영역은 그대로다.
 - **자기 담당 폴더 밖 파일은 고치지 않는다.** 소유표는 RULES.md 4장.
 - **KHS 고정 파일은 누구도(AI 포함) 직접 고치지 않는다:** `backend/app/main.py`, `backend/app/core/schema.py`, `frontend/app/layout.tsx`(메뉴), `backend/app/core/storage/schema.sql`, `supabase/migrations/`. 바꿀 일이 있으면 PR 설명의 "변경 요청" 칸에 적는다.
 - **기능 폴더 밖으로 나가지 않는다.** 기능 하나를 맡으면 그 기능 ID 폴더(4-2 표)와 짝이 되는 테스트·프롬프트·화면 파일만 고친다. 새 파일도 그 폴더 안에만 만든다.
@@ -73,23 +76,27 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 
 ### 0-5. AI 값과 담당자 확정 값
 - 모든 판단 결과는 `ai_*`(AI·규칙 결과)와 `final_*`(담당자 확정 값)를 따로 저장한다. 화면과 다음 단계는 `final_*`가 있으면 그것을, 없으면 `ai_*`를 쓴다.
-- 담당자가 값을 고치면 **그 아래 단계만 다시 실행한다.** 재실행은 `final_*`를 절대 덮어쓰지 않는다(재실행 규칙표는 5-6).
+- 담당자가 값을 고치면 **그 아래 단계만 다시 실행한다.** 재실행은 `final_*`를 절대 덮어쓰지 않는다(재실행 규칙표는 5-6). 예외: 메일 본문은 12/9 KHW 결정으로 다시 만들 때 새 초안으로 바뀐다(고친 본문은 수정 이력에 남음, 5-6 표).
 - 화면에서 AI 결과에는 "AI 결과 · 담당자 확인 전" 라벨을 붙인다.
 
 ### 0-6. 근거
 - 법령·고시 요약에는 **법령명, 조항, 공포·고시일, 시행일, 출처 링크**를 붙인다. 원문에서 확인하지 못한 항목은 "확인 필요"로 둔다.
+  - **예외 — 메일 본문의 조항 (KHW 결정, 12/4·12/5):** 고객사·담당자 메일(B2-01~03)에는 조문 원문("주요 개정 조항")을 넣지 않는다. 과거 주간 검역 메일 10통에 조문 원문이 없고(담당자가 정리한 요지·대상·조건만), 공포문까지 든 긴 원문이 메일을 가린다. 조항은 법령 개정 화면(B1-13)과 보고서·메일 화면 재안내 칸 [원문 보기]에서 확인한다. 법령명·공포·고시일·시행일·출처는 메일에도 그대로 붙인다.
 - 숫자(검출값·기준값), 고시번호, 날짜는 **수집한 원문에서만** 가져온다. LLM이 만들어 낸 숫자·날짜를 넣지 않는다.
 - 기억에 의존한 법령 내용에는 "최신본 확인 필요"를 붙인다.
 
 ### 0-6-1. 로그인 (C-08)
 - **첫 화면은 로그인이다.** 로그인하지 않으면 `/login`으로 보낸다. 화면은 정적 export라서 막는 일은 `layout.tsx`(KHS)에서 화면 쪽 확인 + FastAPI에서 실제 차단, 두 겹으로 한다.
-- **모든 API는 로그인이 필요하다.** 예외는 `/api/core/health`, `/api/core/auth/login` 두 개뿐. 기능 라우터는 `main.py`에서 `core/auth/deps.py`의 `require_login`을 한 번에 걸어 둔다(각 기능 폴더에서 따로 걸지 않는다).
+- **구글 계정 로그인이 기본이다 (12/10 SAMC 6번).** 첫 화면 [Google 계정으로 로그인] → 구글 로그인·동의 → 서버가 계정을 확인한다. 들어올 수 있는 계정은 `.env`의 `GOOGLE_LOGIN_EMAILS`(지금은 하나, 쉼표로 여럿)뿐이다. 받은 권한(드라이브 읽기·저장, Gmail 임시보관함)은 `token.json`에 저장되어 드라이브·Gmail이 그대로 쓴다(터미널 로그인 불필요). 동의 화면을 매번 띄워 refresh token을 새로 받으므로, 구글 앱이 '테스트 중'이어도 매일 쓰면 7일 만료에 걸리지 않는다. 담당자별 계정·회사 구글 외부 앱 허용은 이관 때 정한다.
+- **관리자 아이디·비밀번호는 비상용이다.** 구글을 못 쓸 때(인터넷·구글 설정 문제) 로그인 화면 아래 작은 [관리자 로그인]으로 들어간다.
+- **모든 API는 로그인이 필요하다.** 예외는 `/api/core/health`, `/api/core/auth/login`, `/api/core/auth/options`, `/api/core/auth/google/start`·`callback`·`finish`뿐. 기능 라우터는 `main.py`에서 `core/auth/deps.py`의 `require_login`을 한 번에 걸어 둔다(각 기능 폴더에서 따로 걸지 않는다).
 - **관리자 계정은 `.env`에만 있다.** `ADMIN_USERNAME`, `ADMIN_PASSWORD`를 코드·문서·커밋·로그에 쓰지 않는다. 비교는 `secrets.compare_digest`로 한다.
-- 메일 승인 기록의 `approved_by`는 로그인한 사용자 이름으로 채운다.
+- 메일 승인 기록의 `approved_by`는 로그인한 사용자 이름(구글 로그인이면 구글 주소)으로 채운다.
 
 ### 0-7. 메일
 - **자동 발송 기능을 만들지 않는다.** 순서는 항상 `초안 저장 → 담당자 승인 → Gmail 초안함 저장 → 발송`이다. (12/1 변경, KHW 요청: Gmail 초안함의 메일은 Gmail에서 바로 보낼 수 있으므로 승인 뒤에만 저장한다)
 - 발송 API와 Gmail 초안함 저장 API는 승인 기록(승인자, 승인 시각)이 없는 초안을 거부해야 한다(409).
+- **화면 (12/3 KHW 결정 → 12/10 SAMC 6번):** [발송] 버튼은 없다. 12/3에 뺀 [Gmail 초안함에 저장]은 구글 계정 로그인이 생겨 **[Gmail 임시보관함에 저장]**으로 [복사] 옆에 다시 넣었다(승인한 메일만, 로그인한 계정의 임시보관함). 순서: `승인 → [복사] 또는 [Gmail 임시보관함에 저장] → 담당자가 메일 프로그램·Gmail에서 직접 발송`. 발송 API는 남겨 둔다.
 
 ### 0-8. Git
 - **AI는 커밋·push·PR을 하지 않는다.** 파일만 로컬 작업 폴더에 반영하고, 커밋·PR 생성·머지는 사람이 직접 한다.
@@ -132,7 +139,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | B1-04 | 정보마루 관련법령·정책소식 수집 | P1 | [신규] | 없음 |
 | B1-05 | 식약처 제개정고시 수집 | P1 | [신규] | 없음 |
 | B1-06 | 경인지방식약청 수입검사 뉴스레터 수집 | P1 | [신규] | 없음 |
-| B1-07 | Gmail 수신(공문·뉴스레터) 수집 | P1 | [신규] | 없음 |
+| B1-07 | ~~Gmail 수신(공문·뉴스레터) 수집~~ 12/1 삭제(#72). 공문은 수동 업로드 "메일(공문)"로 넣는다(source `gmail_inbox`) | — | — | — |
 | B1-08 | 관련 / 무관 / 검토 필요 분류 + 사유 | P0 | [신규] | 없음 (기존은 기구만 읽어서 분류 불필요) |
 | B1-09 | 정보 추출(제품명·식품유형·원산지·제조사·위반 내역·기간) | P0 | [개선] | `import_failures.parse` 항목 이어받음 |
 | B1-10 | 식품유형 정규화(표기 차이·상하위 유형) | P1 | [신규] | 없음 |
@@ -140,7 +147,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | B1-12 | 법령 개정 수집(법제처 API) | P0 | [재사용] | `law_api.py` (`search_admrul`, `admrul_detail`) |
 | B1-13 | 법령 개정 요약(법령명·조항·시행일·요지·출처) | P0 | [개선] | `drive_export.build_weekly` 2절 |
 | B1-14 | 법령 API ↔ 식약처 주간 공문 대조(crosscheck) | P1 | [신규] | 없음 (미팅 11/24 요청) |
-| B1-15 | 출처·고객사 키워드 설정 화면 | P1 | [신규] | 없음 |
+| B1-15 | 출처·고객사 키워드 설정 (화면은 12/12 지움: 고객사 키워드는 `/collect`, 출처는 `sources.json`에서 직접) | P1 | [신규] | 없음 |
 
 ### 1-2. 제안서 6번 — 안내 메일 작성 및 결과 검증 (KHW, `b2_mail`)
 
@@ -153,7 +160,7 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | B2-05 | 담당자 승인 → Gmail 초안 저장 → 발송 | P1 | [신규] | 없음 (기존은 사람이 직접 메일 작성) |
 | B2-06 | 과거 보고서 대비 검증(선별 누락·과다, 고객사 판단 정확도) | P1 | [신규] | 없음 |
 | B2-07 | 오늘의 팁(주간 검역 정보 안내). 주제 예시(제안서 6번): 동일 모선·동일 식품 함께 검역 신고, 일본 특정 지역 생산품 방사능 증명서, Natural·유기농·Gluten Free 표시 조건, 식품유형·용도별 구비서류 | P2 | [개선] | `build_weekly` 3절 "주제 고르는 자료" |
-| B2-08 | 확정 보고서·발송 메일 드라이브 보관 | P1 | [신규] | 없음 |
+| B2-08 | 담당자용 요약 메일 드라이브 보관 (12/10 SAMC: 주차 마감 때 그 주 담당자용 요약 1통만 자동 저장 + 프로그램 안 이력) | P1 | [신규] | 없음 |
 
 ### 1-3. 공통 (KHS, `core`)
 
@@ -235,9 +242,17 @@ SAMC 검역 담당자가 매주 손으로 쓰던 **수입식품 주간 검역 �
 | ⑨ 발송 | KHW | 승인된 `MailDraft` | 발송 기록 | 발송 버튼 |
 | ⑩ 검증 | KHW | 이번 결과 + 과거 보고서 | `EvalResult` | — |
 
-보고 기간 규칙(기존 도구 `build_weekly` 이어받음, SAMC 확인 필요):
-- 금·토·일에 실행하면 **이번 주(월~일)**, 월~목에 실행하면 **지난주(월~일)**.
-- 제목 주차: 보고 기간 월요일이 속한 달에서 1일이 들어 있는 주를 1주차로 센다(예: 2026년 11월 2주차).
+보고 기간 규칙 (12/7 KHW 결정: 담당자는 **마감일에 메일을 예약**하고 메일은 월요일 오전 8시에 도착한다, `core/period.py`. 12/10 SAMC: 마감일 = **그 주 마지막 평일**):
+- **이번 주는 날짜로 정한다.** 월~금에 실행하면 그 주, 토·일에 실행하면 막 끝난 주. 프로그램을 켜면 오늘 주차가 없을 때 만든다(마감을 기다리지 않는다).
+- **보고 끝 = 그 주 마지막 평일(마감일)**, 보통 금요일이고 금요일이 공휴일이면 목요일(12/25 → 12/24). 공휴일은 공공데이터포털 특일 API(`core/holidays.py`, `DATA_GO_KR_SERVICE_KEY`, `data/holidays.json` 캐시, 하루 한 번 다시 받음) + 담당자가 직접 넣은 날(`data/holidays_manual.json`, 이번 주 현황 마감 칸 [공휴일 직접 넣기], 12/10 KHW). 둘 다 없으면 금요일. 넣거나 지우면 마감 전 주의 수집 기간을 바로 다시 계산한다(마감한 주는 그대로). 마감 버튼은 마감일과 상관없이 열려 있다.
+- **수집 기간 = 지난 마감일 다음 날 ~ 이번 마감일**(보통 토~금). 빈틈·겹침이 없다. b1은 수집 시작 전날(= 지난 마감일)부터 받아 17시 뒤 글을 다음 주에 넣는다(LSH 12/10).
+- **표기 기간 = 첫 평일~마감일**(`shown_start`·`shown_end`, 서버가 계산해 실행 정보에 붙인다). 화면·메일 부적합일자는 이 값만 쓰고 따로 계산하지 않는다. 월요일 공휴일도 뺀다(과거 메일 2번 8/18~8/21·6번 10/6~10/8, 12/10 KHW).
+- **같은 주 찾기:** 보고 끝이 금·목(공휴일 주)·일(12/7 이전 옛 실행) 어느 것이어도 그 주의 금요일(`friday_of`)로 같은 주를 찾고 주차 이름·표기 기간을 다시 계산한다. 그래서 같은 주가 두 번 생기지 않는다.
+- **주차 마감 (12/7 KHW):** 마감은 **"그 주 메일을 다 예약했다"는 기록**이다. 금요일에 메일을 예약한 뒤 이번 주 현황의 체크리스트(그 주에 보낼 메일 하나씩: 담당자용 요약 + 안내 대상 고객사마다. 메일 프로그램에서 예약한 뒤 체크, 상태 `sent`. 승인 전 메일은 체크 칸이 잠긴다)를 모두 채워 마감한다. 마감해도 다음 주를 열지 않는다(다음 주는 날짜로 열림). 마감 안 한 지난주는 지우지 않고 목록에 "마감 전"으로 남아 언제든 마감할 수 있다. 마감 기록은 `run_close` 표, 마감 풀기를 하면 지운다. `POST /api/core/runs`에 기준일을 주지 않으면 오늘 날짜의 주차를 돌려준다(없으면 만든다).
+- **보고 주차 드롭다운 (12/7 KHW):** 맨 위 줄에서 지난 주차를 고르면 모든 화면이 그 주차로 바뀐다(`RunStatusContext`). 기본은 항상 최신 주차이고, 고른 주차는 그 탭에서만 기억한다.
+- 제목 주차: **발송 월요일(보고 끝 금요일 + 3일)이 그 달 몇 번째 월요일인지** 센다(예: 11/16~11/20 → 11/23 = 2026년 11월 4주차). 과거 메일 10통 기준, 12/5 반영(`core/period.py`).
+- 메일 부적합 섹션 제목의 부적합일자는 표기 기간 **첫 평일~마지막 평일**이다(예: 부적합일자 : 11/16~11/20, 공휴일 주 10/6~10/8). 수집 기간은 토~금.
+- **같은 주는 최신 실행 하나로 본다.** 같은 주에 실행을 다시 만들면 앞 실행의 원문 항목(raw_item)이 최신 실행으로 옮겨진다. 담당자는 그 주의 가장 최근 실행에서 이어서 작업한다(#75).
 
 ---
 
@@ -278,6 +293,7 @@ weekly_report/
 │  │  │  │  ├─ local_db.py   public_db.py   drive.py
 │  │  │  ├─ ai/                                     AI 상태·모델 선택·연결 검사 API (C-02)
 │  │  │  ├─ connections/                            외부 연결 상태·연결 검사 (C-01, 연결 설정 화면)
+│  │  │  ├─ auto_report/                            보고서 자동 생성 (12/10): 한 번에 만들기·재안내 고르기·팁 랜덤·Gmail 넣기
 │  │  │  └─ runs/                                   주간 실행·현황·알림 (C-06)
 │  │  │     ├─ router.py   service.py
 │  │  │
@@ -293,8 +309,7 @@ weekly_report/
 │  │  │  │     ├─ impfood_inspection.py              B1-03 통관단계 검사지시
 │  │  │  │     ├─ impfood_law_policy.py              B1-04 관련법령·정책소식
 │  │  │  │     ├─ mfds_notice.py                     B1-05 식약처 제개정고시
-│  │  │  │     ├─ gyeongin_newsletter.py             B1-06 경인청 뉴스레터
-│  │  │  │     └─ gmail_inbox.py                     B1-07 Gmail 수신
+│  │  │  │     └─ gyeongin_newsletter.py             B1-06 경인청 뉴스레터
 │  │  │  ├─ classify/                               B1-08 관련/무관/검토 필요
 │  │  │  │  ├─ router.py   service.py
 │  │  │  │  ├─ keyword_rules.py                     키워드 1차 필터
@@ -346,7 +361,7 @@ weekly_report/
 │  │
 │  ├─ prompts/
 │  │  ├─ b1/  LSH   classify.v1.md · extract.v1.md · law_summary.v1.md · match_assist.v1.md
-│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md
+│  │  └─ b2/  KHW   draft_staff.v1.md · draft_customer.v1.md · tips.v1.md · tips.v2.md (12/5 관세법인 검역 담당자 페르소나, [주제 고르기] 초안) · tips.v3.md (12/10 올린 자료 요약, 'AI활용 주간 검역 정보 만들기')
 │  ├─ templates/   KHW   staff_summary.md.j2 · customer_mail.md.j2 · parts/section1.md.j2 · section2.md.j2 · section3.md.j2
 │  ├─ config/
 │  │  ├─ b1/  LSH   sources.json · scope.json · food_types.json · countries.json · customers/sample_*.json
@@ -359,14 +374,12 @@ weekly_report/
 ├─ frontend/                                   Next.js, 정적 export
 │  ├─ package.json  package-lock.json  next.config.ts                   KHS
 │  ├─ app/
-│  │  ├─ layout.tsx                            KHS  사이드바 3개 + 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
+│  │  ├─ layout.tsx                            KHS  사이드바 4개 + 연결 설정, 맨 위 줄, 알림 종 (고정, DESIGN.md 1-0)
 │  │  ├─ page.tsx                              KHS  이번 주 현황 (진행 칸 2개 + 사람이 확인할 일)
+│  │  ├─ auto-report/  page.tsx  _components/   KHS  보고서 자동 생성 (12/10, 버튼 2개: 메일 한 번에 만들기 · Gmail 임시보관함)
 │  │  ├─ login/        page.tsx                KHS  로그인 (C-08, 첫 화면)
 │  │  ├─ connections/  page.tsx                KHS  연결 설정 (외부 연결 상태·연결 검사·AI 모델 선택)
-│  │  ├─ collect/      page.tsx  _components/   LSH  수집·선별 (B1-01~09)
-│  │  ├─ customers/    page.tsx  _components/   LSH  고객사 판단 (B1-11)
-│  │  ├─ law/          page.tsx  _components/   LSH  법령 개정 (B1-12~14)
-│  │  ├─ settings/     page.tsx  _components/   LSH  설정 (B1-15)
+│  │  ├─ collect/      page.tsx  _components/   LSH  자료 선별·고객사 매칭 한 화면 (B1-01~14, 12/8 customers·law 화면 합침)
 │  │  ├─ drafts/       page.tsx  _components/   KHW  보고서·메일 (B2-01~05)
 │  │  └─ evaluate/     page.tsx  _components/   KHW  검증 (B2-06)
 │  ├─ components/ui/                           KHS  Badge · Table · StatusBadge · EmptyState · ErrorState · Loading · tokens.ts · StepBar · steps.ts · NoticeBell · NoticePopup · RunStatusContext
@@ -397,9 +410,9 @@ weekly_report/
 | B1-08 | `b1_select/classify/` | `tests/b1/classify/` | `app/collect/` | `lib/api/b1/classify.ts` |
 | B1-09 | `b1_select/extract/` | `tests/b1/extract/` | `app/collect/` | `lib/api/b1/extract.ts` |
 | B1-10 | `b1_select/food_type/` | `tests/b1/food_type/` | — | — |
-| B1-11 | `b1_select/match/` | `tests/b1/match/` | `app/customers/` | `lib/api/b1/match.ts` |
-| B1-12~14 | `b1_select/law/` | `tests/b1/law/` | `app/law/` | `lib/api/b1/law.ts` |
-| B1-15 | `b1_select/settings/` | `tests/b1/settings/` | `app/settings/` | `lib/api/b1/settings.ts` |
+| B1-11 | `b1_select/match/` | `tests/b1/match/` | `app/collect/` | `lib/api/b1/match.ts` |
+| B1-12~14 | `b1_select/law/` | `tests/b1/law/` | `app/collect/` | `lib/api/b1/law.ts` |
+| B1-15 | `b1_select/settings/` | `tests/b1/settings/` | `app/collect/` (설정 탭 12/12 지움) | `lib/api/b1/settings.ts` |
 | B2-01 | `b2_mail/report/` | `tests/b2/report/` | `app/drafts/` | `lib/api/b2/report.ts` |
 | B2-02~04 | `b2_mail/draft/` | `tests/b2/draft/` | `app/drafts/` | `lib/api/b2/drafts.ts` |
 | B2-05·08 | `b2_mail/send/` | `tests/b2/send/` | `app/drafts/` | `lib/api/b2/send.ts` |
@@ -407,7 +420,7 @@ weekly_report/
 | B2-07 | `b2_mail/tips/` | `tests/b2/tips/` | `app/drafts/` | `lib/api/b2/tips.ts` |
 | C-01~06 | `core/` | `tests/core/` | `app/page.tsx` | `lib/api/core.ts` |
 
-`app/collect/`처럼 한 화면에 여러 기능이 모이면, 기능별 부품을 `_components/` 안에 기능 이름으로 나눈다(예: `UploadPanel.tsx`, `ClassifyTable.tsx`, `ExtractPanel.tsx`).
+`app/collect/`처럼 한 화면에 여러 기능이 모이면, 기능별 부품을 `_components/` 안에 기능 이름으로 나눈다(예: `UploadPanel.tsx`, `ReviewBoard.tsx`, `CustomerSummary.tsx`).
 
 ### 4-3. 기존 도구 대응표
 
@@ -428,11 +441,14 @@ weekly_report/
 
 | 저장소 | 무엇을 | 누가 쓰나 | 금지 |
 |---|---|---|---|
-| 구글 드라이브 (실무 기준) | 고객사 목록·"원산지-식품유형" 키워드, 확정된 주간 보고서, 발송한 메일 | 담당자, 프로그램(읽기·보관) | 공개 저장소로 복사 |
+| 구글 드라이브 (실무 기준) | 고객사 목록·"원산지-식품유형" 키워드, 주마다 담당자용 요약 메일 1통(주차 마감 때 자동, 12/10 SAMC) | 담당자, 프로그램(읽기·보관) | 공개 저장소로 복사 |
 | 로컬 SQLite (`data/weekly.db`) | 작업 중 수집·선별·추출·매칭 결과, 초안, 캐시 | 프로그램 | 커밋 |
+| 로컬 파일 (`data/b1_customers_manual.json`) | 화면에서 직접 입력한 화주 (#60) | 프로그램(고객사 판단 화면) | 커밋·클라우드 업로드 |
 | Supabase | 공개 정보만: 법령 개정 소식, 부적합·검사지시 공개 원문, 고시·뉴스레터 원문 | 프로그램(적재는 PM) | **고객사명, 고객사 매칭 결과, 메일 본문** (예외: 아래 비공개 표) |
 
 **예외 — 비공개 표 (PM 결정, 2026-11-25):** 과거 주간 보고서 원문과 관련 화주(검증 B2-06 정답)는 Supabase의 `past_report`, `past_report_match`에만 둔다. RLS를 켜고 정책을 두지 않아 publishable 키로는 읽을 수 없고, secret 키(PM)로만 읽고 쓴다. 화주는 보고서에 적힌 가명 표기만 둔다. 정의: `supabase/migrations/202611250100_private_past_report.sql`. 이 표는 규칙 위반이 아니니 지우지 않는다.
+
+**예외 — 팀 작업 공유 표 (PM 결정, 2026-12-12):** PC끼리 같은 화면을 보도록 각 PC의 로컬 DB 줄(수집 원문·선별·추출·고객사 판단·법령·보고서·메일 초안·승인·이력·마감·알림)과 공유 설정 파일(재안내·법령 고객사·요약·감시·대상·공휴일·마감일·팁 주제)을 Supabase `team_sync` 한 표에 맞춘다(`backend/app/core/sync/`, 10초마다). **고객사 이름은 가명 ID 표기(`[C001]`)로 바꿔 올리고**, 받을 때 각 PC가 드라이브 고객사 목록으로 되돌린다. 고객사 목록을 못 읽으면 그 회차는 올리지 않는다. publishable 키로 읽기·넣기·고치기, 지우기는 막고 지운 줄은 `deleted = true`. 끄기: `.env`의 `TEAM_SYNC=off`. 이 PC만의 것(AI 설정·연결 검사·자동 작업 상태·공휴일 캐시)과 드라이브로 이미 공유하는 직접 넣은 화주는 올리지 않는다. 정의: `supabase/migrations/202612120000_team_sync.sql`.
 
 ### 5-2. DB 관리 권한 (PM만)
 - 로컬 테이블 정의 `backend/app/core/storage/schema.sql`, Supabase `supabase/migrations/`는 **KHS만** 만들고 고친다.
@@ -449,7 +465,7 @@ weekly_report/
 | 쓰기 (KHS만) | secret 키(`sb_secret_…`, 예전 이름 service_role) → `.env`의 `SUPABASE_SERVICE_ROLE_KEY`. RLS를 우회하므로 KHS PC 밖으로 내보내지 않는다 |
 | 읽기 (팀원) | publishable 키(`sb_publishable_…`, 예전 이름 anon) → `.env`의 `SUPABASE_ANON_KEY` |
 | 권한 | 모든 테이블 RLS 켬. 정책은 `SELECT`만(anon·authenticated). INSERT·UPDATE·DELETE 정책 없음 → publishable 키로는 쓰기 불가 |
-| 테이블 정의 | `supabase/migrations/202611250000_public_info_tables.sql` (5-3의 4개, 공개 읽기) · `202611250100_private_past_report.sql` (비공개 2개, secret 키만) |
+| 테이블 정의 | `supabase/migrations/202611250000_public_info_tables.sql` (5-3의 4개, 공개 읽기) · `202611250100_private_past_report.sql` (비공개 2개, secret 키만) · `202612110000`·`202612110100` (law_sent) · `202612120000_team_sync.sql` (팀 작업 공유, 5-1 예외) |
 | 올리지 않는 것 | 고객사 서류 원본·고객사 목록·매칭 결과·메일 본문. 고객사 원본은 기업 보안 조건 확인 후 **HS가 따로 승인하기 전까지** 어떤 클라우드에도 올리지 않는다 |
 | 변수 이름 | declaration_list와 같게 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` |
 
@@ -581,7 +597,7 @@ weekly_report/
 | 고객사 판단 | 보고서 → 초안 | 같음 |
 | 법령 요약 | 보고서 → 초안 | 같음 |
 | 고객사 설정 | 고객사 판단 → 보고서 → 초안 | 같음 |
-| 메일 본문 | 없음 | 재생성해도 `final_body` 유지, "AI 초안 바뀜" 표시 |
+| 메일 본문 | 없음 | **12/9 KHW 결정(예외):** 다시 만들 때 AI 본문이 바뀌면 `final_body`를 비우고 새 AI 초안을 본문으로 쓴다("본문을 새 초안으로 바꿨어요" 표시, 승인 풀림). 고쳐 저장한 본문은 수정 이력에 남아 [이 글로 되돌리기]로 되살린다. AI 본문이 그대로면 `final_body` 유지. 저장 안 한 수정이 있으면 [메일 초안 만들기] 전에 경고한다 |
 
 ---
 
@@ -593,6 +609,10 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 |---|---|---|---|
 | GET | /api/core/health | 상태·LLM 사용 여부 (로그인 없이 호출 가능) | C-01 |
 | POST | /api/core/auth/login | 로그인 `{username, password}` → 세션 토큰 (로그인 없이 호출 가능) | C-08 |
+| GET | /api/core/auth/options | 로그인 화면에 보일 방법 `{google, admin}` (로그인 없이) | C-08 |
+| GET | /api/core/auth/google/start | 구글 로그인 주소 `?return_to=로그인 화면 주소`(우리 화면만, 로그인 없이). 허용 계정·구글 클라이언트 없으면 503 | C-08 |
+| GET | /api/core/auth/google/callback | 구글이 돌려보내는 곳(로그인 없이). 허용 계정이면 권한을 token.json에 저장하고 로그인 화면으로 `?google_code=일회용 번호`(1분), 아니면 `?google_error=not_allowed·denied·expired·failed` | C-08 |
+| POST | /api/core/auth/google/finish | 일회용 번호 → 세션 토큰 `{code}` (한 번만, 로그인 없이). 일부 권한을 끄고 동의했으면 `notice` | C-08 |
 | POST | /api/core/auth/logout | 로그아웃 | C-08 |
 | GET | /api/core/auth/me | 로그인한 사용자 확인 | C-08 |
 | GET | /api/core/ai/status | AI 연결 상태(꺼짐·키 없음·연결 확인 전·연결됨·연결 실패), 지금 AI 회사·모델, 모델 목록. 키 값은 돌려주지 않는다 | C-02 |
@@ -600,12 +620,22 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | POST | /api/core/ai/test | 연결 검사(모델 목록 조회만, 토큰 비용 없음) | C-02 |
 | GET | /api/core/connections | 외부 연결 목록과 상태(AI·Supabase 읽기·쓰기·구글 드라이브·Gmail·법제처). 키·토큰 값은 돌려주지 않는다 | C-01 |
 | POST | /api/core/connections/{conn_id}/test | 그 연결만 다시 검사(읽기만, 1건 조회). 결과는 `data/connections.json` | C-01 |
-| POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산 | C-06 |
+| POST | /api/core/runs | 주간 실행 만들기 `{reference_date}` → 보고 기간 계산. 기준일이 없으면 오늘 날짜의 주차(월~금은 그 주, 토·일은 막 끝난 주, 없으면 만든다). 실행 정보에 표기 기간 `shown_start`·`shown_end`(월~금)가 붙는다 | C-06 |
+| GET | /api/core/auto-report/status | 보고서 자동 생성: 이번 주 주차·마감 상태와 마지막 작업 진행 | 보고서 자동 생성 |
+| POST | /api/core/auto-report/run | [메일 한 번에 만들기]: 수집·분석 → 재안내·팁 → 보고서 → 메일 초안을 뒤에서 실행 (검토 필요가 남으면 멈춤) | 보고서 자동 생성 |
+| POST | /api/core/auto-report/{run_id}/to-gmail | [Gmail 임시보관함에 넣기]: 경고 없는 초안 승인 + Gmail 초안함 저장. 발송하지 않음 | 보고서 자동 생성 |
+| GET | /api/core/runs | 보고 주차 드롭다운 목록 (주마다 하나, 최신이 먼저) | C-06 |
+| GET | /api/core/runs/{run_id}/close | 주차 마감 체크리스트 | C-06 |
+| POST | /api/core/runs/{run_id}/close | 주차 마감 = 메일을 다 예약했다는 기록 (안 보낸 메일이 있으면 409, 다음 주는 열지 않음) | C-06 |
+| POST | /api/core/runs/{run_id}/reopen | 마감 풀기 | C-06 |
+| GET | /api/core/runs/{run_id}/deadline | 마감일·부적합일자와 공휴일 달력 상태(ok 받음·failed 연결 실패·empty 그해 자료 없음), 이번 주 공휴일, 직접 넣은 공휴일 (12/10 KHW) | C-06 |
+| POST | /api/core/holidays | 공휴일 직접 넣기 `{date, name}` (평일만, 토·일 400). 마감 전 주의 마감일·수집 기간 바로 반영 | C-06 |
+| DELETE | /api/core/holidays/{date} | 직접 넣은 공휴일 지우기 (달력 공휴일·없는 날 404) | C-06 |
 | GET | /api/core/runs/{run_id}/status | 단계별 진행 현황 (현황 화면·단계 바 공용) | C-06 |
 | GET | /api/core/runs/{run_id}/notices | 알림 목록(법령 개정·통관단계 검사지시) + 읽음·지움 상태 (제안) | C-06 |
 | PATCH | /api/core/notices/{notice_id} | 알림 읽음·지움 `{action: "read" \| "dismiss"}`, 기록자는 로그인 사용자 (제안) | C-06 |
 | POST | /api/b1/runs/{run_id}/upload | 수동 업로드 (source 지정) | B1-01 |
-| POST | /api/b1/runs/{run_id}/collect | 자동 수집 (출처 선택) | B1-02~07 |
+| POST | /api/b1/runs/{run_id}/collect | 자동 수집 (출처 선택) | B1-02~06 |
 | POST | /api/b1/runs/{run_id}/analyze | 선별 → 추출 → 고객사 판단 | B1-08~11 |
 | GET | /api/b1/runs/{run_id}/items | 항목·선별·추출 (`?label=`) | B1-08 |
 | PATCH | /api/b1/items/{item_id}/selection | 선별 수정 → 하위 재실행 | B1-08 |
@@ -619,13 +649,23 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 | GET/PUT | /api/b1/settings/sources | 출처 설정 | B1-15 |
 | GET | /api/b1/settings/customers | 고객사 키워드(가명 ID로) | B1-15 |
 | POST | /api/b2/runs/{run_id}/report | 보고서 조립 | B2-01 |
-| PUT | /api/b2/runs/{run_id}/report/reannounce | 새 개정이 없는 주에 섹션 2에 넣을 법령 재안내 글 저장 | B2-01 |
+| GET | /api/b2/runs/{run_id}/report/reannounce | 저장해 둔 법령 재안내 글 읽기 (없으면 text=null) | B2-01 |
+| PUT | /api/b2/runs/{run_id}/report/reannounce | 섹션 2에 넣을 법령 재안내 글 저장 (비우면 지움). 새 개정이 없는 주에는 이 글만, 새 개정이 있는 주에는 개정 목록 아래에 붙음 | B2-01 |
+| GET | /api/b2/runs/{run_id}/report/reannounce/options | 재안내 칸 고르기 목록: b1 재안내 후보(`/api/b1/runs/{id}/law/reannounce/candidates`, #165: 예전에 안내한 법령 중 시행일이 마감일 기준 앞뒤 6개월 안, 정렬은 b1)를 메일 양식 글(# 「법령명」 → 1. 대상 제품 → 2. 조건 → # 요약 → 출처)로. 조문 원문은 화면 [원문 보기] 전용, 메일에 넣지 않음 | B2-01 |
+| GET | /api/b2/runs/{run_id}/report/reannounce/past | [지난 재안내 불러오기]: 예전 주에 저장한 재안내 글(지금 주 제외, 같은 글은 최신 주 한 줄, 보낸 날 참고 표시) | B2-01 |
+| GET | /api/b2/runs/{run_id}/tip/past | 오늘의 팁 [주제 고르기]의 '지난 안내': 예전 주에 저장한 팁 글(직접 쓴 글 포함) | B2-07 |
+| GET | /api/b2/runs/{run_id}/tips/board | 'AI활용 주간 검역 정보 만들기'의 [이번 주 게시판 글에서 고르기] (12/12 KHW): b1 결과(관련으로 정한 글) 중 정보마루 관련법령·정책소식·경인청 뉴스레터 글만, 최근 글 먼저. 고르면 글 상자·출처가 채워져 팁 재료로 요약. 식약처 공고 등 법령 글은 넣지 않음(법령 섹션은 법제처 법령만). 검토 필요가 남으면 b1의 409 문구 그대로 | B2-07 |
+| POST | /api/b2/runs/{run_id}/tips/summarize | 'AI활용 주간 검역 정보 만들기'(SAMC 12/10): 올린 글·PDF·사진·hwpx·txt를 AI가 '주간 검역 정보 안내' 모양으로 요약한 초안 (저장 안 함, 파일도 안 남김). 글은 고객사 이름을 가리고, PDF는 pypdf로 검사해 이름이 있으면 원본 대신 이름을 가린 글로만 보냄, 사진·스캔 PDF는 `no_customer_ack` 없으면 400, AI 꺼짐 409 | B2-07 |
 | POST | /api/b2/runs/{run_id}/drafts | 메일 초안 생성 | B2-02,03 |
 | GET | /api/b2/runs/{run_id}/drafts | 초안 목록 | B2-04 |
 | PATCH | /api/b2/drafts/{draft_id} | 본문 수정 | B2-04 |
 | POST | /api/b2/drafts/{draft_id}/approve | 담당자 승인 | B2-05 |
 | POST | /api/b2/drafts/{draft_id}/gmail-draft | Gmail 초안함에 저장 (승인 없으면 409) | B2-05 |
-| POST | /api/b2/drafts/{draft_id}/send | 발송 (승인 없으면 409) | B2-05 |
+| POST | /api/b2/drafts/{draft_id}/send | 발송 (승인 없으면 409). 드라이브 저장은 하지 않음 | B2-05 |
+| POST | /api/b2/runs/{run_id}/archive | 그 주 담당자용 요약 메일 1통을 드라이브 주 폴더('월~마감일 주간 검역 보고')에 '{주차} 담당자용 요약 메일' 구글 문서로 저장(잠금·읽기 전용)(같은 이름은 바꿈). 주차 마감 직후 화면이 자동으로 부르고, 실패하면 마감 칸 [다시 저장]. 승인 전 409, 폴더·구글 권한 없음 503, 드라이브 오류 502 (12/10 SAMC 7번) | B2-08 |
+| GET | /api/b2/runs/{run_id}/archive | 그 주 저장 기록(폴더·파일 이름, 성공·실패) | B2-08 |
+| GET | /api/b2/archive/history | 지난 담당자용 요약 메일 이력(주마다 한 줄, 최신이 먼저) | B2-08 |
+| POST | /api/b2/drafts/{draft_id}/mark-sent · unmark-sent | 직접 보낸 메일 "보냄" 표시·되돌리기 (승인 없으면 409, Gmail로 보낸 메일은 되돌리기 409) | B2-05 |
 | POST | /api/b2/eval | 과거 보고서 비교 | B2-06 |
 | GET | /api/b2/runs/{run_id}/eval | 검증 결과 | B2-06 |
 
@@ -641,7 +681,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 6. **숫자·날짜:** LLM 출력의 숫자·날짜·고시번호가 원문에 없으면 경고(`warnings`)를 단다.
 7. **끄기:** `LLM_ENABLED=false`면 LLM을 부르지 않고 규칙 결과만 쓴다.
 8. **기록:** 호출마다 모델, 프롬프트 버전, 토큰 수, 소요 시간을 로컬 로그에 남긴다(비용 확인용).
-9. **화면에 AI 상태 표시:** AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일, 설정)은 제목 아래에 `components/ui/AiStatusBar.tsx`를 둔다. 상태 배지 + AI 회사·모델 선택 + [연결 검사] 버튼. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다.
+9. **화면에 AI 상태 표시:** AI 회사·모델 선택과 [연결 검사]는 **연결 설정 화면(`/connections`)에만** 둔다. AI를 쓰는 탭(수집·선별, 고객사 판단, 법령 개정, 보고서·메일)에는 상태 배지만 보여 준다. 선택은 한 곳에 저장되어 모든 탭에 같이 적용된다(#62).
 10. **AI 회사·모델 선택:** 우선순위는 화면에서 고른 값(`data/ai_settings.json`, 커밋 안 함) > `.env`의 `AI_PROVIDER`·`OPENAI_MODEL`·`CLAUDE_MODEL` > `backend/config/ai_models.json` 첫 항목. 모델 목록은 `ai_models.json` 기본 목록에 연결 검사 때 받아 온 실제 목록을 더한다. 목록에 없는 모델은 "직접 입력"으로 넣는다.
 11. **키:** `OPENAI_API_KEY`·`ANTHROPIC_API_KEY`는 `.env`에만 둔다. 화면·API 응답·로그에 키 값을 내보내지 않는다("키 있음/없음"만).
 12. **연결 설정 화면(`/connections`):** AI와 다른 외부 연결(Supabase·구글 드라이브·Gmail·법제처)을 한 화면에 모은다. 연결마다 상태 배지 + [연결 검사], AI는 회사·모델 선택까지. 키를 넣거나 고친 뒤 [연결 검사]로 다시 확인한다. 검사는 읽기만 하고 쓰기·발송·토큰 소모를 하지 않는다.
@@ -650,15 +690,17 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 
 ## 8장. 데이터 수집 규칙
 
-| 출처 | 방식 | 1주차(P0) | 이후(P1) | 비고 |
+| 출처 | 방식 | 지금 상태 (12/2) | 파일 | 비고 |
 |---|---|---|---|---|
-| 정보마루 부적합 | 목록 화면 읽기 (공개 API 없음, 기존 도구 확인) | 수동 업로드 | `impfood_unfit.py` | 기존은 `srchClassCd=6`(기구)만. 식품 분류 코드 확인 필요 |
-| 정보마루 통관단계 검사지시 | 화면 읽기(예정) | 수동 업로드 | `impfood_inspection.py` | 화면 형식 확인 필요 |
-| 정보마루 관련법령·정책소식 | 게시판 읽기(예정) | 수동 업로드 | `impfood_law_policy.py` | |
-| 식약처 제개정고시 | 게시판 읽기(예정) | 수동 업로드 | `mfds_notice.py` | |
-| 경인청 수입검사 뉴스레터 | 게시판 또는 Gmail 수신 | 수동 업로드 | `gyeongin_newsletter.py` | 받는 경로 확인 필요 |
-| 법제처 API | OPEN API (`LAW_API_OC`, 등록 IP만) | `law_api.py` | 같음 | 대상 법령 목록 확인 필요 |
-| Gmail 수신 | Gmail API (`GMAIL_INBOX_QUERY`) | — | `gmail_inbox.py` | 공문 발신처 확인 필요 |
+| 정보마루 수입식품 부적합 + 회수·판매중지 | 부적합 목록 화면 읽기 + 공공데이터포털 회수·판매중지 API 함께 | 자동 (`mode=api`, 화면 읽기 `site.enabled`) | `impfood_unfit.py` | 화면 읽기는 robots.txt 확인(12/1). 회수·판매중지는 통관 후 유통 단계 자료(#73) |
+| 정보마루 통관단계 검사지시 | 화면 읽기 | 자동 (`mode=auto`) | `impfood_inspection.py` | #61 |
+| 정보마루 관련법령·정책소식 | 게시판 화면 읽기 | 자동 (`mode=auto`) | `impfood_law_policy.py` | #70 |
+| 정보마루 제개정고시 + 식약처 공고 | 정보마루 고시전문 탭 + 식약처 누리집 공고 화면 읽기 | 자동 (`mode=auto`) | `mfds_notice.py` | 공고 분야는 `sources.json`의 `mfds_categories` (#70) |
+| 경인청 공지사항(수입검사 뉴스레터) | 공지사항 게시판 화면 읽기 + hwpx 첨부 글자 붙이기 | 자동 (`mode=auto`) | `gyeongin_newsletter.py` | 제목에 `title_words`가 든 글만 (#72) |
+| 법제처 API | OPEN API (`LAW_API_OC`, 등록 IP만) | 자동 | `b1_select/law/law_api.py` | 대상 법령 목록 확인 필요 |
+| 공문 메일 | Gmail 수신은 12/1 삭제(#72) | 수동 업로드 "메일(공문)" | `manual_upload.py` | source 값은 `gmail_inbox` 그대로 |
+
+실제 모드·허용 근거는 `config/b1/sources.json`이 기준이다. 자동 수집이 실패하면 그 출처만 수동 업로드로 넣는다.
 
 공통 규칙(자세히는 RULES.md 6장): 사이트 하나 = 파일 하나, 한 출처가 실패해도 다른 출처는 계속, 요청 간격 `COLLECT_DELAY_SEC`, 이용약관·robots.txt 확인 후 자동 수집, 실패한 출처는 화면에 "수집 실패 → 수동 업로드" 표시.
 
@@ -676,10 +718,10 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 |---|---|
 | 실행 | APP_ENV, API_HOST, API_PORT, CORS_ORIGINS, TZ_NAME, DATA_DIR, LOCAL_DB_PATH |
 | AI | LLM_ENABLED, AI_PROVIDER, ANTHROPIC_API_KEY, CLAUDE_MODEL, OPENAI_API_KEY, OPENAI_MODEL, MASK_CUSTOMER_NAMES |
-| 구글 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CREDENTIALS_FILE(예전 방식, 위 2개가 비었을 때만), GOOGLE_TOKEN_FILE, DRIVE_CUSTOMERS_FOLDER_ID, DRIVE_REPORTS_FOLDER_ID, DRIVE_LAW_FOLDER_ID, GMAIL_INBOX_QUERY, GMAIL_SENDER, GMAIL_STAFF_TO, MAIL_SEND_ENABLED |
+| 구글 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CREDENTIALS_FILE(예전 방식, 위 2개가 비었을 때만), GOOGLE_TOKEN_FILE, DRIVE_CUSTOMERS_FOLDER_ID, DRIVE_REPORTS_FOLDER_ID, GMAIL_SENDER, GMAIL_STAFF_TO, MAIL_SEND_ENABLED |
 | 공공 데이터 | LAW_API_OC, DATA_GO_KR_SERVICE_KEY, FOODSAFETY_API_KEY, COLLECT_USER_AGENT, COLLECT_DELAY_SEC, 출처별 `<출처ID>_API`·`<출처ID>_API_KEY` 5쌍(IMPFOOD_UNFIT, IMPFOOD_INSPECTION, IMPFOOD_LAW_POLICY, MFDS_NOTICE, GYEONGIN_NEWSLETTER, 선택) |
 | Supabase | SUPABASE_URL, SUPABASE_ANON_KEY(publishable 키), SUPABASE_SERVICE_ROLE_KEY(secret 키, PM만). 확인 위치는 5-2-1 |
-| 로그인 | ADMIN_USERNAME, ADMIN_PASSWORD, AUTH_SECRET_KEY, AUTH_SESSION_HOURS |
+| 로그인 | GOOGLE_LOGIN_EMAILS(구글 계정 로그인 허용 주소, 기본), ADMIN_USERNAME, ADMIN_PASSWORD(비상용), AUTH_SECRET_KEY, AUTH_SESSION_HOURS |
 | 화면 | `frontend/.env.local`: NEXT_PUBLIC_API_BASE (비밀값 금지) |
 
 ---
@@ -709,7 +751,7 @@ prefix: `/api/core`(KHS), `/api/b1`(LSH), `/api/b2`(KHW). 라우터 등록은 `m
 - [ ] 법령 API 결과가 식약처가 매주 올리는 공문과 일치하는지, 공문은 어느 메일·게시판으로 오는지
 - [ ] 출처별 이용약관·자동 수집 가능 여부 (정보마루는 공개 API 없음)
 - [ ] 정보마루 부적합 목록의 식품 분류 코드 전체, 통관단계 검사지시 화면 형식
-- [ ] 부적합 출처 대체: 정보마루 수입식품 부적합 목록과 같은 공개 API를 찾지 못해 식품안전나라 I0490(회수·판매중지)으로 대신 받는다(11/27 LSH PR #33). 그대로 써도 되는지, 다른 공식 경로가 있는지
+- [ ] 부적합 출처: 지금은 정보마루 수입식품 부적합 목록 화면 읽기와 회수·판매중지 API(공공데이터포털)를 함께 받는다(#73, 12/1). 화면 읽기를 계속 써도 되는지(이용약관), 두 자료를 보고서에서 어떻게 나눠 보여 줄지 SAMC 확인
 - [ ] HS 코드 매칭: 공개 부적합 목록에 HS 코드 칸이 없음. 어디서 HS를 가져오는지, HS 개정 시 처리
 - [ ] 법령 개정 대상 법령·고시 목록 (기존 도구는 기구 고시 2개만. 수입식품 전체 목록은 최신본 확인 필요)
 - [ ] 보고 규칙을 기존 도구대로 쓸지: 실행 요일(기존 금요일 17:00), 지난주/이번 주, "새로 시행된 개정만", 행정예고 제외
@@ -765,7 +807,7 @@ frontend/app/layout.tsx에 DESIGN.md 1-0 사이드바·맨 위 줄·알림 종, 
 **LSH — 선별·고객사 판단 P0**
 ```
 AGENTS.md 0장을 지킨다. 이번 작업은 기능 ID <B1-xx> 하나다. AGENTS.md 4-2 표에서 그 기능의 폴더·테스트·화면·화면 API 파일만 고친다.
-(예: B1-11이면 backend/app/b1_select/match/, tests/b1/match/, frontend/app/customers/, lib/api/b1/match.ts)
+(예: B1-11이면 backend/app/b1_select/match/, tests/b1/match/, frontend/app/collect/_components/의 고객사 부품, lib/api/b1/match.ts)
 P0 연결 순서는 B1-01(collect/sources/manual_upload.py) → B1-08(classify/) → B1-09(extract/) → B1-11(match/)이고, 연결은 b1_select/pipeline.py에서 한다.
 고객사 판단 규칙은 match/rules/에 규칙 1개 = 파일 1개로 두고, config/b1/customers/sample_*.json 키워드로 매칭한다. 판단마다 match/reason.py로 근거 문장을 남긴다.
 LLM은 core/llm.py만 쓰고 프롬프트는 prompts/b1/classify.v1.md. 애매하면 review_needed.
@@ -774,7 +816,7 @@ LLM은 core/llm.py만 쓰고 프롬프트는 prompts/b1/classify.v1.md. 애매�
 
 **LSH — 법령 개정**
 ```
-AGENTS.md 0-6을 지킨다. 고칠 곳은 backend/app/b1_select/law/, tests/b1/law/, frontend/app/law/, lib/api/b1/law.ts뿐이다.
+AGENTS.md 0-6을 지킨다. 고칠 곳은 backend/app/b1_select/law/, tests/b1/law/, frontend/app/collect/_components/의 법령 부품, lib/api/b1/law.ts뿐이다.
 law/law_api.py는 기존 도구 law_data/law_api.py의 search_admrul·admrul_detail 방식을 따른다.
 보고 기간은 core/period.py를 쓰고, law/new_in_force.py는 그 기간에 "새로 시행된" 개정만 고르고, law/reported.py로 이미 보고한 개정은 뺀다.
 law/summarize.py는 LawChange를 만든다.

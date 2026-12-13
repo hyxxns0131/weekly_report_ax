@@ -18,3 +18,10 @@ def approve(d: MailDraft, user: str, acknowledge_warnings: bool) -> None:
     if d.warnings and not acknowledge_warnings:
         raise ApproveError("경고가 있습니다. 경고를 확인했다고 체크한 뒤 승인해 주세요.")
     repo.approve_draft(d.id, user)
+    # 다시 승인했으니 "승인이 풀렸습니다" 안내는 지운다
+    # (12/12 KHW: '승인됨'인데 이 경고가 남아 있었음)
+    from app.b2_mail.draft.service import mail_config  # draft.service가 이 모듈을 부를 수 있어 늦게
+
+    revoked = mail_config()["draft_warnings"]["approval_revoked"]
+    if revoked in d.warnings:
+        repo.update_draft(d.id, warnings=[w for w in d.warnings if w != revoked])

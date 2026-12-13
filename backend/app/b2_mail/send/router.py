@@ -7,10 +7,10 @@ from pydantic import BaseModel
 
 from app.b2_mail.draft.customer import is_dropped
 from app.b2_mail.draft.service import mail_config
-from app.b2_mail.send import approve, archive, gmail_draft, send, service
-from app.core.auth.deps import require_login
+from app.b2_mail.send import approve, archive, gmail_draft, manual_sent, send
+from app.core.auth.deps import current_token, require_login
 from app.core.config import get_settings
-from app.core.schema import MailDraft, MailStatus
+from app.core.schema import MailDraft, MailKind, MailStatus
 from app.core.storage import repo
 
 router = APIRouter()
@@ -44,7 +44,7 @@ def send_info() -> SendInfo:
 
 
 @router.post("/drafts/{draft_id}/gmail-draft", response_model=MailDraft)
-def to_gmail(draft_id: int) -> MailDraft:
+def to_gmail(draft_id: int, token: Annotated[str | None, Depends(current_token)]) -> MailDraft:
     d = _draft(draft_id)
     if is_dropped(d):
         raise HTTPException(
@@ -57,7 +57,8 @@ def to_gmail(draft_id: int) -> MailDraft:
             status_code=409, detail="먼저 [승인]해 주세요. 승인한 초안만 Gmail 초안함에 저장합니다."
         )
     try:
-        gid = gmail_draft.save_to_gmail(d)
+        names = gmail_draft.customer_names(token) if d.kind == MailKind.customer else None
+        gid = gmail_draft.save_to_gmail(d, names=names)
     except gmail_draft.GmailLocked as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except gmail_draft.GmailNotReady as e:
@@ -80,25 +81,52 @@ def approve_draft(
 
 
 @router.post("/drafts/{draft_id}/send", response_model=MailDraft)
-def send_draft(draft_id: int, user: Annotated[str, Depends(require_login)]) -> MailDraft:
-    """보낸 뒤 드라이브에 보관한다(B2-08). 보관 실패는 발송을 되돌리지 않고 보관 기록에만 남는다."""
+def send_draft(
+    draft_id: int,
+    user: Annotated[str, Depends(require_login)],
+    token: Annotated[str | None, Depends(current_token)],
+) -> MailDraft:
+    """Gmail로 보낸다 (화면 버튼은 12/3에 뺌).
+
+    드라이브 저장은 주차 마감 때 담당자용 요약만 따로 한다 (12/10).
+    """
     try:
-        service.send_then_archive(_draft(draft_id), user)
+        send.send(_draft(draft_id), token)
     except send.SendRejected as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
     return _draft(draft_id)
 
 
-@router.post("/drafts/{draft_id}/archive", response_model=archive.ArchiveRecord)
-def archive_draft(
-    draft_id: int, user: Annotated[str, Depends(require_login)]
-) -> archive.ArchiveRecord:
-    """[드라이브에 보관]: 승인했거나 발송한 메일만.
+@router.post("/drafts/{draft_id}/mark-sent", response_model=MailDraft)
+def mark_sent(draft_id: int) -> MailDraft:
+    """직접 보낸 메일을 '보냄'으로 표시 (주차 마감 체크리스트, 12/7). 승인 전이면 409."""
+    try:
+        manual_sent.mark_sent(_draft(draft_id))
+    except manual_sent.ManualSentError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _draft(draft_id)
 
-    발송 꺼짐 상태에서 직접 보낸 메일, 보관 실패 뒤 다시 보관할 때 쓴다.
+
+@router.post("/drafts/{draft_id}/unmark-sent", response_model=MailDraft)
+def unmark_sent(draft_id: int) -> MailDraft:
+    """잘못 체크한 '보냄' 되돌리기 → 승인됨. Gmail로 보낸 메일은 409."""
+    try:
+        manual_sent.unmark_sent(_draft(draft_id))
+    except manual_sent.ManualSentError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _draft(draft_id)
+
+
+@router.post("/runs/{run_id}/archive", response_model=archive.ArchiveRecord)
+def archive_week(
+    run_id: int, user: Annotated[str, Depends(require_login)]
+) -> archive.ArchiveRecord:
+    """그 주 담당자용 요약 메일 1통을 드라이브에 저장 (B2-08, 12/10 SAMC 7번 답).
+
+    주차 마감 직후 화면이 자동으로 부르고, 실패하면 마감 칸 [다시 저장]으로 다시 부른다.
     """
     try:
-        return archive.archive_draft(_draft(draft_id), user)
+        return archive.archive_week(run_id, user)
     except archive.ArchiveError as e:
         raise HTTPException(status_code=e.status, detail=str(e)) from e
 
@@ -106,3 +134,9 @@ def archive_draft(
 @router.get("/runs/{run_id}/archive", response_model=archive.ArchiveState)
 def archive_state(run_id: int) -> archive.ArchiveState:
     return archive.state(run_id)
+
+
+@router.get("/archive/history", response_model=list[archive.HistoryItem])
+def archive_history() -> list[archive.HistoryItem]:
+    """지난 담당자용 요약 메일 이력 (프로그램 안, 최신 주가 먼저)."""
+    return archive.history()

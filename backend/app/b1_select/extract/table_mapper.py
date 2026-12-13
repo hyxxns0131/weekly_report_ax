@@ -49,6 +49,16 @@ def split_tag(value: str) -> tuple[str, str | None]:
 
 # 꼬리표("[가공식품] …")를 떼는 칸. 위반내역 등의 "[기준: 불검출]" 같은 괄호는 원문 그대로 둔다.
 TAGGED_FIELDS = {"food_type_raw", "product_name_ko"}
+# 떼지 않는 표시: 회수·판매중지 항목 (collect/sources/impfood_unfit.py RECALL_MARK, 12-11)
+KEEP_MARK = "[국내 회수]"
+
+
+def _untag(value: str) -> str:
+    v = value.strip()
+    if not v.startswith(KEEP_MARK):
+        return split_tag(v)[0]
+    rest = split_tag(v[len(KEEP_MARK) :])[0]
+    return f"{KEEP_MARK} {rest}" if rest else ""
 
 
 def map_row(row: dict[str, str]) -> dict[str, str]:
@@ -58,7 +68,7 @@ def map_row(row: dict[str, str]) -> dict[str, str]:
         if key in IGNORED_COLUMNS or key not in COLUMN_MAP or not v:
             continue
         field = COLUMN_MAP[key]
-        clean = split_tag(v)[0] if field in TAGGED_FIELDS else v.strip()
+        clean = _untag(v) if field in TAGGED_FIELDS else v.strip()
         if clean:
             out[field] = clean
     return out

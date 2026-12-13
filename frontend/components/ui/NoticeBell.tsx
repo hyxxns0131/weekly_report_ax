@@ -50,9 +50,14 @@ export function NoticeBell({ runId, refreshKey }: { runId: number | null; refres
         aria-expanded={open}
         title={label}
         onClick={() => setOpen((v) => !v)}
-        style={{ width: 44, height: 44, borderRadius: 999, padding: 0, fontSize: 20, position: "relative" }}
+        className="bell-btn"
+        style={{ width: 40, height: 40, borderRadius: 10, padding: 0, position: "relative", display: "grid", placeItems: "center" }}
       >
-        <span aria-hidden>🔔</span>
+        {/* 12/10 홈 UI: 그림 글자(🔔) 대신 선 아이콘. 색은 글자색(currentColor)을 따른다 */}
+        <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </svg>
         {unread > 0 && (
           <span
             aria-hidden

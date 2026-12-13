@@ -13,8 +13,12 @@ const STATUS: Record<Row["status"], { text: string; tone: Tone }> = {
   waiting: { text: "○ 대기", tone: "muted" },
 };
 
+// 이번 보고 기간(금주) 건수로 보여 주는 출처. 뉴스레터는 오지 않은 주가 많아 "금주 0건"으로 알린다
+const WEEKLY_COUNT = new Set<string>(["gyeongin_newsletter"]);
+
 const TEXT = {
   count: (n: number) => `${n}건`,
+  weekly: (n: number) => `금주 ${n}건`,
   collectedAt: (t: string) => `수집 ${t}`,
   latest: (d: string) => `최신 원문 ${d}`,
 };
@@ -34,7 +38,7 @@ export function SourceStatus({ rows, compact = false }: { rows: Row[]; compact?:
     <div style={{ display: "flex", flexWrap: "wrap", gap: compact ? 6 : 8, margin: compact ? 0 : "8px 0 16px" }}>
       {rows.map((r) => {
         const dates = [
-          r.status === "ok" ? TEXT.count(r.count) : "",
+          r.status === "ok" ? (WEEKLY_COUNT.has(r.source) ? TEXT.weekly(r.count) : TEXT.count(r.count)) : "",
           r.at ? TEXT.collectedAt(shortTime(r.at)) : "",
           r.latest_posted_at ? TEXT.latest(shortDate(r.latest_posted_at)) : "",
         ].filter(Boolean);

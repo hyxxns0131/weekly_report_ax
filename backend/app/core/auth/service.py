@@ -1,4 +1,5 @@
-"""로그인 (C-08). 관리자 계정 1개, 값은 .env(ADMIN_USERNAME, ADMIN_PASSWORD)에만 있다.
+"""로그인 (C-08). 구글 계정 로그인(core/auth/google.py, 12/10 SAMC 6번)이 기본이고,
+관리자 계정 1개(.env의 ADMIN_USERNAME, ADMIN_PASSWORD)는 구글을 못 쓸 때 비상용이다.
 
 토큰 형식: base64url("<username>|<만료 epoch>|<무작위>") + "." + HMAC-SHA256 서명.
 서명 키는 AUTH_SECRET_KEY. 키를 바꾸면 모든 로그인이 풀린다.
@@ -51,7 +52,7 @@ def issue_token(username: str) -> tuple[str, int]:
 def verify_token(token: str) -> str | None:
     """맞는 토큰이면 사용자 이름, 아니면 None."""
     s = get_settings()
-    if not s.login_configured or token in _revoked or "." not in token:
+    if not s.session_configured or token in _revoked or "." not in token:
         return None
     payload, sig = token.rsplit(".", 1)
     if not secrets.compare_digest(sig, _sign(payload, s.auth_secret_key)):

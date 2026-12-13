@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 수입식품 주간 검역 보고서: 보고서 한 장 + 확인 표시 (KHS, 12-13) -->
+  <rect width="64" height="64" rx="14" fill="#2672de"/>
+  <path d="M19 12h19l9 9v31a2 2 0 0 1-2 2H19a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2z" fill="#fff"/>
+  <path d="M38 12v7a2 2 0 0 0 2 2h7z" fill="#b9d5f7"/>
+  <rect x="23" y="25" width="16" height="3" rx="1.5" fill="#b9d5f7"/>
+  <rect x="23" y="31" width="12" height="3" rx="1.5" fill="#b9d5f7"/>
+  <circle cx="44" cy="46" r="11" fill="#0b3d8c" stroke="#fff" stroke-width="3"/>
+  <path d="M39 46.5l3.5 3.5 6.5-7" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

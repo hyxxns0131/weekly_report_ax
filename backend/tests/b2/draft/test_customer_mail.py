@@ -74,7 +74,10 @@ def test_each_customer_gets_own_mail(
     # C사는 같은 제조사 건(Ocean Foods)만 받는다
     c = mails["C003"]["ai_body"]
     assert "Ocean Foods" in c
-    assert c.index("1. 수입식품") < c.index("2. 주간 법령") < c.index("3. 주간 검역")
+    assert (
+        c.startswith("이번 주 귀사") and "\n\n1. 수입식품 부적합 내역 (부적합일자 :" in c
+    )  # 부적합이 1번, 기간도
+    assert c.index("1. 수입식품") < c.index(". 주간 법령")
 
 
 def test_same_maker_mark_only_for_own_match(
@@ -110,14 +113,16 @@ def test_body_wording_from_config(
     use_demo(None)
     d = _by_customer(_drafts(client, auth_headers, _run(client, auth_headers)))["C003"]
     body: str = d["ai_body"]
-    assert body.startswith(
-        "안녕하세요, 관세법인 SAMC입니다.\n"
-        "이번 주 귀사 수입 품목과 관련된 검역 정보를 안내드립니다.\n\n1. "
-    )
-    assert body.endswith(
-        "세부 적용은 담당자와 확인 부탁드립니다.\n감사합니다.\n관세법인 SAMC 통관검역팀 드림"
-    )
-    assert d["subject"] == "[SAMC] 2026년 11월 3주차 귀사 수입 품목 관련 검역 정보 안내"
+    # 인사·맺음말·끝 안내 문장은 넣지 않는다 → 본문은 도입 문장 + 섹션뿐
+    assert body.startswith("이번 주 귀사 수입 품목과 관련된 검역 정보를 안내드립니다.\n\n1. ")
+    for gone in ("안녕하세요", "감사합니다", "본 안내는 공개된 정보"):
+        assert gone not in body
+    # 주차는 샘플(demo_week.json, LSH 파일)에 적힌 값을 그대로 쓴다. 샘플 주차가 새 규칙으로
+    # 바뀌어도(#106: 11월 3주차 → 4주차) 이 테스트를 같이 고치지 않아도 되게 샘플에서 읽는다.
+    week = json.loads(DEMO.read_text(encoding="utf-8"))["week_label"]
+    # 제목은 SAMC 답(12/10) 그대로: 연도 없이 "[관세법인SAMC] 11월 4주차 검역 소식 안내"
+    month_week = week.split("년 ", 1)[-1]
+    assert d["subject"] == f"[관세법인SAMC] {month_week} 검역 소식 안내"
 
 
 def test_pending_candidates_stay_out_of_body(
@@ -174,49 +179,36 @@ def _lower_c(data: dict[str, Any]) -> None:
                 m["confidence"] = "medium"
 
 
-def test_dropped_customer_draft_is_marked_and_blocked(
+def test_dropped_customer_draft_is_removed(
     client: TestClient, auth_headers: dict[str, str], use_demo: Loader
 ) -> None:
-    """C사 초안 승인 뒤 C사가 대상에서 빠지면: 초안은 남고 [대상 제외] 경고·승인 풀림·승인 불가.
+    """C사 초안 승인 뒤 C사가 대상에서 빠지면: 다시 만들 때 옛 초안을 지운다 (12/12 KHW).
 
-    다시 대상이 되면 경고가 사라지고 승인할 수 있다.
+    다시 대상이 되면 초안을 새로 만들고 승인할 수 있다.
     """
     h = auth_headers
     run_id = _run(client, h)
     use_demo(None)
     c = _by_customer(_drafts(client, h, run_id))["C003"]
+    client.patch(f"/api/b2/drafts/{c['id']}", json={"final_body": "C사 수정본"}, headers=h)
     ok = client.post(
         f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
     )
     assert ok.json()["status"] == "approved"
-    client.patch(f"/api/b2/drafts/{c['id']}", json={"final_body": "C사 수정본"}, headers=h)
-    client.post(f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h)
 
-    # C사가 확인 전 후보로 바뀐 뒤 다시 만들기
+    # C사가 확인 전 후보로 바뀐 뒤 다시 만들기 → 옛 초안은 결과·목록 어디에도 없다
     use_demo(_lower_c)
-    again = _by_customer(_drafts(client, h, run_id))
-    d = again["C003"]  # 지우지 않고 결과 목록에도 보인다
-    assert d["id"] == c["id"]
-    assert d["warnings"][0].startswith("[대상 제외] 이번 주 안내 대상에서 빠진 고객사입니다")
-    assert d["status"] == "draft"  # 승인 풀림
-    assert d["final_body"] == "C사 수정본"  # 담당자가 고친 글은 그대로
-    blocked = client.post(
-        f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
-    )
-    assert blocked.status_code == 409
-    assert "대상에서 빠진" in blocked.json()["detail"]
-    assert client.post(f"/api/b2/drafts/{c['id']}/send", headers=h).status_code == 409
+    assert "C003" not in _by_customer(_drafts(client, h, run_id))
+    listed = client.get(f"/api/b2/runs/{run_id}/drafts", headers=h).json()
+    assert all(d["customer_id"] != "C003" for d in listed)
+    assert client.post(f"/api/b2/drafts/{c['id']}/send", headers=h).status_code == 404
 
-    # 한 번 더 만들어도 경고는 1개만
-    third = _by_customer(_drafts(client, h, run_id))["C003"]
-    assert sum(w.startswith("[대상 제외]") for w in third["warnings"]) == 1
-
-    # 다시 대상이 되면 경고가 사라지고 승인할 수 있다
+    # 다시 대상이 되면 새 초안이 생기고 승인할 수 있다
     use_demo(None)
     back = _by_customer(_drafts(client, h, run_id))["C003"]
-    assert not any(w.startswith("[대상 제외]") for w in back["warnings"])
+    assert back["final_body"] is None
     ok = client.post(
-        f"/api/b2/drafts/{c['id']}/approve", json={"acknowledge_warnings": True}, headers=h
+        f"/api/b2/drafts/{back['id']}/approve", json={"acknowledge_warnings": True}, headers=h
     )
     assert ok.status_code == 200 and ok.json()["status"] == "approved"
 
@@ -242,7 +234,8 @@ def test_reannounce_reaches_customer_mail(
     assert "가상 고시 재안내 문장" in _staff(drafts)["ai_body"]
     for d in _by_customer(drafts).values():
         assert "가상 고시 재안내 문장" in d["ai_body"]
-        assert "해당 없습니다" not in d["ai_body"].split("2. 주간 법령")[1].split("3. ")[0]
+        law = d["ai_body"].split("주간 법령 개정 소식")[1]
+        assert law.startswith("\n   이번 주는 관련 법령의 개정이 없어")  # 재안내 글 앞 안내 문장
 
 
 def test_other_news_not_in_customer_mail(
@@ -271,3 +264,30 @@ def test_other_news_not_in_customer_mail(
     assert "C003" not in _by_customer(drafts)
     for d in drafts:
         assert news_title not in d["ai_body"], d["customer_id"]
+
+
+def test_tip_customer_names_only_in_staff_mail(
+    client: TestClient, auth_headers: dict[str, str], use_demo: Loader
+) -> None:
+    """팁 속 고객사 이름: 담당자용 요약은 그대로, 고객사 메일은 '해당 화주'로 (12/10 KHW)."""
+    use_demo(None)
+    run_id = _run(client, auth_headers)
+    tip = "회수 안내\n1) C사 수입 간장이 회수되었습니다.\n출처: 식약처 https://www.mfds.go.kr/x"
+    res = client.put(f"/api/b2/runs/{run_id}/tip", json={"tip": tip}, headers=auth_headers)
+    assert res.status_code == 200, res.text
+    drafts = _drafts(client, auth_headers, run_id)
+    assert "C사 수입 간장" in _staff(drafts)["ai_body"]
+    mail = _by_customer(drafts)["C003"]
+    assert "해당 화주 수입 간장" in mail["ai_body"] and "C사" not in mail["ai_body"]
+    assert any("해당 화주" in w for w in mail["warnings"])
+
+
+def test_hide_customers_unit() -> None:
+    from app.b2_mail.report import section3_tip as s3
+
+    assert s3.hide_customers("A사와 a사 안내", {"C001": "A사"}) == (
+        "해당 화주와 해당 화주 안내",
+        True,
+    )
+    assert s3.hide_customers("일반 안내", {"C001": "A사"}) == ("일반 안내", False)
+    assert s3.hide_customers(None, {"C001": "A사"}) == (None, False)

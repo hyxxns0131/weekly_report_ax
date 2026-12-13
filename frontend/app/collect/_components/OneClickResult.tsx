@@ -1,7 +1,7 @@
 // 버튼 하나 데모 뷰: 결과를 번호 목록 하나로 (LSH, B1-01~11 + B1-12·13 화면 묶음).
 // 표·탭 없이 한 줄씩. 이유·근거는 ? 말풍선에만 둔다. 점수·숫자·영문 규칙 이름은 보여 주지 않는다.
 import { color, space } from "../../../components/ui/tokens";
-import type { CustomerSetting, ItemRow, MatchRow, OneClickData } from "../../../lib/types/b1";
+import type { ItemRow, LawMatchRow, MatchRow, OneClickData } from "../../../lib/types/b1";
 import type { Category, LawChange, MatchRule } from "../../../lib/types/core";
 import { HelpTip } from "./HelpTip";
 import { MATCH_RULE_GUIDE, selectRuleGuide } from "./ruleGuide";
@@ -35,7 +35,17 @@ const TEXT = {
 };
 
 // 한 줄에 걸린 고객사. tip은 그 고객사 근거 한 줄 (? 말풍선용).
-export type LineCustomer = { id: string; name: string; strong: boolean; tip: string; guide: string };
+// rule·sure·reason은 고객사 카드의 근거 칸(WhyLine.tsx)이 쓴다. body = 법령 본문에 단어가 나옴.
+export type LineCustomer = {
+  id: string;
+  name: string;
+  strong: boolean;
+  tip: string;
+  guide: string;
+  rule: MatchRule | "body";
+  sure: boolean; // 확정 근거(high). false면 검토 필요
+  reason: string;
+};
 export type Line = {
   key: string;
   tag: string;
@@ -43,6 +53,8 @@ export type Line = {
   text: string;
   customers: LineCustomer[];
   reason: string; // 선별 이유 (ai_reason 또는 법령 안내)
+  item: ItemRow | null; // 원문·추출 정보 (법령 줄은 null)
+  url: string | null;
 };
 
 export function lineTips(l: Line, only?: string): string[] {
@@ -96,8 +108,14 @@ function itemLines(items: ItemRow[], matches: MatchRow[]): { lines: Line[]; irre
         strong: m.rule === "maker",
         tip: `${TEXT.rules[m.rule]} · ${m.reason}`,
         guide: MATCH_RULE_GUIDE[m.rule] ?? "",
+        rule: m.rule,
+        // 담당자가 넣은(final_matched) 고객사는 확정, AI는 신뢰도 높음일 때만 확정
+        sure: m.final_matched === true || (m.final_matched === null && m.confidence === "high" && !isReview),
+        reason: m.reason,
       })),
       reason: sel.ai_reason,
+      item: row,
+      url: row.raw.url,
     };
     if (isReview) review.push(line);
     else if (line.customers.length > 0) withCustomer.push(line);
@@ -106,25 +124,30 @@ function itemLines(items: ItemRow[], matches: MatchRow[]): { lines: Line[]; irre
   return { lines: [...withCustomer, ...noCustomer, ...review], irrelevant };
 }
 
-function lawLines(laws: LawChange[], customers: CustomerSetting[]): Line[] {
+// 12-09: 법령 고객사는 법령 카드와 같은 판단(lawMatches)을 쓴다. 제외한 고객사는 빼고,
+// 담당자가 넣은(✔) 고객사·AI 높음은 관련, AI 후보(△)는 검토 필요
+function lawLines(laws: LawChange[], lawMatches: LawMatchRow[]): Line[] {
   return laws.map((law) => {
-    const hits = customers
-      .map((c) => ({ c, food: law.related_food_types.find((f) => c.keywords.some((k) => k.food_type === f)) }))
-      .filter((x): x is { c: CustomerSetting; food: string } => x.food !== undefined);
+    const hits = lawMatches.filter((m) => m.item_id === law.id && (m.final_matched ?? m.ai_matched));
     const title = [law.law_name ?? "법령명 확인 필요", law.change_type].filter(Boolean).join(" ");
     return {
       key: law.id,
       tag: TEXT.lawTag,
-      review: false,
+      review: hits.some((m) => m.final_matched === null && m.confidence !== "high"),
       text: `${title} (${TEXT.effective(mmdd(law.effective_at))})`,
-      customers: hits.map((h) => ({
-        id: h.c.customer_id,
-        name: h.c.display_name,
+      customers: hits.map((m) => ({
+        id: m.customer_id,
+        name: m.customer_name,
         strong: false,
-        tip: `${TEXT.rules.food_type_only} · 본문에 '${h.food}' 언급 (${h.c.display_name}) · 검토 필요`,
-        guide: MATCH_RULE_GUIDE.food_type_only,
+        tip: `${TEXT.rules[m.rule]} · ${m.reason}`,
+        guide: MATCH_RULE_GUIDE[m.rule] ?? "",
+        rule: "body" as const,
+        sure: m.final_matched === true || (m.final_matched === null && m.confidence === "high"),
+        reason: m.reason,
       })),
       reason: hits.length > 0 ? TEXT.lawReason : `${TEXT.lawReason} · ${TEXT.lawNoFoodType}`,
+      item: null,
+      url: law.source_url,
     };
   });
 }
@@ -132,7 +155,7 @@ function lawLines(laws: LawChange[], customers: CustomerSetting[]): Line[] {
 /** 결과 전체를 순서대로 한 줄씩: 관련(고객사 있음) → 관련(고객사 없음) → 검토 필요 → 법령. */
 export function buildLines(data: OneClickData): { lines: Line[]; irrelevant: ItemRow[] } {
   const { lines, irrelevant } = itemLines(data.items, data.matches);
-  return { lines: [...lines, ...lawLines(data.laws, data.customers)], irrelevant };
+  return { lines: [...lines, ...lawLines(data.laws, data.lawMatches ?? [])], irrelevant };
 }
 
 function CustomerNames({ customers }: { customers: LineCustomer[] }) {

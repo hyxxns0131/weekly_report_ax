@@ -30,7 +30,7 @@
 
 | 번호 | 담당 | 기능 (기능 ID) | 화면 | 폴더 |
 |---|---|---|---|---|
-| 5 | LSH | 수집(B1-01~07), 관련/무관/검토 필요 분류(B1-08), 정보 추출(B1-09), 식품유형 정규화(B1-10), 관련 고객사 판단(B1-11), 법령 개정 수집·요약·공문 대조(B1-12~14), 설정(B1-15) | 자료 선별·고객사 매칭(자료 선별·고객사 판단·법령 정리), 설정 | `backend/app/b1_select/<기능>/`, `frontend/app/{collect,customers,law,settings}` |
+| 5 | LSH | 수집(B1-01~07), 관련/무관/검토 필요 분류(B1-08), 정보 추출(B1-09), 식품유형 정규화(B1-10), 관련 고객사 판단(B1-11), 법령 개정 수집·요약·공문 대조(B1-12~14), 설정(B1-15) | 자료 선별·고객사 매칭(자료 선별·고객사 판단·법령 정리), 설정 | `backend/app/b1_select/<기능>/`, `frontend/app/collect` |
 | 6 | KHW | 보고서 조립(B2-01), 메일 초안·수정 이력(B2-02~04), 승인·Gmail 초안·발송·보관(B2-05·08), 검증(B2-06), 오늘의 팁(B2-07) | 보고서·메일(보고서 조립·메일 초안·승인·발송·검증) | `backend/app/b2_mail/<기능>/`, `frontend/app/{drafts,evaluate}` |
 | 공통 | KHS (PM) | 공통 스키마·라우터·사이드바·단계 바(C-01), LLM(C-02), 고객사명 가리기(C-03), DB·저장소(C-04), 구글 인증(C-05), 이번 주 현황·알림(C-06), exe(C-07) | 이번 주 현황, 모든 화면의 사이드바·단계 바·알림 종 | `backend/app/core/`, `frontend/app/page.tsx`, `supabase/` |
 
@@ -43,7 +43,7 @@
    2. 자료 선별·고객사 매칭 ① 자료 선별: [이번 주 자동 수집·분석] 버튼 하나로 수집 → 선별(관련 / 무관 / 검토 필요) → 정보 추출
    3. 자료 선별·고객사 매칭 ② 고객사 판단: 부적합·검사지시마다 관련 고객사와 근거 확인
    4. 자료 선별·고객사 매칭 ③ 법령 정리: 새로 시행된 개정 요약과 공문 대조 결과 확인 (없으면 "해당 없음") → [자료 넘기기]
-   5. 보고서·메일 ①~③: 보고서 조립 → 담당자용 1통 + 고객사별 초안 확인·수정 → 승인 → (시연에서는 Gmail 초안함 저장까지)
+   5. 보고서·메일 ①~③: 보고서 조립 → 담당자용 1통 + 고객사별 초안 확인·수정 → 승인 → [복사]해서 메일 프로그램에서 보내기 (Gmail 버튼은 12/3 화면에서 뺌)
 2. **검증:** 과거 실제 보고서와 비교한 선별 누락·과다, 고객사 판단 정확도 표
 
 시연에는 가상 고객사(A사, B사)와 공개 정보만 쓴다.
@@ -81,7 +81,7 @@ weekly_report/
 │  ├─ templates/ (KHW)   config/b1 (LSH) · config/b2 (KHW)
 │  └─ tests/core (KHS) · tests/b1/<기능> (LSH) · tests/b2/<기능> (KHW)
 ├─ frontend/                      Next.js (정적 export)
-│  ├─ app/layout.tsx (KHS 고정: 사이드바 3개 + 설정, 알림 종) · page.tsx 현황 (KHS)
+│  ├─ app/layout.tsx (KHS 고정: 사이드바 3개 + 연결 설정, 알림 종) · page.tsx 현황 (KHS)
 │  ├─ app/collect · customers · law · settings   LSH
 │  ├─ app/drafts · evaluate                      KHW
 │  ├─ components/ui/                             KHS
@@ -101,8 +101,8 @@ weekly_report/
    ```
    copy .env.example .env
    ```
-3. 구글 클라우드에서 OAuth 데스크톱 앱 클라이언트를 만들고 ID·시크릿을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣는다(커밋 금지). 예전 방식(`credentials.json`을 맨 위 폴더에 두기)도 위 2개가 비어 있으면 그대로 된다. 처음 한 번 `cd backend && .venv\Scripts\python -m app.core.gmail_client`로 브라우저 로그인 → `token.json` 자동 생성.
-4. `.env`의 `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `AUTH_SECRET_KEY`를 채운다. 프로그램을 열면 첫 화면이 로그인이고, 이 계정으로 들어간다.
+3. 구글 클라우드에서 OAuth 데스크톱 앱 클라이언트를 만들고 ID·시크릿을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣는다(커밋 금지). 예전 방식(`credentials.json`을 맨 위 폴더에 두기)도 위 2개가 비어 있으면 그대로 된다. `.env`의 `GOOGLE_LOGIN_EMAILS`에 로그인할 구글 주소를 넣는다(구글 클라우드 OAuth 앱의 '테스트 사용자'에 있는 계정). 첫 화면 [Google 계정으로 로그인]을 하면 `token.json`이 자동으로 생긴다(예전 터미널 로그인 `python -m app.core.gmail_client`도 된다).
+4. `.env`의 `AUTH_SECRET_KEY`를 채운다. `ADMIN_USERNAME`, `ADMIN_PASSWORD`는 구글을 못 쓸 때 쓰는 비상용 관리자 로그인이다(로그인 화면 아래 작은 글씨).
 5. 법제처 OPEN API(`LAW_API_OC`)는 **등록한 공인 IP에서만 동작**한다. 내 PC IP를 등록해야 한다.
 
 ### backend

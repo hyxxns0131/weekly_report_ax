@@ -13,7 +13,6 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
     country = normalize_country(info.origin_country)
     if not food:
         return None
-    keywords = ", ".join(k.food_type for k in customer.keywords)
     for k in customer.keywords:
         if k.food_type == food and (k.origin_country is None or k.origin_country == country):
             return CustomerMatch(
@@ -23,7 +22,7 @@ def apply(info: ExtractedInfo, customer: Customer) -> CustomerMatch | None:
                 rule=MatchRule.origin_food_type,
                 confidence=Confidence.high,
                 reason=reason.origin_food_type_reason(
-                    country or "전 국가", food, customer.display_name, keywords
+                    country if k.origin_country else None, food, customer.display_name
                 )
                 + ("" if is_known(food) else f" · {reason.UNKNOWN_NOTE}"),
             )

@@ -99,6 +99,8 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 6. **`.gitattributes`로 줄바꿈을 통일한다.** 매일 `git pull origin dev`로 시작하고, `git add`는 자기 폴더만 한다(`git add .` 금지).
 
 ### 4-2. 파일 소유표
+> 12/7 이관: 아래 표에서 KHS가 맡던 파일·폴더와 PR 머지 권한은 2026-12-07부로 KHW가 맡는다 (AGENTS.md 0-4).
+
 
 기능 단위 상세 경로는 [AGENTS.md 4-1·4-2](AGENTS.md#4-1-전체-트리-주인--기능-id). **기능 하나를 맡으면 그 기능 폴더와 짝 파일(테스트·프롬프트·설정·화면·화면 API)만 고친다.** 같은 사람이라도 다른 기능 폴더는 다른 PR로 올린다.
 
@@ -119,7 +121,8 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | `backend/app/core/storage/schema.sql`, `supabase/migrations/` | KHS (DB, PM만) | 변경 요청만 |
 | `backend/app/b1_select/router.py` (하위 라우터 7개) | LSH | 1일차 뒤 고정. 엔드포인트는 기능 폴더 `router.py`에 |
 | `backend/app/b2_mail/router.py` (하위 라우터 5개) | KHW | 1일차 뒤 고정. 엔드포인트는 기능 폴더 `router.py`에 |
-| `frontend/app/layout.tsx` (사이드바 3개 + 설정, 맨 위 줄, 알림 종) | KHS | 변경 요청만 |
+| `frontend/app/layout.tsx` (사이드바 4개 + 설정, 맨 위 줄, 알림 종) | KHS | 변경 요청만 |
+| `frontend/app/auto-report/` (보고서 자동 생성, 12/10 추가) | KHS | 변경 요청만 |
 
 **백엔드 기능 폴더**
 
@@ -159,7 +162,7 @@ main            ← 최종 안정 버전 (PM만 반영, PR 승인 필수)
 | 경로 | 주인 | 비고 |
 |---|---|---|
 | `frontend/app/page.tsx` (이번 주 현황), `app/login/` (로그인), `app/connections/` (연결 설정) | KHS | |
-| `frontend/app/collect/`, `customers/`, `law/`, `settings/` | LSH | `_components/`에 기능별 부품 파일 (예: `UploadPanel.tsx`, `ClassifyTable.tsx`) |
+| `frontend/app/collect/`, `settings/` | LSH | `_components/`에 기능별 부품 파일 (예: `UploadPanel.tsx`, `ReviewBoard.tsx`). 12/8 `customers/`·`law/` 화면은 `collect/`로 합쳐 지움 |
 | `frontend/app/drafts/`, `evaluate/` | KHW | 같음 (예: `ReportPreview.tsx`, `DraftEditor.tsx`, `SendPanel.tsx`) |
 | `frontend/components/ui/` | KHS | 변경 요청. 바꿀 때는 LSH·KHW 둘 다 리뷰어로 (모든 화면에 영향). 단계 바(`StepBar.tsx`·`steps.ts`)와 알림(`NoticeBell.tsx`·`NoticePopup.tsx`)도 여기 |
 | `frontend/lib/api/client.ts`, `core.ts`, `lib/types/core.ts` | KHS | `types/core.ts`는 `schema.py`와 같게 |
@@ -336,7 +339,7 @@ git push origin <내 이니셜>
 - 발송 API와 Gmail 초안함 저장 API는 `status=approved`이고 `approved_by`, `approved_at`이 있는 초안만 처리한다. 아니면 409.
 - 승인 뒤 본문을 고치면 승인이 풀린다(`status=draft`).
 - 예약·일괄·자동 발송 기능은 만들지 않는다.
-- 발송한 메일은 드라이브(`DRIVE_REPORTS_FOLDER_ID`)에 보관한다.
+- 드라이브(`DRIVE_REPORTS_FOLDER_ID`)에는 **주차 마감 때 그 주 담당자용 요약 메일 1통만** 주 폴더에 자동 저장한다(12/10 SAMC 7번 답). 고객사 메일·보고서 파일은 올리지 않는다. 저장이 실패해도 마감은 그대로이고 [다시 저장]으로 다시 한다. 지난 메일은 프로그램 안 '지난 담당자용 요약'에서도 본다.
 
 ## 9. 의존성 추가
 
@@ -392,8 +395,12 @@ git push origin <내 이니셜>
 - 대조(crosscheck): 법제처 API 결과와 식약처 주간 공문을 비교해 `match / api_only / notice_only`로 표시한다. 불일치는 담당자 확인 대상.
 
 ### 11-4. 보고 기간·주차
-- 금·토·일 실행 → 이번 주(월~일), 월~목 실행 → 지난주(월~일). (기존 도구 규칙, SAMC 확인 필요)
-- 제목 주차: 보고 기간 월요일이 속한 달에서 1일이 든 주를 1주차로 센다. 예: 2026년 11월 2주차.
+- 12/7 KHW 결정 (담당자는 마감일에 메일을 예약, 월요일 8시 도착): 월~금 실행 → 그 주, 토·일 실행 → 막 끝난 주. 이번 주는 날짜로 열리고 마감은 기록만 한다.
+- **마감일 = 그 주 마지막 평일 (12/10 SAMC 답).** 보통 금요일, 금요일이 공휴일이면 목요일(예: 12/25 → 12/24, 1/1 → 12/31). 공휴일은 공공데이터포털 특일 API(`core/holidays.py`, 키는 `DATA_GO_KR_SERVICE_KEY`, `data/holidays.json` 캐시). API를 못 부르거나 그해 자료가 아직 없으면 금요일로 둔다.
+- 수집 기간 = 지난 마감일 다음 날 ~ 이번 마감일 (보통 토~금, 공휴일 주 앞뒤는 토~목·금~목 등). b1 수집은 "수집 시작 전날 = 지난 마감일"부터 받아 17시 뒤 글을 다음 주에 넣는다(LSH). 표기 기간 = 월~마감일 (`shown_start`·`shown_end`, 서버 `core/period.py`가 계산, 화면은 따로 계산하지 않음).
+- 제목 주차: 발송 월요일(보고 끝 금요일 + 3일)이 그 달 몇 번째 월요일인지 센다. 예: 11/16~11/20 → 11/23 = 2026년 11월 4주차 (과거 메일 10통, 12/5).
+- 메일 부적합 섹션 제목의 부적합일자는 표기 기간 첫 평일~마감일 (예: 11/16~11/20, 공휴일 주 12/21~12/24·10/6~10/8). 월요일 공휴일도 뺀다(과거 메일 2·6번, 12/10 KHW).
+- 같은 주는 "그 주의 금요일"(`friday_of`)로 찾는다. 보고 끝이 금·목(공휴일 주)·일(12/7 이전 옛 실행) 모두 같은 주로 묶인다. 주차 이름도 그 주 금요일 + 3일(발송 월요일) 기준이라 목요일 마감이어도 같다.
 - 부적합은 부적합일자 기준, 법령은 시행일 기준.
 
 ### 11-5. 보고서 고정 틀과 말투 (미팅 11/24)
@@ -407,7 +414,7 @@ git push origin <내 이니셜>
 
 | 대상 | 표기 |
 |---|---|
-| 부적합·검사지시 | 출처명 + 원문 링크 + 게시(부적합)일 |
+| 부적합·검사지시 | 출처명 + 원문 링크 + 게시(부적합)일 (메일 부적합 표는 과거 메일처럼 섹션 제목의 부적합일자 기간으로 대신, 12/3 KHW) |
 | 법령·고시 | 법령명, 번호, 시행일, 조항, 링크 |
 | 고객사 판단 | 판단 규칙 + 근거 문장 |
 | 오늘의 팁 | 근거 법령·고시·공전 항목 + 링크. 근거 없으면 쓰지 않는다 |

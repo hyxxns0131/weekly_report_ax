@@ -113,6 +113,8 @@ class FakeDrive:
         self.files: dict[tuple[str, str], str] = {}  # (폴더 ID, 파일 이름) → 내용
         self.uploads: list[tuple[str, str, bool]] = []  # (폴더 ID, 파일 이름, replace)
         self.fail: Exception | None = None
+        self.docs: dict[str, bool] = {}  # 파일 이름 → 구글 문서로 바꿔 올렸는지
+        self.locks: dict[str, str | None] = {}  # 파일 이름 → 잠금 이유(없으면 None)
 
     def ensure_folder(self, parent_id: str, name: str) -> str:
         if self.fail:
@@ -126,12 +128,16 @@ class FakeDrive:
         content: bytes | str,
         mime_type: str = "text/plain",
         replace: bool = False,
+        as_doc: bool = False,
+        lock: str | None = None,
     ) -> Any:
         from app.core.storage.drive import DriveFile
 
         if self.fail:
             raise self.fail
         self.uploads.append((folder_id, name, replace))
+        self.docs[name] = as_doc
+        self.locks[name] = lock
         self.files[(folder_id, name)] = content if isinstance(content, str) else content.decode()
         return DriveFile(
             id=f"f-{len(self.uploads)}",

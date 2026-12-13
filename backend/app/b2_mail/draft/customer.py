@@ -9,14 +9,25 @@
 - 예전에 만든 초안의 고객사가 다시 만들 때 대상에서 빠지면, 초안은 지우지 않고
   [대상 제외] 경고를 붙이고 승인을 푼다. 이 경고가 있으면 승인할 수 없다.
   다시 대상이 되면 초안을 다시 만들 때 경고가 사라진다.
-- 섹션 2·3은 담당자 메일과 같다 (새 개정이 없는 주의 재안내 글 포함).
+- 법령 섹션은 LSH 법령 카드에서 이 고객사를 고른 법령만 넣는다 (b1 /law/customers, 12/7).
+  재안내 글도 법령 덩어리마다 같은 기준으로 거른다. 정보가 없으면(샘플) 담당자 메일과 같다.
+- 검역 정보(오늘의 팁) 섹션은 담당자 메일과 같다.
+- 섹션 순서·빈 섹션 빼기·번호는 담당자 메일과 같은 규칙(report/service.compose).
+  그 고객사에 부적합이 없으면 부적합 섹션도 뺀다.
 - 머리말·맺음말 문구는 config/b2/mail.json의 customer_body에서만 고친다.
 """
 
 from typing import Any
 
 from app.b2_mail.report import section1_unfit, section2_law, section3_tip
-from app.b2_mail.report.service import ReportOut, config
+from app.b2_mail.report.service import (
+    ReportOut,
+    compose,
+    config,
+    drop,
+    section_order,
+    unfit_suffix,
+)
 from app.core.schema import MailDraft, SelectedItem
 
 
@@ -65,23 +76,44 @@ def body(
     customer_id: str,
     cfg: dict[str, Any] | None = None,
     reannounce: str | None = None,
+    law_customers: dict[str, list[str]] | None = None,
+    reannounce_ids: dict[str, str] | None = None,
 ) -> str:
     if cfg is None:
         from app.b2_mail.draft.service import mail_config  # service가 이 파일을 import한다
 
         cfg = mail_config()
     rcfg = config()
-    t = rcfg["section_titles"]
     m = cfg["customer_body"]
     items = related_items(out, customer_id)
-    s1 = section1_unfit.render(
-        items, {}, rcfg["empty_section1_customer"], show_customers=False, customer_id=customer_id
+    # 법령은 LSH 법령 카드에서 이 고객사를 고른 것만 (b1 /law/customers, 12/7)
+    laws, again = section2_law.for_customer(
+        out.report.section2_items, reannounce, customer_id, law_customers, reannounce_ids
     )
-    s2 = section2_law.render(out.report.section2_items, rcfg["empty_section2"], reannounce)
-    s3 = section3_tip.render(out.report.section3_tip, rcfg["empty_section3"])
-    head = "\n".join([m["greeting"], m["intro"]])
-    tail = "\n".join([m["notice"], m["closing"]])
-    return "\n\n".join([head, f"{t[0]}\n{s1}", f"{t[1]}\n{s2}", f"{t[2]}\n{s3}", tail])
+    bodies = {
+        "unfit": section1_unfit.render_unfit(
+            items, {}, "", show_customers=False, customer_id=customer_id
+        ),
+        "inspection": section1_unfit.render_inspection(items, {}, show_customers=False),
+        "law": section2_law.render(laws, again),
+        # 팁은 모든 고객사에 같이 가는 글: 고객사 이름은 '해당 화주'로 (담당자용은 실제 이름, 12/10)
+        "tip": section3_tip.render(
+            section3_tip.hide_customers(out.report.section3_tip, out.customer_names)[0]
+        ),
+    }
+    # [이번 주 빼기]로 뺀 섹션은 담당자용처럼 고객사 메일에서도 뺀다 (12/8 미팅)
+    bodies = drop(bodies, out.section_dropped)
+    if not bodies["unfit"] and not bodies["inspection"]:  # 대상이 아닌 고객사 (보통 없음)
+        # 검사지시 섹션을 이번 주 뺐으면 문장에서도 '검사지시'를 뺀다 (12/9)
+        key = "inspection" in out.section_dropped and "empty_section1_customer_unfit"
+        bodies["unfit"] = f"  {rcfg[key or 'empty_section1_customer']}"
+    order = out.section_order or section_order(None, rcfg)
+    # 부적합 기간도 담당자용처럼 제목 뒤에 붙인다: 어느 주 자료인지 고객사도 알 수 있게 (12/5)
+    period = unfit_suffix(rcfg, out.report.period_end)
+    keep = [s for s in out.keep_empty if s not in out.section_dropped]  # 보고서 자동 생성 (12/10)
+    sections = compose(bodies, order, {**rcfg, "keep_empty": keep}, period)
+    # 인사·맺음말·끝 안내 문장은 넣지 않는다 (Gmail 명함이 붙인다, 과거 메일에 없음)
+    return "\n\n".join([m["intro"], sections])
 
 
 DROPPED_MARK = "[대상 제외]"  # 이 표시가 붙은 초안은 승인할 수 없다 (send/approve.py)
@@ -97,7 +129,12 @@ def is_dropped(d: MailDraft) -> bool:
 
 
 def warnings(out: ReportOut, customer_id: str, cfg: dict[str, Any]) -> list[str]:
+    w = cfg["customer_warnings"]
+    found: list[str] = []
     count = len(pending_items(out, customer_id))
-    if not count:
-        return []
-    return [cfg["customer_warnings"]["pending_items"].format(count=count)]
+    if count:
+        found.append(w["pending_items"].format(count=count))
+    tip = out.report.section3_tip
+    if section3_tip.render(tip) and section3_tip.hide_customers(tip, out.customer_names)[1]:
+        found.append(w["tip_names_hidden"])
+    return found

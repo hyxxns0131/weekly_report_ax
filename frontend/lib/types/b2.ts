@@ -43,7 +43,13 @@ export interface ReportOut {
   review_needed: number;
   customer_names: Record<string, string>;
   check: string; // 화면 전용 확인 목록 (메일 초안에 넣지 않음). 없으면 ""
+  section_order: SectionId[]; // 이번 조립에 쓴 섹션 순서 (빠진 섹션 포함)
+  section_counts: Partial<Record<SectionId, number>>; // 내용이 있는 섹션만 (값 = 건수, 이번 주 뺀 섹션도 있음)
+  section_dropped: SectionId[]; // [이번 주 빼기]로 뺀 섹션 (12/8 미팅, 이 주에만)
 }
+
+// 보고서 섹션 상자 4개 (backend/config/b2/report.json section_names와 같게)
+export type SectionId = "unfit" | "inspection" | "law" | "tip";
 
 export interface DraftHistoryRow {
   edited_by: string;
@@ -55,16 +61,42 @@ export interface DraftHistoryRow {
 export interface TipTopic {
   id: string;
   title: string;
-  kind: "fixed" | "week"; // 고정 주제 / 이번 주 자료에서 만든 주제
+  category: string; // 분야 (12/10 KHW: 신고·서류 / 검사 / 표시·성분 / 영업·기타 + 담당자가 만든 분야)
+  kind: string; // 늘 "fixed" ('이번 주 자료에서' 주제는 12/10 지움)
+  custom: boolean; // 담당자가 화면에서 추가한 주제 (고치기·지우기 가능)
   guide: string;
-  basis: string[]; // 근거·출처 줄 + 링크 (설정·원문 값, AI가 쓰지 않음)
+  basis: string[]; // 근거·출처 줄 + 링크 (설정·담당자 값, AI가 쓰지 않음)
   facts: string[];
+  basis_changed_on: string | null; // 근거(법령·기준)가 바뀐 날 "YYYY-MM-DD". 이 날 전 지난 글에 경고
 }
 
 export interface TipTopics {
   topics: TipTopic[];
-  suggested_id: string | null; // 미리 골라 둘 주제: 부적합 주제 먼저, 없으면 고정 주제 돌아가며
-  week_error: string | null; // b1 결과를 못 읽으면 고정 주제만
+  categories: string[]; // 분야 순서
+  suggested_id: string | null; // 미리 골라 둘 주제: 고정 주제를 주마다 돌아가며 (12/5)
+}
+
+// [+ 주제 추가]·[고치기] 창 값. 기본 주제는 basis_changed_on만 바뀐다.
+export interface TipTopicInput {
+  title: string;
+  category: string;
+  guide: string;
+  links: string[]; // 근거 줄 ("자료 이름 https://…"), 1개 이상 링크 필요
+  basis_changed_on: string | null;
+}
+
+/** 팁 재료로 고르는 이번 주 게시판 글 (GET /b2/runs/{id}/tips/board, 12/12) */
+export interface BoardPost {
+  item_id: string;
+  source: string;
+  source_name: string; // 예: 정보마루 관련법령·정책소식
+  title: string;
+  body: string;
+  posted_at: string | null;
+  url: string | null;
+}
+export interface BoardPosts {
+  items: BoardPost[];
 }
 
 export interface TipDraft {
@@ -81,7 +113,7 @@ export interface SendInfo {
   body_format: string; // "html" | "text"
 }
 
-// B2-08 드라이브 보관 기록 (backend b2_mail/send/archive.py와 같게)
+// B2-08 담당자용 요약 메일 드라이브 저장 기록 (backend b2_mail/send/archive.py와 같게, 12/10 SAMC)
 export interface ArchiveRecord {
   name: string | null;
   link: string | null;
@@ -92,8 +124,62 @@ export interface ArchiveRecord {
 
 export interface ArchiveState {
   folder_set: boolean; // 보관 폴더 ID가 있는지 (값은 화면에 오지 않는다)
-  folder_name: string | null;
-  report_confirmed: boolean;
-  report: ArchiveRecord | null;
-  drafts: Record<string, ArchiveRecord>; // 초안 ID → 기록
+  folder_name: string | null; // 이 주 폴더 이름 ('월~마감일 주간 검역 보고')
+  file_name: string | null; // '2026년 12월 2주차 담당자용 요약 메일' (구글 문서)
+  staff: ArchiveRecord | null;
+}
+
+// 프로그램 안 이력 한 줄: 주마다 담당자용 요약 메일 하나
+export interface ArchiveHistoryItem {
+  run_id: number;
+  week_label: string;
+  shown_start: string;
+  shown_end: string;
+  closed_at: string | null;
+  closed_by: string | null;
+  draft_id: number | null;
+  subject: string | null;
+  status: string | null; // draft | approved | sent
+  archive: ArchiveRecord | null;
+}
+
+// 재안내 칸 고르기 목록 한 줄 (b1 #96 재안내 허용 법령 → b2 메일 양식 글)
+// 지난 안내 불러오기 한 줄 (B2-01·07, 12/8 미팅 "지난 안내는 기간 제한 없이 다시 쓰기")
+export interface PastTips {
+  items: PastText[];
+  warn: string; // 기준이 바뀌기 전 글에 붙이는 경고 문구
+}
+
+export interface PastText {
+  run_id: number | null; // 이 글을 마지막으로 쓴 주 (과거 메일에서 넣은 팁은 null)
+  week_label: string; // "2026년 12월 1주차"
+  title: string; // 법령명들 또는 팁 주제·첫 줄
+  text: string; // 글상자에 넣을 글
+  kind: "law" | "fixed" | "other" | "own" | "upload"; // 법령 재안내 / 팁: 고정 주제·지금은 없는 주제·직접 쓴 글·AI 요약(올린 자료)
+  topic_id: string | null;
+  sent_on: string | null; // 그 주 메일을 보낸 날 "12/05" (참고용)
+  weeks: number; // 같은 글을 쓴 주 수
+  written_on: string | null; // 쓴 날 (그 주 마감 금요일, 과거 메일은 발송일)
+  // 아래는 '지난 팁 불러오기'만 채운다 (법령 재안내는 기본값)
+  key: string; // 목록 키 ("run:12", "mail:3")
+  group: string; // 묶음 (분야 · 예전 주제 · 직접 쓴 글)
+  from_mail: boolean; // 과거 메일 10통에서 넣은 글
+  mail_week: string | null; // 과거 메일 제목 주차 "8월 1주차"
+  older: boolean; // 같은 주제의 더 최근 글이 있음 → "예전 글"
+  basis_changed: boolean; // 그 주제의 '기준 바뀐 날짜'보다 먼저 쓴 글 → 경고
+}
+
+export interface ReannounceOption {
+  law_id: string;
+  title: string; // 고르기 목록 이름
+  text: string; // 재안내 칸에 넣을 글 (조문 원문 없음)
+  articles: string | null; // 조문 원문: [원문 보기] 전용, 메일에 넣지 않는다
+  ai_used: boolean; // 확인한 요지가 없어 AI 발췌를 씀 → "확인 필요" 경고
+  source_url: string | null;
+  promulgated_at?: string | null; // 고르기 목록에 붙이는 공포·고시일 (12/10)
+  effective_at?: string | null; // 시행일
+  // b1 재안내 후보가 붙여 주는 정보 (#165, 12/11). 화면 표시용, 메일에는 안 들어간다
+  when?: string | null; // "곧 시행" · "이미 시행" · "시행일 확인 필요"
+  last_announced?: string | null; // 마지막으로 안내한 주차
+  how?: string | null; // "새 법령" · "재안내" · "과거 메일"
 }

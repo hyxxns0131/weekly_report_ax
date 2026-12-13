@@ -6,6 +6,7 @@ HTML은 2026-12-01 화면 구조를 본뜬 짧은 조각이고, 회사·제품�
 from datetime import date
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.b1_select.collect import impfood_site
 from app.b1_select.collect.sources import impfood_inspection as M
@@ -145,3 +146,70 @@ def test_pummok_label_needs_exact_name() -> None:
     text = "○ 품목제조보고번호 : 12345\n○ 대상 품목 : 가상 원두(씨앗, 건조)"
     assert M.fields_of("가상 글", text)["식품유형"] == "가상 원두(씨앗, 건조)"
     assert "식품유형" not in M.fields_of("가상 글", "○ 품목제조보고번호 : 12345")
+
+
+# ── 검사기간 (12-03 KHW 요청) ── 모양은 2026-12-03 정보마루 실제 글을 본떴고 내용은 가상이다.
+
+
+def test_period_full_dates() -> None:
+    assert M.parse_period("2026.11.23.~2026.12.31.(접수일 기준)") == (
+        date(2026, 11, 23),
+        date(2026, 12, 31),
+    )
+
+
+def test_period_end_year_omitted() -> None:
+    assert M.parse_period("2026. 11. 9. ~ 11. 20.(접수일 기준 10일)") == (
+        date(2026, 11, 9),
+        date(2026, 11, 20),
+    )
+
+
+def test_period_crosses_year_and_until_release() -> None:
+    assert M.parse_period("12. 20. ~ 1. 10.", 2026) == (date(2026, 12, 20), date(2027, 1, 10))
+    assert M.parse_period("2026. 11. 9. ~ 별도 해제 시까지") == (date(2026, 11, 9), None)
+    assert M.parse_period("별도 해제 시까지") == (None, None)
+
+
+def test_period_fields_from_detail() -> None:
+    text = (
+        "겨울철 가상 수산물 검사를 강화합니다.\n"
+        "가. 검사기간 : 2026. 11. 9. ~ 11. 20.(접수일 기준)\n"
+    )
+    f = M.fields_of("겨울철 가상 수산물 검사강화", text, date(2026, 11, 5))
+    assert f["검사기간"].startswith("2026. 11. 9.")
+    assert (f["기간시작"], f["기간종료"]) == ("2026-11-09", "2026-11-20")
+
+
+def test_period_without_label_and_missing() -> None:
+    loose = "2026. 11. 9. ~ 11. 20. 접수 건부터 정밀검사"
+    f = M.fields_of("가상 검사강화", loose, date(2026, 11, 5))
+    assert (f["기간시작"], f["기간종료"]) == ("2026-11-09", "2026-11-20")
+    g = M.fields_of("가상국산 과실주 검사지시", M.parse_detail(DETAIL_A))
+    assert "기간시작" not in g and "기간종료" not in g  # 본문에 기간이 없으면 비워 둔다
+
+
+def test_period_reaches_extracted(client: TestClient, auth_headers: dict[str, str]) -> None:
+    """수집 칸(기간시작·기간종료) → 추출 period_start·period_end."""
+    from app.b1_select.collect.base import rows_to_result
+    from app.b1_select.extract.service import extract_item
+    from app.core.storage import repo
+
+    run_id = client.post(
+        "/api/core/runs", json={"reference_date": "2026-11-25"}, headers=auth_headers
+    ).json()["id"]
+    text = "가. 검사기간 : 2026. 11. 23. ~ 12. 31.\n○ 식품유형 : 가상 수산물"
+    row = {
+        "title": "가상국산 수산물 검사강화",
+        "posted_at": "2026-11-23",
+        "key": "9",
+        "body": text,
+        "fields": M.fields_of("가상국산 수산물 검사강화", text, date(2026, 11, 23)),
+    }
+    res = rows_to_result(
+        M.SOURCE_ID, [row], run_id, date(2026, 11, 17), date(2026, 11, 30), label="정보마루"
+    )
+    raw = res.items[0]
+    repo.save_raw(raw)
+    info = extract_item(raw)
+    assert (info.period_start, info.period_end) == (date(2026, 11, 23), date(2026, 12, 31))

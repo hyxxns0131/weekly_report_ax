@@ -1,7 +1,7 @@
 """섹션 3 오늘의 팁 (B2-07, RULES.md 12장). 근거 없는 팁은 넣지 않는다.
 
 - 근거 있음 = "근거:" 또는 "출처:"로 시작하는 줄 + 링크(http…)가 팁 글 안에 모두 있음.
-- 근거가 없으면 본문은 "해당 없음", 담당자 확인용(check_lines, 보고서 맨 끝)에 이유를 적는다.
+- 팁이 없거나 근거가 없으면 섹션을 뺀다(빈 글). 이유는 담당자 확인용(check_lines)에 적는다.
 - "최신본 확인 필요"가 남아 있으면 넣되 담당자 확인용에 알린다.
 - 문구는 config/b2/report.json의 "section3"에만 둔다.
 """
@@ -9,7 +9,23 @@
 import re
 from typing import Any
 
+from app.core import masking
+
 LINK = re.compile(r"https?://\S+")
+# 12/8 전 근거 줄 모양 "국가법령정보센터: https://…" (사이트 이름 + 콜론 + 주소만 있는 줄)
+_SITE_LINE = re.compile(r"^(?P<name>[^\s:][^:]{0,29}?)\s*:\s*(?P<url>https?://\S+)$")
+
+
+def _site_to_source(line: str) -> str:
+    """'사이트: 주소' 줄 → '출처: 사이트 주소' (메일에서 사이트 이름에 링크가 걸리게, 12/8 미팅).
+
+    예전에는 "국가법령정보센터: 출처"처럼 "출처" 두 글자에만 링크가 걸렸다.
+    "출처:"·"근거:"로 시작하는 줄은 그대로 둔다.
+    """
+    m = _SITE_LINE.match(line)
+    if not m or m.group("name") in _text()["basis_markers"]:
+        return line
+    return f"출처: {m.group('name')} {m.group('url')}"
 
 
 def _text() -> dict[str, Any]:
@@ -17,6 +33,24 @@ def _text() -> dict[str, Any]:
 
     data: dict[str, Any] = config()["section3"]
     return data
+
+
+_TOKEN = re.compile(r"\[C\d{3,}\]")  # masking.token() 모양
+
+
+def hide_customers(tip: str | None, names: masking.NameMap) -> tuple[str | None, bool]:
+    """고객사 메일용 팁: 고객사 이름을 '해당 화주'로 바꾼다.
+
+    팁은 모든 고객사에 같이 가는 글이라 다른 고객사 이름이 나가면 안 된다 (12/10 KHW).
+
+    담당자용 요약은 이 함수를 쓰지 않는다(실제 이름 그대로). 바꾼 게 있으면 True.
+    """
+    if not tip:
+        return tip, False
+    masked = masking.mask(tip, names)
+    if masked == tip:
+        return tip, False
+    return _TOKEN.sub(_text()["customer_hidden"], masked), True
 
 
 def has_basis(tip: str | None) -> bool:
@@ -29,15 +63,27 @@ def has_basis(tip: str | None) -> bool:
 
 
 def _body(tip: str) -> list[str]:
-    lines = [ln.rstrip() for ln in tip.strip().splitlines() if ln.strip()]
-    return [f"   - {lines[0].strip()}", *(f"     {ln.strip()}" for ln in lines[1:])]
+    """담당자가 쓴 줄바꿈·빈 줄을 그대로 둔다. 앞에 "- "를 붙이지 않는다.
+
+    과거 메일 9·10번 모양: "1) …" 빈 줄 "2) …". 빈 줄이 여러 개 이어지면 하나로 줄인다.
+    """
+    out: list[str] = []
+    for ln in tip.strip().splitlines():
+        if ln.strip():
+            out.append(f"   {_site_to_source(ln.strip())}")
+        elif out and out[-1]:
+            out.append("")
+    return out
 
 
-def render(tip: str | None, empty: str) -> str:
-    """본문만 만든다 (담당자용·고객사 메일 공통). 근거 없는 팁은 넣지 않는다."""
-    t = _text()
-    body = [f"   {t['intro']}", *_body(tip)] if tip and has_basis(tip) else [f"   {empty}"]
-    return "\n".join(body)
+def render(tip: str | None) -> str:
+    """본문만 만든다 (담당자용·고객사 메일 공통).
+
+    팁이 없거나 근거 없는 팁이면 빈 글("") — 섹션을 통째로 뺀다(과거 메일 8번).
+    """
+    if not (tip and has_basis(tip)):
+        return ""
+    return "\n".join([f"   {_text()['intro']}", "", *_body(tip)])  # 소개 문장 뒤 빈 줄 (과거 메일)
 
 
 def check_lines(tip: str | None) -> list[str]:

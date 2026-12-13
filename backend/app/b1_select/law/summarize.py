@@ -5,13 +5,17 @@
 related_food_types는 법령명·조문·제개정 이유에 나온 식품유형 단어(food_type/normalize.py).
 """
 
+import re
 from datetime import date
 from typing import Any
 
 from app.b1_select.food_type.normalize import find_food_types
 from app.core.schema import Crosscheck, LawChange
 
-DETAIL_URL = "https://www.law.go.kr/DRF/lawService.do?target=admrul&ID={serial}&type=HTML"
+# 사람이 여는 원문 링크는 국가법령정보센터 공개 화면으로 둔다 (12-07).
+# DRF/lawService.do는 OPEN API라 OC 없이 브라우저로 열면 "사용자 인증에 실패"가 뜨고,
+# OC를 붙이면 우리 API 아이디가 메일·화면에 노출된다.
+DETAIL_URL = "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq={serial}"
 LAW_URL = "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={mst}"
 
 
@@ -101,8 +105,11 @@ def from_law(row: dict[str, Any], detail: dict[str, Any] | None) -> LawChange:
 
 
 def _url(link: str | None, serial: str) -> str | None:
-    """응답에 절대 링크(행정규칙상세링크)가 있으면 그것을, 없으면 일련번호로 만든 링크."""
-    if link and link.startswith("http"):
+    """절대 링크가 있으면 그것을, 없으면 일련번호로 만든 공개 화면 링크.
+
+    OPEN API 주소(/DRF/, OC 포함)는 브라우저로 못 열고 OC가 노출되므로 링크로 쓰지 않는다.
+    """
+    if link and link.startswith("http") and "/DRF/" not in link:
         return link
     return DETAIL_URL.format(serial=serial) if serial else None
 
@@ -126,10 +133,53 @@ def from_public_row(r: dict[str, Any]) -> LawChange:
     )
 
 
+EXCERPT_LEN = 300
+EXCERPT_MARK = "… (원문 발췌)"
+# 문장 끝: "~다." "~임." "~함." "~음." 또는 두 글자 이상 한글 뒤 마침표.
+# "가." "나." 같은 목록 번호는 문장 끝으로 보지 않는다.
+SENTENCE_END = re.compile(r"(?:[다임함음]\.|(?<=[가-힣]{2})[.。])(?=\s|$)")
+PAIRS = {"(": ")", "[": "]", "「": "」", "『": "』", "<": ">", "（": "）"}
+
+
+def drop_open_fragment(text: str) -> str:
+    """잘린 끝에 남은 닫히지 않은 괄호 조각을 뗀다. 예: "… 개정 [안 제2. 3. 5) (3)" → "… 개정"."""
+    stack: list[int] = []
+    for i, ch in enumerate(text):
+        if ch in PAIRS:
+            stack.append(i)
+        elif stack and ch == PAIRS[text[stack[-1]]]:
+            stack.pop()
+    return text[: stack[0]].rstrip(" ,·ㆍ") if stack else text
+
+
+def cut_excerpt(text: str, limit: int = EXCERPT_LEN) -> str:
+    """limit자 안에서 문장 끝에서 자르고, 닫히지 않은 괄호 조각은 뺀다 (12-03 KHW 피드백)."""
+    if len(text) <= limit:
+        return text
+    return _trim(text[:limit]) + EXCERPT_MARK
+
+
+def _trim(head: str) -> str:
+    """잘린 글을 마지막 문장 끝(앞 1/3보다 뒤), 없으면 마지막 띄어쓰기에서 끊고 괄호 조각을 뗀다."""
+    ends = list(SENTENCE_END.finditer(head))
+    if ends and ends[-1].end() >= len(head) // 3:
+        head = head[: ends[-1].end()]
+    elif " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return drop_open_fragment(head).rstrip()
+
+
+def tidy_excerpt(text: str | None) -> str | None:
+    """이미 저장된 발췌(예전: 300자에서 그냥 자름)의 끝 조각을 정리한다. 잘리지 않은 글은 그대로."""
+    if not text or not text.endswith(EXCERPT_MARK):
+        return text
+    return _trim(text[: -len(EXCERPT_MARK)].rstrip()) + EXCERPT_MARK
+
+
 def summarize(reason: str | None) -> str | None:
-    """LLM 연결 전: 원문 발췌(앞 300자). 원문이 없으면 None → "확인 필요"."""
+    """LLM 연결 전: 원문 발췌(앞 300자 안, 문장 단위). 원문이 없으면 None → "확인 필요"."""
     if not reason:
         return None
     body = "\n".join(line for line in reason.splitlines() if not _is_heading(line))
     text = " ".join((body or reason).split())
-    return text if len(text) <= 300 else text[:300] + "… (원문 발췌)"
+    return cut_excerpt(text)

@@ -11,6 +11,15 @@ CREATE TABLE IF NOT EXISTS weekly_run (
     created_at      TEXT NOT NULL
 );
 
+-- 주차 마감 (C-06, 12/7 KHW): 메일을 보내고 체크리스트를 채워 마감하면 다음 주가 열린다.
+-- 마감을 풀면 이 줄을 지운다. weekly_run에 칸을 더하지 않고 표를 따로 둔 것은 이미 있는 DB에도
+-- CREATE IF NOT EXISTS만으로 바로 생기게 하려고다.
+CREATE TABLE IF NOT EXISTS run_close (
+    run_id      INTEGER PRIMARY KEY REFERENCES weekly_run(id),
+    closed_by   TEXT NOT NULL,
+    closed_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS raw_item (
     id            TEXT PRIMARY KEY,
     run_id        INTEGER NOT NULL REFERENCES weekly_run(id),
@@ -172,4 +181,19 @@ CREATE TABLE IF NOT EXISTS notice_state (
     read_at       TEXT,
     dismissed_by  TEXT,
     dismissed_at  TEXT
+);
+
+-- PC끼리 작업 공유 (core/sync, 12/12 HS). 줄마다 마지막으로 맞춘 내용의 지문(hash).
+-- 지문이 지금 줄과 다르면 이 PC에서 고친 것 → Supabase team_sync에 올린다. '×'는 지운 줄.
+CREATE TABLE IF NOT EXISTS sync_state (
+    tbl   TEXT NOT NULL,
+    gkey  TEXT NOT NULL,
+    hash  TEXT NOT NULL,
+    PRIMARY KEY (tbl, gkey)
+);
+
+-- 공유 상태 값 (pc_id: PC 구분용 임의 id, cursor: 마지막으로 받은 Supabase 시각)
+CREATE TABLE IF NOT EXISTS sync_meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
 );

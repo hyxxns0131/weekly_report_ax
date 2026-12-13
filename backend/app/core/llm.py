@@ -97,12 +97,25 @@ def current() -> tuple[Provider, str]:
     saved = _load_saved()
     p = saved.get("provider") or s.ai_provider
     provider: Provider = p if p in PROVIDERS else "claude"
+    return provider, model_for(provider)
+
+
+def model_for(provider: Provider) -> str:
+    """그 회사에 쓸 모델. 화면에서 고른 값 > .env 값 > ai_models.json 첫 항목.
+    교차검증(b1 match/cross_check)처럼 두 회사를 함께 부를 때 쓴다."""
+    s = get_settings()
+    saved = _load_saved()
     models = saved.get("models", {}) if isinstance(saved.get("models"), dict) else {}
     env_model = s.openai_model if provider == "openai" else s.claude_model
     model = str(models.get(provider) or env_model or "")
     if not model:
         model = (_config_models().get(provider) or [""])[0]
-    return provider, model
+    return model
+
+
+def key_set(provider: Provider) -> bool:
+    """그 회사 키가 .env에 있는지 (값은 돌려주지 않는다)."""
+    return bool(_key(provider))
 
 
 def _key(provider: Provider) -> str:
@@ -260,35 +273,99 @@ def test_connection() -> AiTest:
 # ---------------------------------------------------------------- 호출
 
 
+class Attachment(BaseModel):
+    """AI에 함께 보내는 파일 (PDF·사진). 보내기 전에 고객사 이름 검사는 부르는 쪽이 한다."""
+
+    name: str
+    mime: str  # application/pdf, image/png, image/jpeg, image/webp, image/gif
+    data: str  # base64 (data: 머리 없이)
+
+
+def _openai_content(user: str, files: list[Attachment]) -> str | list[dict[str, Any]]:
+    if not files:
+        return user
+    parts: list[dict[str, Any]] = []
+    for f in files:
+        url = f"data:{f.mime};base64,{f.data}"
+        if f.mime == "application/pdf":
+            parts.append({"type": "file", "file": {"filename": f.name, "file_data": url}})
+        else:
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+    return [*parts, {"type": "text", "text": user}]
+
+
+def _anthropic_content(user: str, files: list[Attachment]) -> str | list[dict[str, Any]]:
+    if not files:
+        return user
+    parts: list[dict[str, Any]] = []
+    for f in files:
+        kind = "document" if f.mime == "application/pdf" else "image"
+        parts.append(
+            {"type": kind, "source": {"type": "base64", "media_type": f.mime, "data": f.data}}
+        )
+    return [*parts, {"type": "text", "text": user}]
+
+
+def _post(
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    temperature: float | None,
+    files: list[Attachment],
+) -> httpx.Response:
+    timeout = httpx.Timeout(180.0 if files else 90.0, connect=10.0)
+    if temperature is not None:
+        res = httpx.post(
+            url, headers=headers, json={**payload, "temperature": temperature}, timeout=timeout
+        )
+        if not (res.status_code == 400 and "temperature" in res.text):
+            return res
+    return httpx.post(url, headers=headers, json=payload, timeout=timeout)
+
+
 def call_json(
-    system: str, user: str, prompt_version: str, max_tokens: int = 1500
+    system: str,
+    user: str,
+    prompt_version: str,
+    max_tokens: int = 1500,
+    files: list[Attachment] | None = None,
+    provider: Provider | None = None,
+    temperature: float | None = None,
 ) -> dict[str, Any]:
     """JSON 한 개를 돌려받는 호출. 고객사 정보가 들어가면 먼저 masking.mask()를 거친다(7장 4).
 
     LLM_ENABLED=false거나 키가 없으면 AiError. 부르는 쪽은 규칙 결과로 돌아간다.
     호출마다 모델·프롬프트 버전·토큰·소요 시간을 로그에 남긴다(7장 8).
+    files: PDF·사진을 함께 보낸다 (B2-07 업로드 요약, 12/10). 파일 내용은 로그에 남기지 않는다.
+    provider: 회사를 정해 부른다 (b1 교차검증). 비우면 화면에서 고른 회사.
+    temperature: 주면 보낸다. 모델이 temperature를 받지 않으면(400) 빼고 한 번 더 보낸다.
     """
+    files = files or []
     if not get_settings().llm_enabled:
         raise AiError("AI가 꺼져 있습니다")
-    provider, model = current()
+    if provider is None:
+        provider, model = current()
+    else:
+        model = model_for(provider)
     key = _key(provider)
     if not key or not model:
         raise AiError("AI 키나 모델이 설정되지 않았습니다")
     start = time.monotonic()
     try:
         if provider == "openai":
-            res = httpx.post(
+            res = _post(
                 f"{OPENAI_BASE}/chat/completions",
-                headers={"Authorization": f"Bearer {key}"},
-                json={
+                {"Authorization": f"Bearer {key}"},
+                {
                     "model": model,
                     "messages": [
                         {"role": "system", "content": system},
-                        {"role": "user", "content": user},
+                        {"role": "user", "content": _openai_content(user, files)},
                     ],
                     "response_format": {"type": "json_object"},
                 },
-                timeout=httpx.Timeout(90.0, connect=10.0),
+                temperature,
+                files,
             )
             if res.status_code != 200:
                 raise AiError(_err_text(res))
@@ -297,16 +374,17 @@ def call_json(
             usage = body.get("usage", {})
             tokens = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
         else:
-            res = httpx.post(
+            res = _post(
                 f"{ANTHROPIC_BASE}/messages",
-                headers={"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION},
-                json={
+                {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION},
+                {
                     "model": model,
                     "max_tokens": max_tokens,
                     "system": system + "\n\nJSON 객체 하나만 출력한다.",
-                    "messages": [{"role": "user", "content": user}],
+                    "messages": [{"role": "user", "content": _anthropic_content(user, files)}],
                 },
-                timeout=httpx.Timeout(90.0, connect=10.0),
+                temperature,
+                files,
             )
             if res.status_code != 200:
                 raise AiError(_err_text(res))
@@ -317,11 +395,12 @@ def call_json(
     except httpx.HTTPError as e:
         raise AiError("AI 서버에 접속하지 못했습니다") from e
     log.info(
-        "AI 호출 provider=%s model=%s prompt=%s tokens=%s ms=%d",
+        "AI 호출 provider=%s model=%s prompt=%s tokens=%s files=%d ms=%d",
         provider,
         model,
         prompt_version,
         tokens,
+        len(files),
         int((time.monotonic() - start) * 1000),
     )
     s = text.strip()

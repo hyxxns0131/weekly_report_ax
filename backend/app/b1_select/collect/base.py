@@ -8,9 +8,8 @@
   없으면 수동 업로드로 남긴다.
 - demo: 늘 더미. samples/b1_input/demo/<출처id>.json에 저장해 둔 응답을 읽는다.
 - manual: 수동 업로드만.
-- auto: 출처 수집기가 정한 방식. API가 없는 정보마루 게시판은 화면을 읽는다(impfood_site.py).
-- gmail: sources.json gmail_query에 맞는 메일만 읽는다
-  (경인청 뉴스레터, sources/gyeongin_newsletter.py).
+- auto: 출처 수집기가 정한 방식. API가 없는 정보마루·식약처·경인청 게시판은 화면을 읽는다
+  (impfood_site.py, mfds_board.py, sources/gyeongin_newsletter.py).
 
 API·더미 모두 같은 행 형식(Row)을 rows_to_result()로 RawItem으로 바꾼다.
 그래서 저장(로컬 DB·서버 DB)·업데이트 날짜·선별·고객사 판단이 같은 길로 이어진다.

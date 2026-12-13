@@ -116,6 +116,39 @@ def test_customer_mail_saved_without_recipient(
     assert fake_gmail.message(gid)["To"] is None
 
 
+def test_customer_mail_subject_ends_with_customer_name(
+    client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
+) -> None:
+    """임시보관함에서 화주를 헷갈리지 않게 고객사 메일 제목 끝에 ' - 화주 이름' (12/11)."""
+    a = drafts["C001"]
+    _approve(client, auth_headers, a["id"])
+    gid = _gmail(client, auth_headers, a["id"]).json()["gmail_draft_id"]
+    assert fake_gmail.message(gid)["Subject"] == f"{a['subject']} - A사"
+    # 프로그램 안 제목은 그대로 (Gmail에 넣을 때만 붙인다)
+    got = client.get(f"/api/b2/runs/{drafts['_run']['id']}/drafts", headers=auth_headers).json()
+    assert next(d for d in got if d["id"] == a["id"])["subject"] == a["subject"]
+
+
+def test_customer_mail_not_saved_when_name_unknown(
+    client: TestClient,
+    auth_headers: H,
+    drafts: dict[str, Any],
+    fake_gmail: FakeDrafts,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """화주 이름을 못 읽으면 이름 없는 제목으로 넣지 않는다 (다른 화주에게 잘못 갈 수 있음)."""
+
+    def broken(token: str | None, source: str = "api") -> dict[str, str]:
+        raise RuntimeError("b1 연결 끊김")
+
+    monkeypatch.setattr(gmail_draft, "load_customer_names", broken)
+    _approve(client, auth_headers, drafts["C001"]["id"])
+    res = _gmail(client, auth_headers, drafts["C001"]["id"])
+    assert res.status_code == 502
+    assert "화주 이름을 읽지 못해" in res.json()["detail"]
+    assert fake_gmail.calls == []
+
+
 def test_deleted_in_gmail_creates_new(
     client: TestClient, auth_headers: H, drafts: dict[str, Any], fake_gmail: FakeDrafts
 ) -> None:

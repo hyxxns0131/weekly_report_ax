@@ -1,37 +1,39 @@
 "use client";
 // B2-01 보고서 미리보기 (KHW).
-// - 발송할 본문(report.text)과 b1에서 정리할 것(report.check)을 나눠 보여 준다.
+// - 발송할 본문(report.text)과 메일에 넣기 전 확인할 것(report.check)을 나눠 보여 준다.
 //   check는 화면 전용이라 메일 초안에 들어가지 않는다. 확인·확정은 b1 화면에서 한다.
 // - [본문 복사]는 본문(report.text)만 복사한다.
-// - 섹션 2 재안내 글을 저장하면 보고서를 다시 조립해 이 상자에 보여 준다 (page.tsx는 그대로).
+// - 법령 재안내 글은 오늘의 팁처럼 보고서 위 칸(ReannouncePanel)에서 쓴다.
 import { useState } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
-import { buildReport, setReannounce } from "../../../lib/api/b2/report";
 import type { ReportOut } from "../../../lib/types/b2";
+import type { Run } from "../../../lib/types/core";
 
 const TEXT = {
   title: "주간 보고서",
   bodyLabel: "발송할 본문",
-  checkLabel: "⚠ b1에서 정리할 것 · 메일에 들어가지 않음",
+  checkLabel: "⚠ 메일에 넣기 전 확인할 것 · 메일에 들어가지 않음",
   checkHelp:
-    "이 목록은 메일 초안에 들어가지 않아요. 수집·선별, 고객사 판단 화면에서 정리한 뒤 [보고서 조립]을 다시 눌러 주세요.",
-  checkWarn: "⚠ b1에서 정리할 것이 있어요. 아래 주황 상자를 확인해 주세요.",
+    "이 목록은 메일 초안에 들어가지 않아요. 자료 선별·고객사 판단·법령 정리 화면에서 확인한 뒤 [보고서 조립]을 다시 눌러 주세요.",
+  // 주황 상자의 "■ 묶음 이름 (N건)" 줄을 세어 무엇을 몇 건 봐야 하는지 한 줄로 알려 준다.
+  // 건수가 없는 안내 줄(재안내·오늘의 팁 안내 등)은 "안내 N개"로 함께 센다.
+  checkWarn: (total: number, parts: string[], hints: number) => {
+    const hintText = hints > 0 ? `안내 ${hints}개` : "";
+    if (total > 0) {
+      const all = [...parts, hintText].filter(Boolean).join(" · ");
+      return `⚠ 메일에 넣기 전 확인할 것 ${total}건 · ${all} (아래 주황 상자)`;
+    }
+    return hints > 0
+      ? `⚠ 확인할 ${hintText}가 있어요. 아래 주황 상자를 봐 주세요.`
+      : "⚠ 확인할 안내가 있어요. 아래 주황 상자를 봐 주세요.";
+  },
   noCheck: "정리할 것이 없습니다.",
   copy: "본문 복사",
   copied: "본문을 복사했어요.",
   copyFailed: "복사하지 못했어요. 본문을 직접 선택해 복사해 주세요.",
   counts: (s1: number, s2: number, review: number) =>
     `부적합·검사지시 ${s1}건 · 법령 개정 ${s2}건 · 검토 필요 ${review}건`,
-  reannounce: "법령 재안내 (섹션 2)",
-  reannounceHelp:
-    "새로 시행된 개정이 없는 주에만 섹션 2에 들어갑니다. 고시명·번호·조항·시행일·출처 링크를 함께 적고, 실제 메일처럼 마지막에 \"# 요약 :\" 한 줄로 바뀐 점을 정리해 주세요.",
-  reannouncePlaceholder:
-    "예)\n이전에 안내드린 「○○ 고시」(제2026-00호, 시행 2026-00-00)의 개정 사항을 다시 안내드립니다.\n1. 대상 제품: …\n2. 조건: …\n# 요약 : 기존에는 … 이번 개정으로 … 하셔야 합니다.\n출처: https://…",
-  save: "섹션 2에 넣기",
-  clear: "빼기",
-  saved: "저장하고 보고서를 다시 조립했어요.",
-  failed: "저장하지 못했어요",
 };
 
 function mmdd(iso: string): string {
@@ -40,17 +42,38 @@ function mmdd(iso: string): string {
 
 const preStyle = { whiteSpace: "pre-wrap", fontSize: 13, margin: 0 } as const;
 
-export function ReportPreview({ report }: { report: ReportOut }) {
-  // 재안내 저장 뒤 다시 조립한 보고서. 부모가 새 report를 주면(base가 바뀌면) 그쪽을 쓴다.
-  const [local, setLocal] = useState<{ base: ReportOut; value: ReportOut } | null>(null);
-  const shown = local && local.base === report ? local.value : report;
-  const [text, setText] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+/**
+ * 확인 목록의 "■ …" 줄을 센다.
+ * - "■ 묶음 이름 (N건)" 줄: 건수를 더하고, 이름은 " · " 앞·끝 괄호 설명을 빼고 짧게.
+ * - 건수가 없는 "■ …" 줄(안내): hints로 센다.
+ * (나중에 백엔드가 묶음별 건수를 따로 내려 주면 글자를 읽지 않아도 된다 — PR 리뷰 후속)
+ */
+function countChecks(check: string): { total: number; parts: string[]; hints: number } {
+  const parts: string[] = [];
+  let total = 0;
+  let hints = 0;
+  for (const m of check.matchAll(/^\s*■ (.+?)\s*$/gm)) {
+    const counted = /^(.+?) \((\d+)건\)$/.exec(m[1]);
+    if (!counted) {
+      hints += 1;
+      continue;
+    }
+    const n = Number(counted[2]);
+    if (n === 0) continue;
+    total += n;
+    const name = counted[1].split(" · ")[0].replace(/\s*\([^)]*\)$/, ""); // 끝의 괄호 설명은 뺀다
+    parts.push(`${name} ${n}`);
+  }
+  return { total, parts, hints };
+}
 
-  const r = shown.report;
-  const body = shown.text;
-  const check = shown.check ?? "";
+export function ReportPreview({ report, run }: { report: ReportOut; run: Run }) {
+  const [note, setNote] = useState<string | null>(null);
+
+  const r = report.report;
+  const body = report.text;
+  const check = report.check ?? "";
+  const checks = countChecks(check);
 
   async function copyBody() {
     try {
@@ -70,26 +93,11 @@ export function ReportPreview({ report }: { report: ReportOut }) {
     }
   }
 
-  async function saveReannounce(value: string | null) {
-    setBusy(true);
-    setNote(null);
-    try {
-      await setReannounce(r.run_id, value);
-      setLocal({ base: report, value: await buildReport(r.run_id) });
-      if (value === null) setText("");
-      setNote(TEXT.saved);
-    } catch (e) {
-      setNote(`${TEXT.failed}: ${e instanceof Error ? e.message : ""}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section style={{ background: color.card, borderRadius: 20, padding: 20, marginBottom: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <strong style={{ fontSize: 16 }}>
-          {TEXT.title} · {r.week_label} ({mmdd(r.period_start)}~{mmdd(r.period_end)})
+          {TEXT.title} · {r.week_label} ({mmdd(run.shown_start)}~{mmdd(run.shown_end)})
         </strong>
         <AiBadge />
         <button type="button" onClick={copyBody} style={{ marginLeft: "auto" }}>
@@ -97,9 +105,9 @@ export function ReportPreview({ report }: { report: ReportOut }) {
         </button>
       </div>
       <p style={{ margin: "6px 0 12px", color: color.muted, fontSize: 14 }}>
-        {TEXT.counts(r.section1_items.length, r.section2_items.length, shown.review_needed)}
+        {TEXT.counts(r.section1_items.length, r.section2_items.length, report.review_needed)}
       </p>
-      {check && <p style={{ margin: "0 0 12px", color: color.warning, fontWeight: 700, fontSize: 14 }}>{TEXT.checkWarn}</p>}
+      {check && <p style={{ margin: "0 0 12px", color: color.warning, fontWeight: 700, fontSize: 14 }}>{TEXT.checkWarn(checks.total, checks.parts, checks.hints)}</p>}
       {note && <p role="status" style={{ margin: "0 0 12px", fontSize: 14 }}>{note}</p>}
 
       <div aria-label={TEXT.bodyLabel} style={{ background: color.surface, borderRadius: 14, padding: 16 }}>
@@ -125,24 +133,6 @@ export function ReportPreview({ report }: { report: ReportOut }) {
         <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.checkHelp}</p>
         <pre style={preStyle}>{check || TEXT.noCheck}</pre>
       </div>
-
-      <details style={{ marginTop: 12, background: color.surface, padding: 12 }}>
-        <summary>{TEXT.reannounce}</summary>
-        <p style={{ margin: "8px 0", color: color.muted, fontSize: 13 }}>{TEXT.reannounceHelp}</p>
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={7}
-          placeholder={TEXT.reannouncePlaceholder}
-          style={{ display: "block", width: "100%", boxSizing: "border-box", marginBottom: 8 }}
-        />
-        <button type="button" className="primary" disabled={busy || !text.trim()} onClick={() => saveReannounce(text.trim())}>
-          {TEXT.save}
-        </button>{" "}
-        <button type="button" disabled={busy} onClick={() => saveReannounce(null)}>
-          {TEXT.clear}
-        </button>
-      </details>
     </section>
   );
 }

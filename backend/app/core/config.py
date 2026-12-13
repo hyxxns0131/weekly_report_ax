@@ -57,19 +57,33 @@ class Settings(BaseModel):
     google_client_secret: str = ""  # 화면·로그·응답에 내보내지 않는다
     google_credentials_file: Path = REPO_ROOT / "credentials.json"  # 예전 방식(위 2개가 비었을 때)
     google_token_file: Path = REPO_ROOT / "token.json"
-    drive_law_folder_id: str = ""
     drive_reports_folder_id: str = ""  # 확정 보고서·보낸 메일 보관 폴더 (B2-08)
     gmail_sender: str = ""  # 발송 계정 (B2-05)
     gmail_staff_to: str = ""  # 담당자용 요약 메일 받는 사람 (쉼표로 여러 명)
 
-    admin_username: str = ""
+    # 구글 계정 로그인 (C-08, 12/10 SAMC 6번): 들어올 수 있는 구글 주소.
+    # 비면 구글 로그인 버튼이 꺼진다
+    google_login_emails: list[str] = []
+    admin_username: str = ""  # 관리자 로그인(비상용, 구글을 못 쓸 때)
     admin_password: str = ""
     auth_secret_key: str = ""
     auth_session_hours: int = 12
 
     @property
     def login_configured(self) -> bool:
+        """관리자(아이디·비밀번호) 로그인을 쓸 수 있는지."""
         return bool(self.admin_username and self.admin_password and self.auth_secret_key)
+
+    @property
+    def session_configured(self) -> bool:
+        """로그인 표를 서명할 수 있는지 (관리자·구글 로그인 공통)."""
+        return bool(self.auth_secret_key)
+
+    @property
+    def google_login_configured(self) -> bool:
+        has_client = bool(self.google_client_id and self.google_client_secret)
+        has_client = has_client or self.google_credentials_file.exists()
+        return bool(self.auth_secret_key and self.google_login_emails and has_client)
 
 
 def _path(value: str | None, default: Path) -> Path:
@@ -115,10 +129,12 @@ def get_settings() -> Settings:
             env.get("GOOGLE_CREDENTIALS_FILE"), REPO_ROOT / "credentials.json"
         ),
         google_token_file=_path(env.get("GOOGLE_TOKEN_FILE"), REPO_ROOT / "token.json"),
-        drive_law_folder_id=(env.get("DRIVE_LAW_FOLDER_ID") or "").split("#")[0].strip(),
         drive_reports_folder_id=(env.get("DRIVE_REPORTS_FOLDER_ID") or "").split("#")[0].strip(),
         gmail_sender=(env.get("GMAIL_SENDER") or "").strip(),
         gmail_staff_to=(env.get("GMAIL_STAFF_TO") or "").strip(),
+        google_login_emails=[
+            e.strip().lower() for e in env.get("GOOGLE_LOGIN_EMAILS", "").split(",") if e.strip()
+        ],
         admin_username=env.get("ADMIN_USERNAME", ""),
         admin_password=env.get("ADMIN_PASSWORD", ""),
         auth_secret_key=env.get("AUTH_SECRET_KEY", ""),

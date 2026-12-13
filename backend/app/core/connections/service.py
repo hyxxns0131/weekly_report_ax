@@ -8,6 +8,7 @@
 """
 
 import json
+import os
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -18,10 +19,12 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel
 
-from app.core import llm
+from app.core import holidays, llm
 from app.core.config import get_settings
 
-ConnId = Literal["ai", "supabase_read", "supabase_write", "google_drive", "gmail", "law_api"]
+ConnId = Literal[
+    "ai", "supabase_read", "supabase_write", "google_drive", "gmail", "law_api", "data_go_kr"
+]
 ConnState = Literal["off", "no_key", "ready", "ok", "error"]
 
 TIMEOUT = 15.0
@@ -84,25 +87,32 @@ DEFS: list[_Def] = [
     _Def(
         id="google_drive",
         name="구글 드라이브",
-        usage="고객사 목록·키워드, 법령자료 폴더 읽기, 확정 보고서 보관",
+        # 12/11 #177: 기업 공유 '법령자료' 폴더 읽기는 뺐다 (법령 출처 = 법제처 API·Supabase)
+        usage="고객사 목록·키워드 읽기, 확정 보고서·고른 법령 보관",
         env_names=[
+            "GOOGLE_LOGIN_EMAILS",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET",
             "GOOGLE_TOKEN_FILE",
-            "DRIVE_LAW_FOLDER_ID",
         ],
     ),
     _Def(
         id="gmail",
         name="Gmail",
-        usage="공문·뉴스레터 받기(B1-07), 승인 후 발송(B2-05)",
-        env_names=["GOOGLE_TOKEN_FILE", "GMAIL_INBOX_QUERY", "GMAIL_SENDER"],
+        usage="승인한 메일을 로그인한 구글 계정의 임시보관함에 저장(B2-05)",
+        env_names=["GOOGLE_LOGIN_EMAILS", "GOOGLE_TOKEN_FILE", "GMAIL_SENDER"],
     ),
     _Def(
         id="law_api",
         name="법제처 OPEN API",
         usage="법령·고시 개정 수집",
         env_names=["LAW_API_OC"],
+    ),
+    _Def(
+        id="data_go_kr",
+        name="공공데이터포털",
+        usage="공휴일 달력(마감일 계산), 회수·판매중지 수집",
+        env_names=["DATA_GO_KR_SERVICE_KEY"],
     ),
 ]
 
@@ -157,11 +167,14 @@ def _configured(cid: ConnId) -> tuple[bool, str]:
     if cid in ("google_drive", "gmail"):
         return (
             s.google_token_file.exists(),
-            "구글 로그인 토큰이 없습니다. backend 폴더에서 "
-            "`python -m app.core.gmail_client`로 로그인해 주세요.",
+            "구글 권한이 아직 없습니다. 첫 화면 [Google 계정으로 로그인]으로 로그인해 주세요.",
         )
     if cid == "law_api":
         return bool(s.law_api_oc), ".env에 LAW_API_OC(법제처 OPEN API 아이디)를 넣어 주세요."
+    if cid == "data_go_kr":
+        return bool(_data_go_kr_key()), (
+            ".env에 DATA_GO_KR_SERVICE_KEY(공공데이터포털 인증키, Decoding)를 넣어 주세요."
+        )
     return True, ""
 
 
@@ -212,18 +225,66 @@ def _check_drive() -> str:
     try:
         svc = build("drive", "v3", credentials=creds, cache_discovery=False)
         svc.files().list(pageSize=1, fields="files(id)").execute()
-        folder = get_settings().drive_law_folder_id
-        if folder:
-            svc.files().get(fileId=folder, fields="id", supportsAllDrives=True).execute()
-            return "드라이브 읽기 성공 · 법령자료 폴더 열림"
+        not_editable = _folders_not_editable(svc)
     except HttpError as e:
         status = getattr(e.resp, "status", "?")
-        if str(status) == "404":
-            raise CheckFailed("DRIVE_LAW_FOLDER_ID 폴더를 열 수 없습니다. ID·공유 권한 확인") from e
         raise CheckFailed(f"드라이브 오류 (HTTP {status})") from e
     except Exception as e:  # 네트워크 등
         raise CheckFailed(f"드라이브에 접속하지 못했습니다: {type(e).__name__}") from e
-    return "드라이브 읽기 성공"
+    _check_drive_save_scope()
+    if not_editable:
+        names = ", ".join(not_editable)
+        raise CheckFailed(
+            f"드라이브 읽기는 되지만 {names}에 저장할 수 없습니다. 폴더 주인에게 지금 구글 계정을 "
+            "그 폴더의 '편집자'로 공유해 달라고 해 주세요(폴더 ID가 맞는지도 확인)."
+        )
+    return f"드라이브 읽기·저장 권한 확인{_account_note()}"
+
+
+# 저장하는 폴더 (.env 이름 → 화면에 보일 이름). 고객사 등록 파일(B1-15)·보고서 보관(B2-08)
+DRIVE_SAVE_FOLDERS = {
+    "DRIVE_CUSTOMERS_FOLDER_ID": "고객사 폴더",
+    "DRIVE_REPORTS_FOLDER_ID": "보고서 보관 폴더",
+}
+
+
+def _check_drive_save_scope() -> None:
+    """드라이브 저장 권한이 drive 전체인지 (12/12~). 다시 로그인 전 옛 토큰(drive.file)은
+    다른 PC가 만든 파일(고객사 등록 파일 등)을 고치지 못해 403이 난다."""
+    from app.core.gmail_client import DRIVE, RELOGIN_FOR_DRIVE, has_scopes, token_scopes
+
+    granted = token_scopes()
+    if granted is not None and not has_scopes(granted, [DRIVE]):
+        raise CheckFailed(f"드라이브 읽기는 되지만 저장 권한이 모자랍니다. {RELOGIN_FOR_DRIVE}")
+
+
+def _folders_not_editable(svc: Any) -> list[str]:
+    """.env에 적힌 저장 폴더 중 지금 계정이 파일을 넣을 수 없는 폴더 이름. 읽기만 한다.
+
+    폴더를 못 찾으면(ID 틀림·공유 안 됨) 그것도 저장 불가로 본다.
+    """
+    from googleapiclient.errors import HttpError
+
+    get_settings()  # .env를 읽어 os.environ에 올린다 (core/config.py)
+    out: list[str] = []
+    for env, label in DRIVE_SAVE_FOLDERS.items():
+        fid = os.environ.get(env, "").split("#")[0].strip()
+        if not fid:
+            continue
+        try:
+            meta = (
+                svc.files()
+                .get(fileId=fid, fields="capabilities(canAddChildren)", supportsAllDrives=True)
+                .execute()
+            )
+        except HttpError as e:
+            if getattr(e.resp, "status", None) in (403, 404):
+                out.append(label)
+                continue
+            raise
+        if not (meta.get("capabilities") or {}).get("canAddChildren"):
+            out.append(label)
+    return out
 
 
 def _check_gmail() -> str:
@@ -236,11 +297,20 @@ def _check_gmail() -> str:
         raise CheckFailed("구글 로그인 토큰을 읽지 못했습니다.") from e
     if not any(sc.startswith(GMAIL_SCOPE_PREFIX) for sc in (creds.scopes or [])):
         raise CheckFailed(
-            "구글 로그인은 되어 있지만 Gmail 권한이 아직 없습니다. "
-            "권한을 더한 뒤 다시 로그인해 주세요: "
-            "backend 폴더에서 `.venv\\Scripts\\python -m app.core.gmail_client`"
+            "구글 로그인은 되어 있지만 Gmail 권한이 없습니다. 로그아웃 뒤 "
+            "[Google 계정으로 로그인]에서 Gmail 칸까지 동의해 주세요."
         )
-    return "Gmail 권한 있음"
+    return f"Gmail 권한 있음{_account_note()}"
+
+
+def _account_note() -> str:
+    """구글 로그인 때 적어 둔 계정 (core/auth/google.py). 예전 토큰엔 없다."""
+    try:
+        info = json.loads(get_settings().google_token_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    account = info.get("account")
+    return f" · {account} 계정" if account else ""
 
 
 def _check_law() -> str:
@@ -274,12 +344,54 @@ def _check_law() -> str:
     return "법제처 API 응답 정상"
 
 
+def _data_go_kr_key() -> str:
+    get_settings()  # .env를 os.environ에 올린다 (holidays.py와 같은 방식)
+    return os.environ.get("DATA_GO_KR_SERVICE_KEY", "").strip()
+
+
+def _check_data_go_kr() -> str:
+    """공휴일(특일) API로 이번 달 1번만 조회한다. 하루 호출 한도에 거의 안 걸린다."""
+    now = datetime.now(ZoneInfo(get_settings().tz_name))
+    try:
+        res = httpx.get(
+            holidays.URL,
+            params={
+                "serviceKey": _data_go_kr_key(),
+                "solYear": str(now.year),
+                "solMonth": f"{now.month:02d}",
+                "_type": "json",
+                "numOfRows": "1",
+            },
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as e:
+        raise CheckFailed(
+            "공공데이터포털에 접속하지 못했습니다. 인터넷·방화벽을 확인해 주세요."
+        ) from e
+    # 키 오류는 HTTP 200이어도 XML로 온다 (예: SERVICE_KEY_IS_NOT_REGISTERED_ERROR)
+    if "SERVICE_KEY" in res.text or res.status_code in (401, 403):
+        raise CheckFailed(
+            "인증키가 맞지 않거나 이 API 활용신청이 안 되어 있습니다. "
+            "Decoding 키인지, '특일 정보' 활용신청 승인을 확인해 주세요."
+        )
+    if "LIMITED_NUMBER_OF_SERVICE_REQUESTS" in res.text:
+        raise CheckFailed("오늘 호출 한도를 넘었습니다. 내일 다시 검사해 주세요.")
+    if res.status_code >= 400:
+        raise CheckFailed(f"공공데이터포털 오류 (HTTP {res.status_code})")
+    try:
+        res.json()
+    except ValueError as e:
+        raise CheckFailed("공공데이터포털 응답을 읽지 못했습니다.") from e
+    return "공휴일 API 응답 정상"
+
+
 CHECKS: dict[ConnId, Callable[[], str]] = {
     "supabase_read": lambda: _check_supabase(write=False),
     "supabase_write": lambda: _check_supabase(write=True),
     "google_drive": _check_drive,
     "gmail": _check_gmail,
     "law_api": _check_law,
+    "data_go_kr": _check_data_go_kr,
 }
 
 
