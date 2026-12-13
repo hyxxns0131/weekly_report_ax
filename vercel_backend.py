@@ -10,11 +10,25 @@ Vercel은 이 파일의 app을 띄운다(vercel.json services.backend). 로컬 �
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "backend"))
+
+
+def _strip_inline_comments() -> None:
+    """.env를 Vercel 환경 변수에 그대로 붙여 넣으면 `2   # 설명`처럼 주석까지 값이 된다.
+    숫자 설정은 서버가 켜지자마자 죽고(COLLECT_DELAY_SEC), 참·거짓 설정은 말없이 꺼진다
+    (LLM_ENABLED). 공백 뒤 # 부터는 지운다 (12-13 KHS, 배포에서만)."""
+    for key, value in list(os.environ.items()):
+        cut = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+        if cut != value:
+            os.environ[key] = cut
+
+
+_strip_inline_comments()
 
 _TMP = "/tmp/weekly_report"
 os.environ.setdefault("DATA_DIR", f"{_TMP}/data")
