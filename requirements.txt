@@ -1,0 +1,10 @@
+# Vercel 배포용 (KHS, 12-13). 백엔드 실행에 필요한 것만. 버전은 backend/requirements/*.txt와 같게.
+fastapi==0.165.0
+google-api-python-client==2.202.0
+google-auth-httplib2==0.4.4
+google-auth-oauthlib==1.5.0
+httpx==0.28.1
+pydantic==2.14.4
+pypdf==7.3.1
+python-dotenv==1.2.4
+tzdata==2026.6

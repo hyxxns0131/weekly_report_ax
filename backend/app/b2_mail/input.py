@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,9 @@ def _detail(res: httpx.Response) -> str | None:
 
 
 def _base() -> str:
+    # 배포(Vercel)에서는 서버가 자기 주소(127.0.0.1)로 닿지 않는다 → 공개 주소를 쓴다 (12-13 KHS)
+    if base := os.environ.get("B1_API_BASE", "").rstrip("/"):
+        return base
     s = get_settings()
     return f"http://{s.api_host}:{s.api_port}/api/b1"
 

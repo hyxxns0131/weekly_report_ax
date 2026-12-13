@@ -1,7 +1,17 @@
 // API 호출 공통 (KHS). 화면은 fetch를 직접 쓰지 않고 lib/api/<b1|b2>/<기능>.ts 함수만 쓴다.
 // 로그인 토큰은 여기서 모든 요청에 자동으로 붙인다(C-08). 각 담당자는 따로 처리하지 않는다.
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000/api";
+const LOCAL_API = "http://127.0.0.1:8000/api";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// 백엔드 주소: NEXT_PUBLIC_API_BASE가 있으면 그것. 없으면 PC(localhost)에서는 127.0.0.1:8000,
+// 배포 주소(Vercel)에서는 같은 주소의 /api (vercel.json이 /api를 백엔드로 보낸다, 12-13 KHS)
+function apiBase(): string {
+  const env = process.env.NEXT_PUBLIC_API_BASE;
+  if (env) return env;
+  if (typeof window === "undefined" || LOCAL_HOSTS.has(window.location.hostname)) return LOCAL_API;
+  return "/api";
+}
 const TOKEN_KEY = "weekly_report_token";
 
 export class ApiError extends Error {
@@ -41,7 +51,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    res = await fetch(`${apiBase()}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(0, "서버에 연결할 수 없습니다. 백엔드(uvicorn)가 켜져 있는지 확인해 주세요.");
   }
