@@ -83,6 +83,7 @@ def test_old_rows_outside_rule_are_hidden(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(notices.local_db, "get_run", lambda run_id: run)
     monkeypatch.setattr(notices.repo, "list_law", lambda run_id: [new, soon, old, notice])
     monkeypatch.setattr(notices.repo, "get_selection", lambda i: None)
+    monkeypatch.setattr(notices.local_db, "run_for_week", lambda end: None)  # 진짜 DB를 읽지 않게
     assert [c.id for c in notices.live_laws(1)] == ["law:new"]  # 곧 시행·공지 행도 뺀다
 
 
