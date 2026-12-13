@@ -4,7 +4,7 @@
 //   check는 화면 전용이라 메일 초안에 들어가지 않는다. 확인·확정은 b1 화면에서 한다.
 // - [본문 복사]는 본문(report.text)만 복사한다.
 // - 법령 재안내 글은 오늘의 팁처럼 보고서 위 칸(ReannouncePanel)에서 쓴다.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AiBadge, Badge } from "../../../components/ui/Badge";
 import { color } from "../../../components/ui/tokens";
 import type { ReportOut } from "../../../lib/types/b2";
@@ -41,6 +41,27 @@ function mmdd(iso: string): string {
 }
 
 const preStyle = { whiteSpace: "pre-wrap", fontSize: 13, margin: 0 } as const;
+
+// [글자](주소) 링크 (12/12 KHW: 부적합 원문 주소에 찾을 글자가 붙어 아주 길어져 미리보기를 덮었음)
+const MD_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
+
+/** 미리보기에서는 링크 주소를 숨기고 글자에만 링크를 건다. 복사·메일은 원래 글 그대로. */
+function withLinks(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(MD_LINK)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(
+      <a key={at} href={m[2]} target="_blank" rel="noreferrer">
+        {m[1]}
+      </a>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 
 /**
  * 확인 목록의 "■ …" 줄을 센다.
@@ -114,7 +135,7 @@ export function ReportPreview({ report, run }: { report: ReportOut; run: Run }) 
         <div style={{ marginBottom: 8 }}>
           <Badge tone="muted">{TEXT.bodyLabel}</Badge>
         </div>
-        <pre style={preStyle}>{body}</pre>
+        <pre style={preStyle}>{withLinks(body)}</pre>
       </div>
 
       <div
@@ -131,7 +152,7 @@ export function ReportPreview({ report, run }: { report: ReportOut; run: Run }) 
           <Badge tone="warning">{TEXT.checkLabel}</Badge>
         </div>
         <p style={{ margin: "0 0 8px", color: color.muted, fontSize: 13 }}>{TEXT.checkHelp}</p>
-        <pre style={preStyle}>{check || TEXT.noCheck}</pre>
+        <pre style={preStyle}>{check ? withLinks(check) : TEXT.noCheck}</pre>
       </div>
     </section>
   );
