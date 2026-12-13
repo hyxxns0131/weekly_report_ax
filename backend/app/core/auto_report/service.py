@@ -272,7 +272,11 @@ def run_steps(job: Job, token: str | None, now: datetime, mail_only: bool = Fals
     # ①-2 남은 '검토 필요'(△ 고객사 후보 포함)를 사람 대신 AI가 정한다 (ai_* 칸만, 12-10)
     _set(job, "ai_review", "running")
     r = ai_review.review(run_id)
-    _set(job, "ai_review", "done" if r.decided or not r.failed else "failed", r.message)
+    # 자동 생성 탭은 '검토 필요'에서 멈추지 않는다 (12-13 HS)
+    # AI가 못 정한 것은 관련으로 두고 넘어간다 (누락 방지)
+    fb = ai_review.fallback(run_id)
+    msg = " · ".join(x for x in (r.message, fb.message) if x)
+    _set(job, "ai_review", "done", msg)
 
     # ② 검토 필요가 남았으면 b1 결과를 읽을 수 없다(409) → 여기서 멈춘다
     _set(job, "review", "running")
