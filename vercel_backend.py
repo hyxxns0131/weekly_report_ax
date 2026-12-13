@@ -36,8 +36,11 @@ def _strip_inline_comments() -> None:
 _strip_inline_comments()
 
 _TMP = "/tmp/weekly_report"
-os.environ.setdefault("DATA_DIR", f"{_TMP}/data")
-os.environ.setdefault("GOOGLE_TOKEN_FILE", f"{_TMP}/token.json")
+# 서버리스는 /tmp 밖에 쓸 수 없다. .env를 붙여 넣어 DATA_DIR=data 같은 PC 값이 들어와도
+# /var/task(읽기 전용)를 가리키지 않게 덮어쓴다 (12-13: "readonly database" 500).
+os.environ["DATA_DIR"] = f"{_TMP}/data"
+os.environ["LOCAL_DB_PATH"] = f"{_TMP}/data/weekly.db"
+os.environ["GOOGLE_TOKEN_FILE"] = f"{_TMP}/token.json"
 os.environ.setdefault("B1_AUTO_COLLECT", "off")  # 매일 9시 일꾼은 서버리스에서 못 돈다
 _host = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") or os.environ.get("VERCEL_URL")
 if _host:
