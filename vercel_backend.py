@@ -49,23 +49,34 @@ from app.main import app  # noqa: E402
 
 init_db()  # 서버리스는 lifespan이 늦거나 안 돌 수 있어 테이블을 먼저 만든다
 
-_inner = app
 
-
-async def app(scope, receive, send):  # type: ignore[no-redef]
+class _ForwardedHttps:
     """Vercel 앞단이 https를 풀고 넘겨서 서버는 http로 알고 있다. 구글 로그인 돌아올 주소가
-    http://…로 만들어져 redirect_uri_mismatch가 났다 → 앞단이 알려 준 https·주소로 바꾼다."""
-    if scope["type"] in ("http", "websocket"):
-        headers = dict(scope.get("headers") or [])
-        proto = (
-            headers.get(b"x-forwarded-proto", b"https").decode().split(",")[0].strip()
-        )
-        scope = dict(scope, scheme=proto or "https")
-        host = headers.get(b"x-forwarded-host")
-        if host:
-            headers[b"host"] = host.split(b",")[0].strip()
-            scope["headers"] = list(headers.items())
-    await _inner(scope, receive, send)
+    http://…로 만들어져 redirect_uri_mismatch가 났다 → 앞단이 알려 준 https·주소로 바꾼다.
+    app은 FastAPI 그대로 두고 미들웨어로만 단다(Vercel이 app 종류를 보고 실행 방식을 정한다)."""
+
+    def __init__(self, inner):  # noqa: ANN001
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):  # noqa: ANN001
+        if scope.get("type") in ("http", "websocket"):
+            headers = list(scope.get("headers") or [])
+            found = {bytes(k).lower(): bytes(v) for k, v in headers}
+            proto = (
+                found.get(b"x-forwarded-proto", b"https").decode().split(",")[0].strip()
+            )
+            scope = dict(scope, scheme=proto or "https")
+            host = found.get(b"x-forwarded-host")
+            if host:
+                host = host.split(b",")[0].strip()
+                scope["headers"] = [
+                    (k, v) for k, v in headers if bytes(k).lower() != b"host"
+                ]
+                scope["headers"].append((b"host", host))
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(_ForwardedHttps)
 
 
 __all__ = ["app"]
