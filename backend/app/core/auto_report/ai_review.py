@@ -62,6 +62,18 @@ class ReviewResult(BaseModel):
     message: str = ""
 
 
+class FallbackResult(BaseModel):
+    items: int = 0  # AI가 못 정해 관련으로 둔 항목
+    customers: int = 0  # 관련으로 둔 △ 고객사 (항목·법령)
+    laws: int = 0  # 대상 제품을 '확인 필요'로 적고 넘긴 법령
+    message: str = ""
+
+
+FALLBACK_WHY = "자동 생성: AI가 정하지 못해 관련으로 둠, 원문 확인 권장"
+FALLBACK_TARGET = "확인 필요 (원문에서 대상 제품을 찾지 못함, 원문 보기로 확인)"
+FALLBACK_BY = "자동 생성(AI 대신)"
+
+
 def _label(item_id: str) -> Label | None:
     sel = repo.get_selection(item_id)
     if sel is None:
@@ -138,8 +150,15 @@ def _apply(item_id: str, out: _AiOut, pending_ids: list[str]) -> Label | None:
         if new is not None and new != Label.review_needed:
             return new
     sel = repo.get_selection(item_id)
-    if sel is None or sel.final_label is not None:
+    if sel is None:
         return None
+    if sel.final_label is not None:
+        # 담당자가 관련으로 정한 항목: 라벨은 그대로, △ 고객사만 AI가 정했는지 본다 (12-13 HS)
+        from app.b1_select.classify.by_customer import pending
+        from app.b1_select.match.customers import known
+
+        left = pending(known(repo.list_matches_for_item(item_id)))
+        return Label.review_needed if left else sel.final_label
     sel.ai_label = Label(out.label)
     sel.ai_reason = f"{sel.ai_reason.split(AI_MARK)[0]}{AI_MARK}{out.reason or out.label})"
     repo.save_selection(sel, prompt_version=PROMPT_VERSION)
@@ -226,10 +245,16 @@ def review(run_id: int) -> ReviewResult:
     todo: list[tuple[str, list[str]]] = []
     for raw in repo.list_raw(run_id):
         sel = repo.get_selection(raw.id)
-        if sel is None or sel.final_label is not None:
+        if sel is None:
+            continue
+        maybe = [m.customer_id for m in pending(known(repo.list_matches_for_item(raw.id)))]
+        if sel.final_label is not None:
+            # 담당자가 관련으로 정한 뒤 새로 생긴 △ 고객사도 남기지 않는다 (12-13 HS).
+            # b1 review_left가 이것도 '검토 필요'로 세기 때문. 라벨은 바꾸지 않는다.
+            if sel.final_label == Label.relevant and maybe:
+                todo.append((raw.id, maybe))
             continue
         label = sel.ai_label
-        maybe = [m.customer_id for m in pending(known(repo.list_matches_for_item(raw.id)))]
         if label == Label.review_needed or (label == Label.relevant and maybe):
             todo.append((raw.id, maybe))
     name_map = names()
@@ -260,4 +285,75 @@ def review(run_id: int) -> ReviewResult:
             res.message = f"AI가 {res.decided}건 정함 (관련 {res.relevant} · 무관 {res.irrelevant})"
             if res.laws:
                 res.message += f" · 법령 {res.laws}건 고객사 정함"
+    return res
+
+
+def fallback(run_id: int) -> FallbackResult:
+    """AI가 정하고도 남은 '검토 필요'를 자동 생성 탭에서만 마저 정한다 (12-13 HS 결정).
+
+    자동 생성 탭은 '검토 필요'에서 멈추면 안 된다 → [Gmail 임시보관함에 넣기]까지 바로 가야 한다.
+    AI가 꺼졌거나 실패했거나 애매해 남은 것은 누락 방지(AGENTS.md 원칙 4)로 '관련'으로 둔다.
+    - 항목: ai_label=관련, △ 고객사 ai_matched=True. 담당자 값(final_*)은 건드리지 않는다.
+    - 법령: △ 고객사는 관련(set_ai). 대상 제품이 '확인 필요'면 대상 제품 칸에 그 문구를 적어
+      메일에 '확인 필요'로 나가게 한다(근거 없이 지어내지 않음, 원칙 2).
+      담당자가 나중에 고치면 그 값을 쓴다.
+    이유 문구에 AI_MARK를 넣어 b1 규칙 다시 판단(rejudge)에도 남는다.
+    """
+    from app.b1_select.classify.by_customer import pending, relabel
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.law import notices, targets
+    from app.b1_select.match.customers import known
+    from app.b1_select.result import in_period
+    from app.core.storage import local_db
+
+    res = FallbackResult()
+    mark = f"{AI_MARK}{FALLBACK_WHY})"
+    for raw in repo.list_raw(run_id):
+        sel = repo.get_selection(raw.id)
+        if sel is None or sel.final_label == Label.irrelevant:
+            continue
+        label = sel.final_label or sel.ai_label
+        left = pending(known(repo.list_matches_for_item(raw.id)))
+        if label != Label.review_needed and not (label == Label.relevant and left):
+            continue
+        for m in left:
+            m.ai_matched, m.confidence = True, Confidence.high
+            m.reason = f"{m.reason.split(AI_MARK)[0]}{mark}"
+            repo.save_match(m)
+            res.customers += 1
+        if sel.final_label is None:
+            relabel(raw.id)
+            sel = repo.get_selection(raw.id)
+            if sel is not None and sel.ai_label != Label.relevant:
+                sel.ai_label = Label.relevant
+                sel.ai_reason = f"{sel.ai_reason.split(AI_MARK)[0]}{mark}"
+                repo.save_selection(sel, prompt_version=PROMPT_VERSION)
+        res.items += 1
+
+    run = local_db.get_run(run_id)
+    if run is not None:
+        customers = law_customers.load_customers()
+        for law in notices.live_laws(run_id):
+            if not in_period(law, run.period_start, run.period_end):
+                continue
+            if law_customers.state(run_id, law, customers) != Label.review_needed:
+                continue
+            rows = known(law_customers.matches(run_id, law, customers))
+            maybe = [m.customer_id for m in pending(rows)]
+            if maybe:
+                law_customers.set_ai(run_id, law.id, {c: (True, FALLBACK_WHY) for c in maybe})
+                res.customers += len(maybe)
+            if law_customers.state(run_id, law, customers) == Label.review_needed:
+                t = targets.get(law.id)
+                if t.unclear:
+                    targets.save(law.id, FALLBACK_TARGET, t.conditions, FALLBACK_BY)
+                    res.laws += 1
+
+    parts = []
+    if res.items:
+        parts.append(f"항목 {res.items}건")
+    if res.laws:
+        parts.append(f"법령 {res.laws}건(대상 제품 확인 필요)")
+    if parts:
+        res.message = f"AI가 못 정한 {' · '.join(parts)}을 관련으로 두고 넘어감 (원문 확인 권장)"
     return res
