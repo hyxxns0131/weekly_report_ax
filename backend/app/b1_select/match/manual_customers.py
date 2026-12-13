@@ -387,7 +387,20 @@ def lines_text(keywords: list[Keyword]) -> str:
 
 
 def excluded_of(r: ManualInput) -> list[Keyword]:
-    return keywords_of(ManualInput(display_name="-", products=r.excluded))
+    """제외 칸 글 → 키워드. 제외는 늘 원본 키워드를 한 줄에 하나씩 적은 것(lines_text)이라
+    한 줄을 통째로 하나로 읽는다. 괄호·쉼표로 나누지 않는다 (12-13):
+    "무착색유리제(가열조리용)", "폴리시클로헥산-1,4-디메틸렌테레프탈레이트"처럼
+    재질 이름 안의 괄호·쉼표를 나누면 원본과 같지 않게 되어 그 원본이 영영 빠지지 않았다."""
+    out: list[Keyword] = []
+    for line in r.excluded.splitlines():
+        origin, rest = origin_line(line)
+        part = rest.strip()
+        if not part:
+            continue
+        k = Keyword(food_type=normalize_food_type(part) or part, origin_country=origin)
+        if not _in(k, out):
+            out.append(k)
+    return out
 
 
 def _write(rows: list[ManualCustomer], used: int = 0) -> None:
