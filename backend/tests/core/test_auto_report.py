@@ -597,6 +597,57 @@ def test_ai_review_decides_review_needed_without_touching_final(
     assert len(sent) == 2 and all("A사" not in u for u in sent)  # 고객사 이름은 가린다
 
 
+def test_ai_review_decides_left_candidates_on_human_labeled_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """담당자가 관련으로 정한 항목에 △ 고객사가 남으면 그 △만 AI가 정한다 (12-13)."""
+    from app.b1_select.classify.by_customer import pending
+    from app.core.auto_report import ai_review
+    from app.core.schema import Confidence, CustomerMatch, Label, MatchRule
+
+    _fake_customers(monkeypatch)
+    rid = _run("2026-12-10")
+    _item(rid, "u:9", "relevant", "규칙", final="relevant")
+    repo.save_match(
+        CustomerMatch(
+            item_id="u:9",
+            customer_id="C001",
+            ai_matched=True,
+            final_matched=True,
+            rule=MatchRule.food_type_parent,
+            confidence=Confidence.high,
+            reason="담당자가 추가",
+        )
+    )
+    repo.save_match(
+        CustomerMatch(
+            item_id="u:9",
+            customer_id="C002",
+            ai_matched=True,
+            rule=MatchRule.food_type_parent,
+            confidence=Confidence.medium,
+            reason="상위 분류 일치",
+        )
+    )
+    monkeypatch.setattr(
+        ai_review.llm,
+        "call_json",
+        lambda *a, **k: {
+            "label": "irrelevant",
+            "reason": "x",
+            "customers": [{"customer_id": "C002", "related": False, "reason": "다른 재질"}],
+        },
+    )
+    res = ai_review.review(rid)
+    assert res.decided == 1 and res.failed == 0
+    s = repo.get_selection("u:9")
+    assert s is not None and s.final_label == Label.relevant  # 담당자 라벨 그대로
+    ms = {m.customer_id: m for m in repo.list_matches_for_item("u:9")}
+    assert ms["C001"].final_matched is True  # 담당자 값 그대로
+    assert ms["C002"].ai_matched is False and ms["C002"].final_matched is None
+    assert not pending(list(ms.values()))
+
+
 def test_ai_review_leaves_review_needed_when_ai_off(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.auto_report import ai_review
     from app.core.schema import Label
@@ -608,6 +659,28 @@ def test_ai_review_leaves_review_needed_when_ai_off(monkeypatch: pytest.MonkeyPa
     assert res.decided == 0 and res.failed == 1
     s = repo.get_selection("u:9")
     assert s is not None and s.ai_label == Label.review_needed
+
+
+def test_fallback_decides_what_ai_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """자동 생성 탭은 멈추지 않는다 (12-13 HS): AI가 못 정한 항목은 관련으로 두고 넘어간다."""
+    from app.b1_select.result import review_left
+    from app.core.auto_report import ai_review
+    from app.core.schema import Label
+
+    _fake_customers(monkeypatch)
+    rid = _run("2026-12-10")
+    _item(rid, "u:9", "review_needed", "수집 규칙: 애매")
+    _item(rid, "u:8", "review_needed", "규칙", final="irrelevant")  # 담당자가 정함
+    res = ai_review.review(rid)  # LLM_ENABLED=false → 못 정함
+    assert res.failed == 1 and review_left(rid) == 1
+    fb = ai_review.fallback(rid)
+    assert fb.items == 1 and "관련으로 두고" in fb.message
+    s = repo.get_selection("u:9")
+    assert s is not None and s.ai_label == Label.relevant and s.final_label is None
+    assert ai_review.AI_MARK in s.ai_reason  # b1 다시 판단에도 남게
+    s8 = repo.get_selection("u:8")
+    assert s8 is not None and s8.final_label == Label.irrelevant  # 담당자 값 그대로
+    assert review_left(rid) == 0
 
 
 def _law_setup(monkeypatch: pytest.MonkeyPatch) -> tuple[int, Any]:
@@ -679,6 +752,33 @@ def test_ai_review_stops_on_law_with_unclear_targets(monkeypatch: pytest.MonkeyP
     res = ai_review.review(rid)
     assert res.failed == 1 and res.unclear_laws == ["가상 증류주 표시 고시"]
     assert "대상 제품 확인 필요" in res.message
+
+
+def test_fallback_passes_law_with_unclear_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """대상 제품 '확인 필요' 법령도 멈추지 않고 '확인 필요' 문구로 메일에 넘긴다 (12-13 HS)."""
+    from app.b1_select.law import customers as law_customers
+    from app.b1_select.law import targets
+    from app.b1_select.result import laws_unconfirmed
+    from app.core.auto_report import ai_review
+
+    rid, law = _law_setup(monkeypatch)
+    real_get = targets.get
+
+    def get(law_id: str) -> targets.LawTarget:
+        t = real_get(law_id)
+        if t.source != "staff":
+            t.unclear = True
+        return t
+
+    monkeypatch.setattr(targets, "get", get)
+    ai_review.review(rid)  # AI 꺼짐
+    assert laws_unconfirmed(rid) == 1
+    fb = ai_review.fallback(rid)
+    assert fb.laws == 1 and fb.customers >= 1
+    assert laws_unconfirmed(rid) == 0
+    t = targets.get(law.id)
+    assert t.products == ai_review.FALLBACK_TARGET and t.edited_by == ai_review.FALLBACK_BY
+    assert law_customers.for_mail(rid)["law:g1"] == ["C001"]
 
 
 # ── AI가 경고 정리하기 (12/10 HS: 바로 보낼 수 있는 상태로) ─────────────
