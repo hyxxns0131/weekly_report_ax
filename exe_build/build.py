@@ -23,6 +23,7 @@ BACKEND = ROOT / "backend"
 FRONT = ROOT / "frontend"
 OUT = HERE / "dist" / NAME
 BLANK_KEYS = {"SUPABASE_URL"}  # 이관본에는 우리 팀 Supabase 주소를 넣지 않는다
+FORBIDDEN_DIRS = {"samples", "supabase"}  # 예시 서류·DB 정의는 전달하지 않는다
 FORBIDDEN = {".env", ".env.local", "credentials.json", "token.json", "mask_names.json"}
 
 
@@ -98,18 +99,20 @@ def clean_env_example() -> str:
 
 
 def add_side_files() -> None:
-    for folder in ["backend/config", "backend/prompts", "backend/templates", "samples"]:  # exe 옆에서 찾는 폴더
+    for folder in ["backend/config", "backend/prompts", "backend/templates"]:  # exe 옆에서 찾는 폴더
         copy_tracked(folder, OUT / folder)
     # 시연용 가상 고객사(A사·B사·C사)는 이관본에서 뺀다. 저장소에는 그대로 둔다
     for p in (OUT / "backend/config/b1/customers").glob("sample_*.json"):
         p.unlink()
-    (OUT / ".env.example").write_text(clean_env_example(), encoding="utf-8")
+    (OUT / "env.example").write_text(clean_env_example(), encoding="utf-8")
     shutil.copy2(HERE / "사용방법.txt", OUT / "사용방법.txt")
 
 
 def check_no_secrets() -> None:
     bad = [p for p in OUT.rglob("*") if p.name in FORBIDDEN or p.suffix in (".db", ".pem", ".key")]
     bad = [p for p in bad if p.name != "cacert.pem"]
+    bad += [p for p in OUT.rglob("*") if p.is_dir() and p.name in FORBIDDEN_DIRS]
+    bad += [p for p in OUT.rglob("*.xlsx")]
     if bad:
         raise SystemExit(f"전달 폴더에 있으면 안 되는 파일: {bad}")
 
@@ -148,6 +151,7 @@ def smoke_test() -> None:
         subprocess.run([str(exe)], env=env, check=True, timeout=120)
         dotenv = home / ".env"
         text = dotenv.read_text(encoding="utf-8")
+        assert (home / "env.example").exists(), "env.example 없음"
         assert re.search(r"^AUTH_SECRET_KEY=\S{40,}$", text, re.M), "AUTH_SECRET_KEY 자동 생성 실패"
         text = re.sub(r"^ADMIN_USERNAME=.*$", "ADMIN_USERNAME=smoke", text, flags=re.M)
         text = re.sub(r"^ADMIN_PASSWORD=.*$", "ADMIN_PASSWORD=smoke-test-1234", text, flags=re.M)
