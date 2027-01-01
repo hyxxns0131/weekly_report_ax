@@ -22,6 +22,7 @@ ROOT = HERE.parent
 BACKEND = ROOT / "backend"
 FRONT = ROOT / "frontend"
 OUT = HERE / "dist" / NAME
+BLANK_KEYS = {"SUPABASE_URL"}  # 이관본에는 우리 팀 Supabase 주소를 넣지 않는다
 FORBIDDEN = {".env", ".env.local", "credentials.json", "token.json", "mask_names.json"}
 
 
@@ -90,6 +91,8 @@ def clean_env_example() -> str:
             value, note = "", value.lstrip("# ")
         if note:
             out.append(f"# {note}")
+        if key in BLANK_KEYS:
+            value = ""
         out.append(f"{key}={value}")
     return "\n".join(out) + "\n"
 
@@ -97,6 +100,9 @@ def clean_env_example() -> str:
 def add_side_files() -> None:
     for folder in ["backend/config", "backend/prompts", "backend/templates", "samples"]:  # exe 옆에서 찾는 폴더
         copy_tracked(folder, OUT / folder)
+    # 시연용 가상 고객사(A사·B사·C사)는 이관본에서 뺀다. 저장소에는 그대로 둔다
+    for p in (OUT / "backend/config/b1/customers").glob("sample_*.json"):
+        p.unlink()
     (OUT / ".env.example").write_text(clean_env_example(), encoding="utf-8")
     shutil.copy2(HERE / "사용방법.txt", OUT / "사용방법.txt")
 
@@ -111,6 +117,23 @@ def check_no_secrets() -> None:
 def get(path: str, port: int) -> tuple[int, bytes, str]:
     with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
         return r.status, r.read(), r.headers.get("content-type", "")
+
+
+def customers(token: str, body: dict | None = None) -> list | dict:
+    url = f"http://127.0.0.1:{PORT}/api/b1/settings/customers" + ("/manual" if body else "")
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    data = json.dumps(body).encode() if body else None
+    with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=60) as r:
+        return json.load(r)
+
+
+def check_customers(token: str) -> None:
+    """가상 고객사가 없고, 화면에서 등록한 고객사만 보이는지."""
+    assert customers(token) == [], "가상 고객사가 남아 있음"
+    customers(token, {"display_name": "시험상사", "products": "주류(과실주, 위스키)"})
+    names = [c["display_name"] for c in customers(token)]
+    assert names == ["시험상사"], names
+    print("가상 고객사 없음·고객사 직접 등록 OK")
 
 
 def smoke_test() -> None:
@@ -155,8 +178,9 @@ def smoke_test() -> None:
                 {"content-type": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=10) as r:
-                assert r.status == 200
+                token = json.load(r)["token"]
             print("로그인 OK")
+            check_customers(token)
             assert list((home / "data").glob("*.db")), "data 폴더에 DB가 없음"
         finally:
             proc.kill()
